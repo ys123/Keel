@@ -2,7 +2,6 @@ import { useTranslations } from 'next-intl';
 import { KeyRound } from 'lucide-react';
 import { TipText } from '@/components/ui/info-tip';
 import Panel from '@/components/Panel';
-import ProfileForm from '@/components/profile/ProfileForm';
 import PasswordForm from '@/components/profile/PasswordForm';
 import ApiKeysCard from '@/components/profile/ApiKeysCard';
 import BrokerConnectionCard, { type LedgerSummary } from '@/components/profile/BrokerConnectionCard';
@@ -60,9 +59,6 @@ export default function ProfileColumns({ data }: { data: ProfileData }) {
                 </Panel>
                 <Panel id="broker-connection" title={t('brokerConnectionTitle')} info={t('brokerConnectionSub')}>
                     <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} />
-                </Panel>
-                <Panel title={t('detailsTitle')} sub={t('detailsSub')}>
-                    <ProfileForm initial={{ name: data.name }} />
                 </Panel>
             </div>
 

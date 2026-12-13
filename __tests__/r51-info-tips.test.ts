@@ -38,7 +38,7 @@ const PANEL_SUBS = [
     'LedgerPage.entriesSub', 'LedgerPage.ibkrNotConnected', 'LedgerPage.lastImport', 'LedgerPage.neverImported',
     'LedgerPage.pendingEventsSub',
     'Chart.watchSub', 'Chart.decisionSub', 'Market.compareSub',
-    'ProfilePage.detailsSub', 'ProfilePage.passwordSub',
+    'ProfilePage.passwordSub',
     'Guide.sub',
 ];
 // Exceptions, each with its reason
