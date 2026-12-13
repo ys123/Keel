@@ -35,7 +35,7 @@ const PANEL_SUBS = [
     'Performance.shadowSub', 'Performance.policySub', 'Performance.fundingSub', 'Performance.behaviorSub', 'Performance.watchSub',
     'Performance.boundarySub', 'Performance.stockSub', 'Performance.protocolSub', 'Performance.yearSub', 'Performance.cycleSub',
     'LedgerPage.holdingsSub', 'LedgerPage.reconcileSub', 'LedgerPage.reconcileNone', 'LedgerPage.audit.sub', 'LedgerPage.audit.stockSub',
-    'LedgerPage.entriesSub', 'LedgerPage.ibkrPullSub', 'LedgerPage.ibkrNotConnected', 'LedgerPage.lastImport', 'LedgerPage.neverImported',
+    'LedgerPage.entriesSub', 'LedgerPage.ibkrNotConnected', 'LedgerPage.lastImport', 'LedgerPage.neverImported',
     'LedgerPage.manualSub', 'LedgerPage.pendingEventsSub',
     'StockPage.viaSource', 'StockPage.financialsTableSub', 'StockPlan.sub', 'StockOrders.sub', 'EtfProfile.viaAlphaVantage', 'EtfProfile.holdingsSub',
     'Chart.watchSub', 'Chart.decisionSub', 'Dashboard.totalReturnSub', 'Market.compareSub',

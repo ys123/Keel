@@ -310,6 +310,7 @@ export async function getWatchlistData(symbols: string[]) {
             price: quote?.c || 0,
             change: quote?.d || 0,
             changePercent: quote?.dp || 0,
+            quoteTime: quote?.t || 0, // R64: the freshness label shows the newest quote time
             currency: profile?.currency || 'USD',
             name: profile?.name || sym,
             logo: profile?.logo,

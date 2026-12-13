@@ -12,7 +12,8 @@ import WhyNote from "./WhyNote";
 import WatchlistButton from "@/components/WatchlistButton";
 import ChangePill from "@/components/ChangePill";
 import PriceFlash from "@/components/PriceFlash";
-import { useLiveQuotes } from "@/hooks/useLiveQuotes";
+import { useLiveQuoteFeed } from "@/hooks/useLiveQuotes";
+import { useReportFreshness } from "@/components/DataFreshness";
 import { SearchButton } from "@/components/SearchCommand";
 import { formatNumber, formatPrice } from "@/lib/utils";
 import { hasFinnhubQuotes } from "@/lib/markets";
@@ -27,15 +28,18 @@ export default function WatchlistTable({ initialRows, lists = [], dividends = {}
     const tw = useTranslations('WatchlistTable');
     const locale = useLocale();
     const [baseRows, setBaseRows] = useState(initialRows);
-    const live = useLiveQuotes(baseRows.map((r) => r.symbol));
+    const { quotes: live, streaming } = useLiveQuoteFeed(baseRows.map((r) => r.symbol));
 
     // Server re-renders (after add/remove) replace the local copy
     useEffect(() => setBaseRows(initialRows), [initialRows]);
 
     const rows = baseRows.map((r) => {
         const q = live[r.symbol];
-        return q?.c ? { ...r, price: q.c, change: q.d ?? r.change, changePercent: q.dp ?? r.changePercent } : r;
+        return q?.c ? { ...r, price: q.c, change: q.d ?? r.change, changePercent: q.dp ?? r.changePercent, quoteTime: q.t ?? r.quoteTime } : r;
     });
+    // R64: the page header's label says where these prices come from and how old the newest one is
+    const newest = rows.reduce((m, r) => Math.max(m, r.quoteTime ?? 0), 0);
+    useReportFreshness(streaming, newest || undefined);
 
     if (rows.length === 0) {
         return (

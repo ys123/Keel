@@ -263,7 +263,6 @@
       "schwab": "嘉信 {value}"
     },
     "ibkrPullTitle": "自动拉取",
-    "ibkrPullSub": "每天新加坡时间 09:00 自动拉取",
     "ibkrNotConnected": "未连接：在 Profile → 券商连接 填入 Flex 令牌和 Query ID",
     "reconcileTitleIbkr": "与 IBKR 对账",
     "notReconciledThisMonth": "本月还没对账：这个月还没有导入，也没有填报表数字。",
@@ -430,7 +429,7 @@
     "lastFailure": "{time} 失败（{error}）",
     "tiingoUsage": "请求数：本小时 {hour}/{hourly} · 24 小时 {day}/{daily}",
     "ibkr": "盈透证券（IBKR）",
-    "ibkrHow": "Flex Web Service：每天新加坡时间 09:00 自动拉取；不保存用户名和密码",
+    "ibkrHow": "Flex Web Service：路由器定时任务每天拉取（通常新加坡时间 09:00）；不保存用户名和密码",
     "ibkrOk": "上次拉取成功",
     "ibkrFailed": "上次拉取失败",
     "waitingFill": "等待下次补齐",
@@ -473,7 +472,8 @@
     "storedSince": "{date} 起存",
     "pausedTag": "停更",
     "memoryOnly_starter": "Starter 最多存 {cap} 个代码，这个只临时显示、不入库",
-    "memoryOnly_power": "已达上限（{cap, number} 个），这个只临时显示、不入库"
+    "memoryOnly_power": "已达上限（{cap, number} 个），这个只临时显示、不入库",
+    "fillRun": "日线补齐"
   },
   "ProfileForm": {
     "nameLabel": "姓名",
@@ -573,8 +573,14 @@
   },
   "DataFreshness": {
     "live": "实时 · 15 秒",
-    "asOf": "截至 {time} · 每小时刷新",
-    "delayed": "延迟 · 每小时刷新"
+    "stream": "实时 · Tiingo IEX",
+    "finnhub": "截至 {time} · Finnhub，最多缓存 1 小时",
+    "finnhubNoTime": "Finnhub 报价，最多缓存 1 小时",
+    "close": "{date} 收盘价",
+    "closeNoDate": "收盘后",
+    "infoLabel": "价格从哪来",
+    "infoStream": "美股盘中、有 Tiingo key 并且推送连上时，价格是 Tiingo 的 IEX 实时成交价。IEX 是单一交易所，和券商显示的综合价可能差几美分。推送断开时自动退回 Finnhub 报价。",
+    "infoFinnhub": "Finnhub 报价在服务器上最多缓存 1 小时：过期后第一次打开先显示旧值，后台再取新的，所以很久没人打开时，显示的价格可能比 1 小时还旧。收盘后和周末显示最近一个交易日的收盘价。"
   },
   "Errors": {
     "signUpFailed": "注册失败",
@@ -1509,5 +1515,13 @@
     "toc": "目录",
     "enNote": "本说明目前只有中文版。",
     "back": "回到总览"
+  },
+  "CronLastRun": {
+    "usual": "通常每天 {time}，由路由器定时任务触发",
+    "never": "还没有运行过（通常每天 {time}，由路由器定时任务触发）",
+    "last": "上次 {when}（通常每天 {time}，由路由器定时任务触发）",
+    "late": "超过一天没有运行，检查路由器 crontab",
+    "ibkrTime": "新加坡时间 09:00",
+    "barsTime": "新加坡时间 09:30"
   }
 }
