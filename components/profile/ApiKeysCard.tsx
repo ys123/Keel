@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Coins, LineChart, TriangleAlert, Waypoints } from 'lucide-react';
+import { Coins, LineChart, Loader2, RefreshCw, TriangleAlert, Waypoints } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import {
@@ -19,16 +19,25 @@ import {
     type TiingoConnectionCheck,
 } from '@/lib/actions/api-keys.actions';
 import { TIINGO_PLANS, tiingoLimits, type TiingoPlan } from '@/lib/tiingo-plan';
+import { pullNow, type PullProvider, type PullResult, type PullStatus } from '@/lib/actions/pull.actions';
 
 const PROVIDERS = {
     tiingo: { name: 'Tiingo', purposeKey: 'purposeTiingo', icon: Waypoints },
     alphavantage: { name: 'Alpha Vantage', purposeKey: 'purposeAlphavantage', icon: Coins },
+    finnhub: { name: 'Finnhub', purposeKey: 'purposeFinnhub', icon: LineChart },
 } as const;
 
 type Mode = { provider: ApiKeyProviderStatus['provider']; action: 'save' | 'remove' } | null;
 
-export default function ApiKeysCard({ status }: { status: ApiKeyStatus }) {
+export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pull?: PullStatus }) {
     const t = useTranslations('ApiKeysCard');
+    const tb = useTranslations('BrokerConnectionCard');
+    // R61: the last manual pull per source, shown under its row
+    const [pulled, setPulled] = useState<Partial<Record<PullProvider, PullResult & { ok: true }>>>({});
+    const [pulling, setPulling] = useState<PullProvider | null>(null);
+    const [avUsed, setAvUsed] = useState(pull?.alphaVantageUsedToday ?? 0);
+    const avCap = pull?.alphaVantageCap ?? 25;
+    useEffect(() => { if (pull) setAvUsed(pull.alphaVantageUsedToday); }, [pull]);
     const router = useRouter();
     const [mode, setMode] = useState<Mode>(null);
     const [apiKey, setApiKey] = useState('');
@@ -144,6 +153,35 @@ export default function ApiKeysCard({ status }: { status: ApiKeyStatus }) {
         }
     };
 
+    const onPull = async (provider: PullProvider) => {
+        setPulling(provider);
+        try {
+            const result = await pullNow(provider);
+            if (!result.ok) {
+                toast.error(result.error === 'rate-limited' ? t('pullWait') : result.error === 'no-key' ? t('noKeyToTest') : result.error === 'quota' ? t('pullQuota', { cap: avCap }) : t('failed'));
+                return;
+            }
+            setPulled((p) => ({ ...p, [provider]: result }));
+            if (result.provider === 'alphavantage') setAvUsed(result.usedToday);
+            router.refresh();
+        } catch {
+            toast.error(t('failed'));
+        } finally {
+            setPulling(null);
+        }
+    };
+
+    const pullLine = (r: PullResult & { ok: true }) => {
+        const when = new Date(r.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        let what = '';
+        if (r.provider === 'tiingo') {
+            what = t('pullTiingo', { updated: r.updated, added: r.added, failed: r.failed, remaining: r.remaining, requests: r.requests });
+            if (r.reasons.length) what += ` · ${r.reasons.map((x) => tb(`barReasons.${x}`)).join('、')}`;
+        } else if (r.provider === 'alphavantage') what = t('pullAlphaVantage', { requested: r.requested, refreshed: r.refreshed, failed: r.failed });
+        else what = t('pullFinnhub', { refreshed: r.refreshed, symbols: r.symbols });
+        return <p className="mt-2 text-[12px] text-faint num" data-testid={`pull-result-${r.provider}`} aria-live="polite">{t('pullLast', { time: when })} · {what}</p>;
+    };
+
     const planRow = (row: ApiKeyProviderStatus) => {
         const plan = row.plan ?? 'starter';
         const editable = row.planSource === 'user';
@@ -241,7 +279,22 @@ export default function ApiKeysCard({ status }: { status: ApiKeyStatus }) {
                                         {t('remove')}
                                     </button>
                                 )}
+                                {/* R61: next to Delete; disabled without any key, and for Alpha Vantage once today's 25 are used */}
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost h-8"
+                                    data-testid={`pull-${row.provider}`}
+                                    disabled={row.source === 'none' || pulling !== null || (row.provider === 'alphavantage' && avUsed >= avCap)}
+                                    onClick={() => onPull(row.provider)}
+                                >
+                                    {pulling === row.provider ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                                    {t('pullNow')}
+                                </button>
+                                {row.provider === 'alphavantage' && (
+                                    <span className="self-center text-[12px] text-faint num" data-testid="av-used">{t('pullAvUsed', { used: avUsed, cap: avCap })}</span>
+                                )}
                             </div>
+                            {pulled[row.provider] && pullLine(pulled[row.provider]!)}
                             {row.provider === 'tiingo' && planRow(row)}
                             {row.provider === 'tiingo' && tiingoCheck && (
                                 <ul className="mt-2.5 space-y-1 text-[12px] num" aria-live="polite">
@@ -298,16 +351,6 @@ export default function ApiKeysCard({ status }: { status: ApiKeyStatus }) {
                         </li>
                     );
                 })}
-                <li className="flex flex-wrap items-center gap-3 px-3.5 py-3">
-                    <span className="bento-ico"><LineChart /></span>
-                    <div className="min-w-0 flex-1">
-                        <p className="font-semibold">Finnhub · {t('purposeFinnhub')}</p>
-                        <p className="text-[12.5px] text-faint">{t('finnhubNote')}</p>
-                    </div>
-                    <span className={status.finnhub === 'server' ? 'pill is-up' : 'pill'}>
-                        {status.finnhub === 'server' ? t('configured') : t('statusNone')}
-                    </span>
-                </li>
             </ul>
         </div>
     );

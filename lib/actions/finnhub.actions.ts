@@ -2,32 +2,10 @@
 
 import { POPULAR_STOCKS } from '@/lib/constants';
 import { cache } from 'react';
-import { QUOTE_TTL_SECONDS } from '@/lib/market-data';
 import { hasFinnhubCompanyData, hasFinnhubQuotes } from '@/lib/markets';
 import { getSession } from '@/lib/better-auth/auth';
 import { getTiingoQuotes } from '@/lib/market/tiingo';
-import { markFailure, markSuccess } from '@/lib/market/provider-health';
-
-const FINNHUB_BASE_URL = 'https://finnhub.io/api/v1';
-// Key pool: each free key has its own 60 req/min, so N keys = N x the quota. Rotated per request.
-// Read through an alias: `next build` freezes a literal process.env.NEXT_PUBLIC_* into the bundle, so Docker and
-// Railway images (built without secrets) would ignore a NEXT_PUBLIC_FINNHUB_API_KEY set at runtime.
-const env = process.env;
-const FINNHUB_KEYS = (env.FINNHUB_API_KEYS || env.NEXT_PUBLIC_FINNHUB_API_KEY || env.FINNHUB_API_KEY || '')
-    .split(',')
-    .map((k) => k.trim())
-    .filter(Boolean);
-let nextKeyIndex = 0;
-const FETCH_TIMEOUT_MS = 5000;
-// Finnhub stalls bursts of parallel requests from one key (measured: 4 at once -> most hang),
-// so calls are queued. ponytail: per-instance limiter; a shared queue (Redis) if instances multiply.
-const MAX_IN_FLIGHT_PER_KEY = 2;
-const MAX_CACHE_ENTRIES = 1000;
-const FAILURE_TTL_MS = 60_000;
-// Quotes are shared across everyone looking at a symbol: Finnhub cost scales with symbols, not users
-const LIVE_QUOTE_TTL = QUOTE_TTL_SECONDS;
-// Long-lived responses also go to the Next data cache, which Vercel shares across all instances
-const SHARED_CACHE_MIN_TTL = 60;
+import { FAILURE_TTL_MS, FINNHUB_BASE_URL, LIVE_QUOTE_TTL, fetchJSON, hasFinnhubKey, logFailure, request } from '@/lib/market/finnhub-client';
 
 type FinnhubQuote = {
     c?: number;  // current
@@ -72,100 +50,6 @@ const FINNHUB_EXCHANGE_SUFFIXES = new Set([
     'NS', 'NZ', 'OL', 'PA', 'PR', 'SA', 'SI', 'SR', 'SS', 'ST', 'SW', 'SZ', 'T',
     'TA', 'TO', 'TW', 'TWO', 'V', 'VI', 'WA',
 ]);
-
-// Thrown instead of calling Finnhub while an endpoint is in its failure cool-down; not worth logging again.
-class RecentFailure extends Error {}
-const logFailure = (what: string, symbol: string, e: unknown) => {
-    if (!(e instanceof RecentFailure)) console.error(`Error fetching ${what} for`, symbol, e);
-};
-
-let activeRequests = 0;
-const waitingForSlot: (() => void)[] = [];
-const inFlight = new Map<string, Promise<unknown>>();
-const responseCache = new Map<string, { value: unknown; freshUntil: number; failed?: boolean }>();
-
-async function withSlot<T>(run: () => Promise<T>): Promise<T> {
-    if (activeRequests >= MAX_IN_FLIGHT_PER_KEY * Math.max(1, FINNHUB_KEYS.length)) await new Promise<void>((resolve) => waitingForSlot.push(resolve));
-    activeRequests++;
-    try {
-        return await run();
-    } finally {
-        activeRequests--;
-        waitingForSlot.shift()?.();
-    }
-}
-
-// The token travels in a header, so cache keys are the same whichever key served them.
-// On 429 the next key in the pool gets a turn.
-async function fetchWithKeyPool(url: string, ttl: number) {
-    if (FINNHUB_KEYS.length === 0) throw new Error('No Finnhub API key configured (FINNHUB_API_KEYS)');
-    let res: Response | null = null;
-    for (let attempt = 0; attempt < FINNHUB_KEYS.length; attempt++) {
-        const key = FINNHUB_KEYS[nextKeyIndex++ % FINNHUB_KEYS.length];
-        res = await fetch(url, {
-            headers: { 'X-Finnhub-Token': key },
-            // Without a timeout a stalled Finnhub socket holds the page for Node's 300s default
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-            ...(ttl >= SHARED_CACHE_MIN_TTL ? { next: { revalidate: ttl } } : { cache: 'no-store' as const }),
-        });
-        if (res.status !== 429) break;
-    }
-    return res!;
-}
-
-// One network call per URL at a time, however many pages ask for it
-function request<T>(url: string, ttl = 0): Promise<T> {
-    let pending = inFlight.get(url) as Promise<T> | undefined;
-    if (!pending) {
-        pending = withSlot(async () => {
-            const res = await fetchWithKeyPool(url, ttl).catch((e) => {
-                markFailure('finnhub', 'unreachable');
-                throw e;
-            });
-            if (!res.ok) {
-                markFailure('finnhub', `HTTP ${res.status}`);
-                const text = await res.text().catch(() => '');
-                throw new Error(`Fetch failed ${res.status}: ${text}`);
-            }
-            markSuccess('finnhub');
-            return (await res.json()) as T;
-        }).finally(() => inFlight.delete(url));
-        inFlight.set(url, pending);
-    }
-    return pending;
-}
-
-// Stale-while-revalidate: after the first fetch nobody waits on Finnhub; expired entries
-// are served instantly and refreshed in the background.
-async function fetchJSON<T>(url: string, revalidateSeconds = 0): Promise<T> {
-    if (!revalidateSeconds) return request<T>(url);
-
-    const store = (entry: { value: unknown; freshUntil: number; failed?: boolean }) => {
-        if (responseCache.size >= MAX_CACHE_ENTRIES) responseCache.delete(responseCache.keys().next().value!);
-        responseCache.set(url, entry);
-    };
-    const refresh = () => request<T>(url, revalidateSeconds).then(
-        (value) => {
-            store({ value, freshUntil: Date.now() + revalidateSeconds * 1000 });
-            return value;
-        },
-        (error) => {
-            // A stalling endpoint fails fast for a minute instead of costing every visitor the full timeout.
-            // A stale value keeps being served, but its next refresh also waits out the cool-down.
-            const existing = responseCache.get(url);
-            store(existing && !existing.failed
-                ? { value: existing.value, freshUntil: Date.now() + FAILURE_TTL_MS }
-                : { value: null, freshUntil: Date.now() + FAILURE_TTL_MS, failed: true });
-            throw error;
-        },
-    );
-
-    const hit = responseCache.get(url);
-    if (!hit || (hit.failed && hit.freshUntil < Date.now())) return refresh();
-    if (hit.failed) throw new RecentFailure(`Finnhub request failed recently: ${url.split('?')[0]}`);
-    if (hit.freshUntil < Date.now()) refresh().catch(() => { /* keep serving the stale value */ });
-    return hit.value as T;
-}
 
 function getExchangeLabel(symbol: string, exchange?: string) {
     if (exchange?.trim()) {
@@ -252,7 +136,7 @@ async function ensureUsListings(symbol: string) {
 // Whether Finnhub's US symbol list types this listing as an exchange-traded product (ETFs and ETNs). False when the
 // list couldn't be loaded, so nothing spends an ETF-only request on a stock.
 export async function isUsEtp(symbol: string): Promise<boolean> {
-    if (!hasFinnhubCompanyData(symbol) || FINNHUB_KEYS.length === 0) return false;
+    if (!hasFinnhubCompanyData(symbol) || !(await hasFinnhubKey())) return false;
     await ensureUsListings(symbol);
     return usListings?.etps.has(symbol.toUpperCase()) ?? false;
 }
@@ -261,7 +145,7 @@ type FinnhubEarnings = { earningsCalendar?: { date?: string; symbol?: string }[]
 
 // R27: a stock's earnings dates between two days, for the chart's markers. Cached 12 hours; [] when unknown.
 export async function getEarningsDates(symbol: string, from: string, to: string): Promise<string[]> {
-    if (!hasFinnhubCompanyData(symbol) || FINNHUB_KEYS.length === 0) return [];
+    if (!hasFinnhubCompanyData(symbol) || !(await hasFinnhubKey())) return [];
     try {
         const url = `${FINNHUB_BASE_URL}/calendar/earnings?from=${from}&to=${to}&symbol=${encodeURIComponent(symbol)}`;
         const data = await fetchJSON<FinnhubEarnings>(url, 12 * 3600);
@@ -277,7 +161,7 @@ export async function getEarningsDates(symbol: string, from: string, to: string)
 
 export async function getStockMetrics(symbol: string): Promise<number | null> {
     if (!hasFinnhubCompanyData(symbol)) return null;
-    if (FINNHUB_KEYS.length === 0) {
+    if (!(await hasFinnhubKey())) {
         console.error('FINNHUB API key is not configured');
         return null;
     }
@@ -324,7 +208,7 @@ export async function getWatchlistData(symbols: string[]) {
 
 export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
     try {
-        if (FINNHUB_KEYS.length === 0) {
+        if (!(await hasFinnhubKey())) {
             // If no token, log and return empty to avoid throwing per requirements
             console.error('Error in stock search:', new Error('FINNHUB API key is not configured'));
             return [];

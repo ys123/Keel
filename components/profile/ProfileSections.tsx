@@ -64,12 +64,12 @@ export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrS
 }
 
 // API keys | data sources side by side on wide screens (the Tiingo plan decides which symbols are stored)
-export function DataTab({ data }: { data: { apiKeys: ComponentProps<typeof ApiKeysCard>['status']; marketData: MarketDataStatus } }) {
+export function DataTab({ data }: { data: { apiKeys: ComponentProps<typeof ApiKeysCard>['status']; marketData: MarketDataStatus; pull?: ComponentProps<typeof ApiKeysCard>['pull'] } }) {
     const t = useTranslations('ProfilePage');
     return (
         <div className="grid items-start gap-3 xl:grid-cols-2" data-testid="data-tab">
             <Panel id="api-keys" title={t('apiKeysTitle')} info={<><TipText>{t('apiKeysSub')}</TipText><TipText>{t('apiKeysInfo')}</TipText></>} guide="profile-api-keys">
-                <ApiKeysCard status={data.apiKeys} />
+                <ApiKeysCard status={data.apiKeys} pull={data.pull} />
             </Panel>
             <Panel id="data-sources" title={t('dataSourcesTitle')} info={<><TipText>{t('dataSourcesSub')}</TipText><TipText>{t('dataSourcesInfo')}</TipText></>} guide="data-storage">
                 <DataSourcesCard status={data.marketData} />

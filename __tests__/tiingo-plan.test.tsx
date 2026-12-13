@@ -15,7 +15,7 @@ import { pickStored } from '@/lib/market/daily-bars';
 
 const render = (tiingo: ApiKeyStatus['providers'][number]) => renderToString(
     <NextIntlClientProvider locale="zh" messages={zh}>
-        <ApiKeysCard status={{ providers: [tiingo, { provider: 'alphavantage', source: 'none' }], finnhub: 'none', canSave: true }} />
+        <ApiKeysCard status={{ providers: [tiingo, { provider: 'alphavantage', source: 'none' }, { provider: 'finnhub', source: 'none' }], canSave: true }} />
     </NextIntlClientProvider>,
 );
 

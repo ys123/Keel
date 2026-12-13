@@ -48,7 +48,7 @@ export type MarketDataStatus = {
     storage: StorageSummary;
     health: Record<DataProvider, ProviderHealth>;
     tiingoUsage: { hour: number; day: number; hourlyBudget: number; dailyBudget: number; plan: TiingoPlan };
-    keys: { tiingo: KeySource; alphavantage: KeySource; finnhub: 'server' | 'none' };
+    keys: { tiingo: KeySource; alphavantage: KeySource; finnhub: KeySource };
     /** R64: when the daily-bar fill (router crontab → /api/market/sync-bars) last ran; null = never in the last 30 days. */
     lastFillRunAt: string | null;
 };
@@ -63,7 +63,7 @@ async function lastFillRun(): Promise<string | null> {
     }
 }
 
-async function keySource(userId: string, provider: 'tiingo' | 'alphavantage'): Promise<KeySource> {
+async function keySource(userId: string, provider: 'tiingo' | 'alphavantage' | 'finnhub'): Promise<KeySource> {
     const stored = await readStoredKey(userId, provider).catch(() => ({ state: 'none' as const }));
     return stored.state === 'ok' ? 'user' : envApiKey(provider) ? 'server' : 'none';
 }
@@ -123,10 +123,11 @@ export async function getMarketDataStatus(userId: string): Promise<MarketDataSta
     const listed = [...live, ...paused];
     const now = new Date();
     const expected = assessFreshness(null, now).expected;
-    const [latest, tiingo, alphavantage, health, , notes, plan, fresh, lastFillRunAt] = await Promise.all([
+    const [latest, tiingo, alphavantage, finnhub, health, , notes, plan, fresh, lastFillRunAt] = await Promise.all([
         getStoredLatest(listed),
         keySource(userId, 'tiingo'),
         keySource(userId, 'alphavantage'),
+        keySource(userId, 'finnhub'),
         getProviderHealth(),
         restoreTiingoBudget(),
         barStatuses(listed),
@@ -157,7 +158,6 @@ export async function getMarketDataStatus(userId: string): Promise<MarketDataSta
         updatedToday: fresh,
         full: state.stored.size >= state.cap,
     };
-    const finnhub = (process.env.FINNHUB_API_KEYS || process.env.FINNHUB_API_KEY || process.env.NEXT_PUBLIC_FINNHUB_API_KEY || '').trim() ? 'server' : 'none';
     return {
         checkedAt: now.toISOString(),
         expected,

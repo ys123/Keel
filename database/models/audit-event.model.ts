@@ -5,9 +5,10 @@ import { modelOn, type DbHandle } from '@/database/request-connection';
 // attempt, refused ones included. Never holds the token or key: only who, when, what, the outcome and the last four
 // characters the UI already shows. Kept apart from provider_events, which drives data-source health and the Tiingo
 // budget. Rows expire after a year.
-export const AUDIT_TARGETS = ['ibkr', 'tiingo', 'alphavantage'] as const;
+export const AUDIT_TARGETS = ['ibkr', 'tiingo', 'alphavantage', 'finnhub'] as const;
 export type AuditTarget = (typeof AUDIT_TARGETS)[number];
-export const AUDIT_OPS = ['save', 'replace', 'update', 'delete', 'test'] as const;
+// R61: 'pull' = a manual "pull now" (no secret is touched)
+export const AUDIT_OPS = ['save', 'replace', 'update', 'delete', 'test', 'pull'] as const;
 export type AuditOp = (typeof AUDIT_OPS)[number];
 
 export interface IAuditEvent {

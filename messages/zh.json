@@ -445,14 +445,16 @@
     "auditTarget": {
       "ibkr": "IBKR 令牌",
       "tiingo": "Tiingo key",
-      "alphavantage": "Alpha Vantage key"
+      "alphavantage": "Alpha Vantage key",
+      "finnhub": "Finnhub key"
     },
     "auditOp": {
       "save": "保存",
       "replace": "更换",
       "update": "修改 Query ID / 到期日",
       "delete": "删除",
-      "test": "测试"
+      "test": "测试",
+      "pull": "立即拉取"
     },
     "lastReconciled": "最近一次对账：{date}",
     "neverReconciled": "还没有对账记录",
@@ -498,8 +500,6 @@
   },
   "ApiKeysCard": {
     "purposeFinnhub": "行情数据",
-    "finnhubNote": "在服务器的 .env 里设置",
-    "configured": "已配置",
     "statusSaved": "已保存 · 尾号 {last4}",
     "statusSavedShort": "已保存",
     "statusServer": "使用服务器 key",
@@ -545,7 +545,15 @@
     "planFromEnv": "服务器 key 的套餐由 .env 的 TIINGO_PLAN 决定",
     "planNoKey": "保存 key 后可选择",
     "planSaved": "已切换到 {plan}",
-    "planNeedsKey": "先在这里保存自己的 Tiingo key，再选择套餐。"
+    "planNeedsKey": "先在这里保存自己的 Tiingo key，再选择套餐。",
+    "pullNow": "立即拉取",
+    "pullWait": "同一个数据源 60 秒内只能拉一次",
+    "pullQuota": "Alpha Vantage 今天本系统已用满 {cap} 次",
+    "pullAvUsed": "今天本系统已用 {used}/{cap}（重启后从 0 计）",
+    "pullLast": "上次手动拉取 {time}",
+    "pullTiingo": "更新 {updated} 个、新增 {added} 个、失败 {failed} 个、还剩 {remaining} 个下次补、用掉 {requests} 次请求",
+    "pullAlphaVantage": "重取 ETF 资料 {requested} 个：成功 {refreshed} 个、失败 {failed} 个",
+    "pullFinnhub": "刷新了 {refreshed} 个报价（共 {symbols} 个代码）"
   },
   "Dashboard": {
     "title": "总览",

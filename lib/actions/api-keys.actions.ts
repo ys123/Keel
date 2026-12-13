@@ -18,6 +18,15 @@ import { markFailure, markSuccess } from '@/lib/market/provider-health';
 import { reserveTiingoRequest } from '@/lib/market/tiingo';
 import { runTiingoCheck } from '@/lib/market/tiingo-check.mjs';
 import { recordAudit } from '@/lib/audit';
+import { forgetFinnhubKeys } from '@/lib/secrets/finnhub-keys';
+import { clearFinnhubFailures } from '@/lib/market/finnhub-client';
+
+// R61: a new or removed Finnhub key takes effect at once: no remembered key list, no endpoint in its failure cool-down
+function finnhubKeyChanged(provider: ApiKeyProvider) {
+    if (provider !== 'finnhub') return;
+    forgetFinnhubKeys();
+    clearFinnhubFailures();
+}
 
 export type ApiKeySource = 'user' | 'user-unreadable' | 'server' | 'none';
 
@@ -33,7 +42,6 @@ export type ApiKeyProviderStatus = {
 
 export type ApiKeyStatus = {
     providers: ApiKeyProviderStatus[];
-    finnhub: 'server' | 'none';
     canSave: boolean;
     cannotSaveReason?: 'no-master-key' | 'no-password';
 };
@@ -57,7 +65,6 @@ const MIN_KEY_LENGTH = 8;
 const MAX_KEY_LENGTH = 256;
 const LAST4_MIN_LENGTH = 16; // shorter keys would give away too much of themselves
 const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
-const FINNHUB_ENV_NAMES = ['FINNHUB_API_KEYS', 'FINNHUB_API_KEY', 'NEXT_PUBLIC_FINNHUB_API_KEY'];
 
 const isProvider = (value: unknown): value is ApiKeyProvider =>
     typeof value === 'string' && (USER_SECRET_PROVIDERS as readonly string[]).includes(value);
@@ -106,13 +113,12 @@ export async function getApiKeyStatus(): Promise<ApiKeyStatus> {
         if (stored.state === 'unreadable') return { provider, source: 'user-unreadable', updatedAt, ...envPlan };
         return { provider, source: server, ...envPlan };
     }));
-    const finnhub = FINNHUB_ENV_NAMES.some((name) => process.env[name]?.trim()) ? 'server' : 'none';
 
     let cannotSaveReason: ApiKeyStatus['cannotSaveReason'];
     if (!hasMasterKey()) cannotSaveReason = 'no-master-key';
     else if (!await hasPasswordSignIn()) cannotSaveReason = 'no-password';
 
-    return { providers, finnhub, canSave: !cannotSaveReason, cannotSaveReason };
+    return { providers, canSave: !cannotSaveReason, cannotSaveReason };
 }
 
 export async function saveApiKey(input: { provider: ApiKeyProvider; apiKey: string; currentPassword: string }): Promise<SaveApiKeyResult> {
@@ -161,6 +167,7 @@ export async function saveApiKey(input: { provider: ApiKeyProvider; apiKey: stri
     }
     await recordAudit(userId, provider, op, 'ok', showLast4 ? apiKey.slice(-4) : undefined);
 
+    finnhubKeyChanged(provider);
     const checked = probe.result === 'ok';
     console.log(`[api-keys] saved provider=${provider} user=${userId} checked=${checked}`);
     revalidatePath('/profile');
@@ -183,6 +190,7 @@ export async function deleteApiKey(input: { provider: ApiKeyProvider; currentPas
     const removed = await userSecretModel(db).findOne({ userId, provider }, { last4: 1 }).lean();
     await userSecretModel(db).deleteOne({ userId, provider });
     await recordAudit(userId, provider, 'delete', removed ? 'ok' : 'no-key', removed?.last4);
+    finnhubKeyChanged(provider);
     console.log(`[api-keys] removed provider=${provider} user=${userId}`);
     revalidatePath('/profile');
     return { ok: true };

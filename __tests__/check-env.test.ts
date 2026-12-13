@@ -78,28 +78,30 @@ describe('scripts/check-env.mjs', () => {
         expect(env).toEqual({ UNRELATED_SETTING: 'keep-me' });
     });
 
-    it.each(finnhubKeyNames)('reports 4/4 when %s is set', (finnhubKeyName) => {
+    // R61: Finnhub is optional (a key saved in Profile comes first); .env is the fallback
+    it.each(finnhubKeyNames)('reports 3/3 when %s is set', (finnhubKeyName) => {
         const result = runChecker({
             ...regularRequiredEnv,
             [finnhubKeyName]: 'test-finnhub-key',
         });
 
-        expect(result.stdout).toContain('Summary: 4/4 required variables present');
+        expect(result.stdout).toContain('Summary: 3/3 required variables present');
         expect(result.status).toBe(0);
     });
 
-    it('reports 3/4 and lists Finnhub aliases when all Finnhub keys are missing', () => {
+    it('without any Finnhub key: still passes, with a notice that names the aliases and Profile', () => {
         const result = runChecker(regularRequiredEnv);
 
-        expect(result.stdout).toContain('Summary: 3/4 required variables present');
+        expect(result.stdout).toContain('Summary: 3/3 required variables present');
         expect(result.stdout).toContain('FINNHUB_API_KEYS or FINNHUB_API_KEY or NEXT_PUBLIC_FINNHUB_API_KEY');
-        expect(result.status).toBe(1);
+        expect(result.stdout).toContain('Profile → API keys');
+        expect(result.status).toBe(0);
     });
 
     it('reports 0/4 and lists all missing required checks', () => {
         const result = runChecker();
 
-        expect(result.stdout).toContain('Summary: 0/4 required variables present');
+        expect(result.stdout).toContain('Summary: 0/3 required variables present');
         expect(result.stdout).toContain('MONGODB_URI');
         expect(result.stdout).toContain('BETTER_AUTH_SECRET');
         expect(result.stdout).toContain('BETTER_AUTH_URL');
@@ -153,7 +155,7 @@ describe('scripts/check-env.mjs', () => {
 
             expect(result.stdout).toContain('Invalid Variables');
             expect(result.stdout).toContain('SECRETS_ENCRYPTION_KEY');
-            expect(result.stdout).toContain('Summary: 4/4 required variables present');
+            expect(result.stdout).toContain('Summary: 3/3 required variables present');
             expect(result.status).toBe(1);
         });
     });

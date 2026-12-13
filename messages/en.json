@@ -445,14 +445,16 @@
     "auditTarget": {
       "ibkr": "IBKR token",
       "tiingo": "Tiingo key",
-      "alphavantage": "Alpha Vantage key"
+      "alphavantage": "Alpha Vantage key",
+      "finnhub": "Finnhub key"
     },
     "auditOp": {
       "save": "Saved",
       "replace": "Replaced",
       "update": "Changed Query ID / expiry",
       "delete": "Removed",
-      "test": "Tested"
+      "test": "Tested",
+      "pull": "Pull now"
     },
     "lastReconciled": "Last reconciled: {date}",
     "neverReconciled": "No reconciliation yet",
@@ -498,8 +500,6 @@
   },
   "ApiKeysCard": {
     "purposeFinnhub": "Market data",
-    "finnhubNote": "Set in the server's .env",
-    "configured": "Configured",
     "statusSaved": "Saved · ends {last4}",
     "statusSavedShort": "Saved",
     "statusServer": "Using the server key",
@@ -545,7 +545,15 @@
     "planFromEnv": "the server key's plan comes from TIINGO_PLAN in .env",
     "planNoKey": "choose after saving a key",
     "planSaved": "Switched to {plan}",
-    "planNeedsKey": "Save your own Tiingo key here first, then choose its plan."
+    "planNeedsKey": "Save your own Tiingo key here first, then choose its plan.",
+    "pullNow": "Pull now",
+    "pullWait": "One pull per source a minute",
+    "pullQuota": "Alpha Vantage: this server has used all {cap} requests today",
+    "pullAvUsed": "Used today by this server {used}/{cap} (from 0 after a restart)",
+    "pullLast": "Last manual pull {time}",
+    "pullTiingo": "{updated} updated, {added} added, {failed} failed, {remaining} left for next time, {requests} requests used",
+    "pullAlphaVantage": "ETF profiles fetched again: {requested}, {refreshed} ok, {failed} failed",
+    "pullFinnhub": "{refreshed} quotes refreshed ({symbols} symbols)"
   },
   "Dashboard": {
     "title": "Overview",

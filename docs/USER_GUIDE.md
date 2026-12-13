@@ -242,7 +242,18 @@ IBKR Flex 令牌、Query ID、到期日（加密保存，页面只显示后四�
 
 #### API keys {#profile-api-keys}
 
-Tiingo（选 Starter 或 Power 计划）、Finnhub、Alpha Vantage 的 key，用 AES-256-GCM 加密存进 MongoDB，保存、更换、删除都要输密码并写操作记录。“测试连接”用应用实际会用的 key。
+Tiingo（选 Starter 或 Power 计划）、Alpha Vantage、Finnhub 的 key，用 AES-256-GCM 加密存进 MongoDB，保存、更换、删除都要输密码并写操作记录。“测试连接”用应用实际会用的 key。
+
+- **Finnhub 也能在这里保存**（2026-12-13 起；之前只能写在服务器 `.env`）。用哪个 key：**你在这里保存的 → 服务器 `.env` 的 `FINNHUB_API_KEYS` / `FINNHUB_API_KEY`（后备）→ 没有**。没有登录用户的调用（路由器定时任务、报价缓存的后台刷新）用站长保存的 key，没有再用 `.env`。保存或删除后立刻生效。测试用 `GET /quote?symbol=AAPL`：401/403 = key 无效，429 = 额度用完。`.env` 里的 Finnhub 变量现在是可选的。
+- **立即拉取**（每家一个，紧挨“删除”；不碰密钥，所以不用输密码；同一家 60 秒内只能点一次；没有 key 时是灰的；每次点击写一条“最近操作”）：
+
+| 数据源 | 做什么 | 限制 |
+|---|---|---|
+| Tiingo | 立刻跑一次日线补齐（和路由器每天调用 `/api/market/sync-bars` 是同一个函数，同时只跑一个） | 请求预算照旧：Starter 每次 20 个，Power 2,000 个；结果显示更新、新增、失败、还剩几个下次补、用掉几次请求，失败原因用数据源状态里的说法 |
+| Alpha Vantage | 对**篮子和持仓里的 ETF** 跳过 7 天缓存重取 ETF 资料（持仓、费率、行业） | 免费 key 每天 25 次：每次点击最多 5 个；按钮旁显示“今天本系统已用 x/25”（按纽约日期归零，服务器重启后从 0 计），用满后按钮变灰 |
+| Finnhub | 清掉自选和持仓代码的报价缓存并重取（走原来的请求队列） | 一次最多 60 个代码；结果显示“刷新了 N 个报价” |
+
+IBKR 的“立即拉取”在账本页（属于对数据的操作）。
 
 #### 数据来源 {#profile-data-sources}
 
@@ -547,6 +558,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
+| 第十批 R61（2026-12-13） | Finnhub key 可以在 Profile 保存，`.env` 作后备；Tiingo、Alpha Vantage、Finnhub 各加“立即拉取”（[API keys](#profile-api-keys)） | 见第十批 |
 | 第十批 R59（2026-12-13） | Profile 改成横向 tab（[横向 tab](#profile-tabs)），作废两栏；网址 `?tab=`；旧锚点自动换 tab；只取当前 tab 的数据 | 见第十批 |
 | 第十批 R58（2026-12-13） | Profile 名字旁加铅笔，原地改名；删掉“基本信息”块 | 见第十批 |
 | 第十批 R63（2026-12-13） | 只解释“这块是什么、数据从哪来”的块副标题收进 ⓘ（Profile、账本、复盘、自选、看盘、个股页、总览）；含数字、日期、状态的保留 | 见第十批 |

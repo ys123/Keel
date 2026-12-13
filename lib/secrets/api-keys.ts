@@ -13,13 +13,21 @@ import { ALPHA_VANTAGE_URL, alphaVantageError, type ProviderError } from '@/lib/
 
 export type ApiKeyProvider = UserSecretProvider;
 
-const ENV_NAMES: Record<ApiKeyProvider, string> = {
-    alphavantage: 'ALPHA_VANTAGE_API_KEY',
-    tiingo: 'TIINGO_API_KEY',
+const ENV_NAMES: Record<ApiKeyProvider, readonly string[]> = {
+    alphavantage: ['ALPHA_VANTAGE_API_KEY'],
+    tiingo: ['TIINGO_API_KEY'],
+    // A pool (comma-separated) in FINNHUB_API_KEYS; envApiKey gives the first one (tests and "is there one")
+    finnhub: ['FINNHUB_API_KEYS', 'NEXT_PUBLIC_FINNHUB_API_KEY', 'FINNHUB_API_KEY'],
 };
 
 // The server-wide fallback key from .env, used when a user has saved none.
-export const envApiKey = (provider: ApiKeyProvider) => process.env[ENV_NAMES[provider]]?.trim() ?? '';
+export const envApiKey = (provider: ApiKeyProvider): string => {
+    for (const name of ENV_NAMES[provider]) {
+        const first = process.env[name]?.split(',').map((k) => k.trim()).find(Boolean);
+        if (first) return first;
+    }
+    return '';
+};
 
 export type StoredKey =
     | { state: 'none' }
@@ -151,7 +159,12 @@ function probeFromBody(error: ProviderError | null, status: number): ProbeResult
 export async function probeApiKey(provider: ApiKeyProvider, apiKey: string): Promise<ProbeResult> {
     let url: URL;
     let headers: Record<string, string> = {};
-    if (provider === 'tiingo') {
+    if (provider === 'finnhub') {
+        // R61: one quote; 401/403 = invalid, 429 = quota
+        url = new URL('https://finnhub.io/api/v1/quote');
+        url.searchParams.set('symbol', 'AAPL');
+        headers = { 'X-Finnhub-Token': apiKey };
+    } else if (provider === 'tiingo') {
         // Ticker metadata: one request against the hourly 50, and it checks the token (the /api/test ping doesn't)
         url = new URL(`${TIINGO_URL}/tiingo/daily/spy`);
         headers = { Authorization: `Token ${apiKey}` };
@@ -176,6 +189,7 @@ export async function probeApiKey(provider: ApiKeyProvider, apiKey: string): Pro
         }
         if (status === 401 || status === 403) return { result: 'invalid', status };
         if (status === 429) return { result: 'quota', status };
+        if (provider === 'finnhub') return response.ok ? { result: 'ok', status } : { result: 'unreachable', status };
         if (response.ok) return probeFromBody(alphaVantageError(await response.json().catch(() => null)), status);
         return { result: 'unreachable', status };
     } catch {

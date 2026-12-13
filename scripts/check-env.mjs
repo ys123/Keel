@@ -132,12 +132,16 @@ for (const [key, description] of Object.entries(requiredVars)) {
     }
 }
 
-// 1b. A Finnhub key under any of its names
+// 1b. A Finnhub key under any of its names. Optional since R61 (batch 10): a key saved in Profile → API keys comes
+// first; this is the fallback for accounts that saved none and for jobs with no signed-in user.
 const finnhubKey = finnhubKeyNames.find((key) => process.env[key]?.trim());
 if (finnhubKey) {
-    state.present.push({ key: finnhubKey, description: 'Finnhub API key', value: maskValue(process.env[finnhubKey].trim()), category: 'required' });
+    state.present.push({ key: finnhubKey, description: 'Finnhub API key (optional: fallback when none is saved in Profile)', value: maskValue(process.env[finnhubKey].trim()), category: 'optional' });
 } else {
-    state.missing.push({ key: finnhubKeyNames.join(' or '), description: 'Finnhub API key (free at finnhub.io)', severity: 'critical', hint: 'Get a free key at finnhub.io → Dashboard → API, then set FINNHUB_API_KEY (or several, comma-separated, in FINNHUB_API_KEYS)' });
+    state.notices.push({
+        key: finnhubKeyNames.join(' or '),
+        message: 'Not set (optional): save a Finnhub key in Profile → API keys, or set FINNHUB_API_KEY (several, comma-separated, in FINNHUB_API_KEYS) as the fallback. Free at finnhub.io.',
+    });
 }
 
 // 1b'. A private instance should close sign-up once its owner's account exists (R35): a warning, not an error
@@ -277,7 +281,7 @@ if (state.optionalPresent.length === 0) {
 
 console.log('\n' + '='.repeat(70));
 const criticalMissing = state.missing.filter(m => m.severity === 'critical').length;
-const totalRequired = Object.keys(requiredVars).length + 1;
+const totalRequired = Object.keys(requiredVars).length;
 const presentRequired = totalRequired - criticalMissing;
 
 console.log(`Summary: ${presentRequired}/${totalRequired} required variables present`);

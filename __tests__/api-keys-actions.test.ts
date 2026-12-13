@@ -27,7 +27,7 @@ const h = vi.hoisted(() => {
 vi.mock('next/headers', () => ({ headers: vi.fn(async () => new Headers()) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/database/mongoose', () => ({ connectToDatabase: vi.fn(async () => ({ connection: {} })), isWorkersRuntime: () => false }));
-vi.mock('@/database/models/user-secret.model', () => ({ USER_SECRET_PROVIDERS: ['tiingo', 'alphavantage'], userSecretModel: () => h.model }));
+vi.mock('@/database/models/user-secret.model', () => ({ USER_SECRET_PROVIDERS: ['tiingo', 'alphavantage', 'finnhub'], userSecretModel: () => h.model }));
 const audit = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/lib/audit', () => ({ recordAudit: audit }));
 vi.mock('@/lib/rate-limit', () => ({ isRateLimited: vi.fn(async () => h.state.limited) }));
@@ -124,7 +124,7 @@ describe('saveApiKey', () => {
     });
 
     it('refuses an unknown provider', async () => {
-        await expect(saveApiKey({ provider: 'finnhub' as never, apiKey: USER_KEY, currentPassword: PASSWORD })).resolves.toEqual({ ok: false, error: 'bad-provider' });
+        await expect(saveApiKey({ provider: 'adanos' as never, apiKey: USER_KEY, currentPassword: PASSWORD })).resolves.toEqual({ ok: false, error: 'bad-provider' });
         expect(h.model.updateOne).not.toHaveBeenCalled();
     });
 
@@ -194,8 +194,8 @@ describe('getApiKeyStatus', () => {
             providers: [
                 { provider: 'tiingo', source: 'user', last4: '6789' },
                 { provider: 'alphavantage', source: 'server' },
+                { provider: 'finnhub', source: 'server' },
             ],
-            finnhub: 'server',
             canSave: true,
         });
         const json = JSON.stringify(status);
@@ -209,20 +209,20 @@ describe('getApiKeyStatus', () => {
         h.state.accounts = ['github'];
         await expect(getApiKeyStatus()).resolves.toMatchObject({ canSave: false, cannotSaveReason: 'no-password' });
         delete process.env.SECRETS_ENCRYPTION_KEY;
-        await expect(getApiKeyStatus()).resolves.toMatchObject({ canSave: false, cannotSaveReason: 'no-master-key', providers: [{ source: 'none' }, { source: 'none' }] });
+        await expect(getApiKeyStatus()).resolves.toMatchObject({ canSave: false, cannotSaveReason: 'no-master-key', providers: [{ source: 'none' }, { source: 'none' }, { source: 'none' }] });
     });
 
     it('marks a saved key that no longer decrypts', async () => {
         await saveApiKey({ provider: 'tiingo', apiKey: USER_KEY, currentPassword: PASSWORD });
         process.env.SECRETS_ENCRYPTION_KEY = randomBytes(32).toString('base64');
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        await expect(getApiKeyStatus()).resolves.toMatchObject({ providers: [{ provider: 'tiingo', source: 'user-unreadable' }, { source: 'none' }] });
+        await expect(getApiKeyStatus()).resolves.toMatchObject({ providers: [{ provider: 'tiingo', source: 'user-unreadable' }, { source: 'none' }, { provider: 'finnhub', source: 'none' }] });
     });
 
     it("never shows one user another user's key", async () => {
         await saveApiKey({ provider: 'tiingo', apiKey: USER_KEY, currentPassword: PASSWORD });
         h.state.userId = 'user-b';
-        await expect(getApiKeyStatus()).resolves.toMatchObject({ providers: [{ provider: 'tiingo', source: 'none' }, { source: 'none' }] });
+        await expect(getApiKeyStatus()).resolves.toMatchObject({ providers: [{ provider: 'tiingo', source: 'none' }, { source: 'none' }, { provider: 'finnhub', source: 'none' }] });
     });
 });
 
