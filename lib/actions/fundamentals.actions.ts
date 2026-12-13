@@ -60,7 +60,22 @@ function spaced<T>(task: () => Promise<T>): Promise<T> {
     return run;
 }
 
+// R61: requests this server sent to Alpha Vantage today (New York date), in memory: starts from 0 after a restart.
+// The free key allows 25 a day; Profile's "Pull now" shows this count and stops at the cap.
+export const ALPHA_VANTAGE_DAILY_CAP = 25;
+const nyDate = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+let usedToday = { date: nyDate(), count: 0 };
+function countRequest(now = new Date()) {
+    const date = nyDate(now);
+    if (usedToday.date !== date) usedToday = { date, count: 0 };
+    usedToday.count++;
+}
+export async function alphaVantageUsedToday(now = new Date()): Promise<number> {
+    return usedToday.date === nyDate(now) ? usedToday.count : 0;
+}
+
 async function request(apiKey: string, fn: string, params: Record<string, string>): Promise<Outcome> {
+    countRequest();
     // Alpha Vantage only takes the key in the query string, so this URL is never logged
     const url = new URL(ALPHA_VANTAGE_URL);
     url.searchParams.set('function', fn);
@@ -136,9 +151,21 @@ export async function getEtfProfile(symbol: string): Promise<EtfProfile | null> 
     return outcome.ok ? alphaVantageEtfProfile(outcome.body) : null;
 }
 
+/** R61 "Pull now": ETF_PROFILE again for this ETF, past the 7-day cache (the user's key, else the server's). */
+export async function refetchEtfProfile(symbol: string): Promise<'ok' | ProviderError | 'no-key'> {
+    if (!hasFinnhubCompanyData(symbol)) return 'no-data';
+    const apiKey = await getApiKey('alphavantage');
+    if (!apiKey) return 'no-key';
+    const params = { symbol: symbol.toUpperCase() };
+    cache.delete(`${fingerprint(apiKey)}:ETF_PROFILE:${new URLSearchParams(params).toString()}`);
+    const outcome = await fetchCached(apiKey, 'ETF_PROFILE', params, ETF_PROFILE_TTL_MS);
+    return outcome.ok ? 'ok' : outcome.error;
+}
+
 // Tests only
 export async function resetFundamentalsCache() {
     cache.clear();
     inFlight.clear();
     alphaVantageQueue = Promise.resolve();
+    usedToday = { date: nyDate(), count: 0 };
 }

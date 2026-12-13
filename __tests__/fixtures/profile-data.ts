@@ -29,8 +29,8 @@ export const profileData: ProfileData = {
         token: { state: 'ok', daysLeft: 361 }, lastSyncAt: at, lastSyncOk: true, lastAdded: 3, paused: [], canSave: true,
     },
     apiKeys: {
-        providers: [{ provider: 'tiingo', source: 'user', last4: 'wxyz', updatedAt: at }, { provider: 'alphavantage', source: 'user', last4: 'qrst', updatedAt: at }],
-        finnhub: 'server', canSave: true,
+        providers: [{ provider: 'tiingo', source: 'user', last4: 'wxyz', updatedAt: at }, { provider: 'alphavantage', source: 'user', last4: 'qrst', updatedAt: at }, { provider: 'finnhub', source: 'server' }],
+        canSave: true,
     },
     marketData: {
         checkedAt: at, expected: '2026-12-04', symbols, lastFillRunAt: at,

@@ -9,6 +9,7 @@ import { getSecContactEmail } from '@/lib/actions/events.actions';
 import { getPolicyState } from '@/lib/actions/policy.actions';
 import { getFocusHidesMarket, getFocusMode } from '@/lib/actions/behavior.actions';
 import { getApiKeyStatus } from '@/lib/actions/api-keys.actions';
+import { getPullStatus } from '@/lib/actions/pull.actions';
 import { getMarketDataStatus } from '@/lib/market/data-status';
 import { getLedgerSummary } from '@/lib/actions/ledger.actions';
 import { getIbkrStatus, getSecretAudit } from '@/lib/actions/ibkr.actions';
@@ -23,8 +24,8 @@ export async function loadBrokerTab() {
     return { ledger, ibkr, audit };
 }
 export async function loadDataTab(userId: string) {
-    const [apiKeys, marketData] = await Promise.all([getApiKeyStatus(), getMarketDataStatus(userId)]);
-    return { apiKeys, marketData };
+    const [apiKeys, marketData, pull] = await Promise.all([getApiKeyStatus(), getMarketDataStatus(userId), getPullStatus()]);
+    return { apiKeys, marketData, pull };
 }
 export async function loadPrefsTab() {
     const [focusMode, focusHidesMarket, secEmail] = await Promise.all([getFocusMode(), getFocusHidesMarket(), getSecContactEmail()]);
