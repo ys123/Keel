@@ -158,7 +158,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     const dataIn = async (v: LedgerView) => {
         if (v.portfolio.source === 'ibkr_flex') {
             return (
-                <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? <CronLastRun at={ibkrStatus.lastSyncAt} usual={tCron('ibkrTime')} /> : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
+                <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? <CronLastRun at={ibkrStatus.lastCronAt} usual={tCron('ibkrTime')} /> : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
                     <div className="p-4">
                         <IbkrSyncControls status={ibkrStatus} upload />
                     </div>

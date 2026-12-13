@@ -25,6 +25,8 @@ export type IbkrStatus = {
     expiresOn?: string;
     token?: TokenState;
     lastSyncAt?: string;
+    /** The crontab's last pull (R64 label) */
+    lastCronAt?: string;
     lastSyncOk?: boolean;
     lastError?: string;
     lastAdded?: number;
@@ -79,6 +81,7 @@ export async function getIbkrStatus(): Promise<IbkrStatus> {
             expiresOn: row.expiresOn,
             token: tokenState(row.expiresOn, nowInNewYork().date),
             lastSyncAt: row.lastSyncAt ? new Date(row.lastSyncAt).toISOString() : undefined,
+            lastCronAt: row.lastCronAt ? new Date(row.lastCronAt).toISOString() : undefined,
             lastSyncOk: row.lastSyncOk,
             lastError: row.lastError || undefined,
             lastAdded: row.lastAdded,

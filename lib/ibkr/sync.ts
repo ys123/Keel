@@ -133,6 +133,8 @@ async function syncAllOnce(): Promise<SyncAllResult> {
     const out = { users: users.length, synced: 0, added: 0, errors: [] as string[] };
     for (const userId of users) {
         const r = await runIbkrSync(userId);
+        // R64's "last run" label is the crontab's: a "Sync now" click or an upload must not hide a crontab that stopped
+        await ibkrConnectionModel(db).updateOne({ userId }, { $set: { lastCronAt: new Date() } }).catch(() => {});
         if (r.ok) { out.synced++; out.added += r.added; } else out.errors.push(r.error);
     }
     return out;

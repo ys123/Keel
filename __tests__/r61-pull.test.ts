@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
     watched: ['NVDA', 'SCHD'] as string[],
     etps: new Set(['QQQI', 'SCHD', 'JEPQ', 'VOO', 'SGOV', 'TLT']),
     avUsed: 0,
+    owner: 'user-a',
     sync: vi.fn(async () => ({ stored: 30, behind: 5, added: 1, updated: 3, failed: 1, remaining: 0, requests: 5, failures: { XYZ: 'noData' as const } })),
     refetchEtf: vi.fn<(s: string) => Promise<'ok'>>(async () => 'ok'),
     refetchQuotes: vi.fn(async (symbols: string[]) => symbols.length),
@@ -33,6 +34,7 @@ vi.mock('@/lib/policy-store', () => ({ readPolicySymbols: async () => h.basket }
 vi.mock('@/lib/secrets/api-keys', () => ({
     getBackgroundTiingoCredentials: async () => ({ key: h.keys.tiingo, plan: 'starter' }),
     getApiKey: async (p: string) => (p === 'alphavantage' ? h.keys.alphavantage : ''),
+    ownerUserId: async () => h.owner,
 }));
 vi.mock('@/lib/secrets/finnhub-keys', () => ({ getFinnhubKeys: async () => h.keys.finnhub }));
 vi.mock('@/lib/market/finnhub-client', () => ({ refetchQuotes: h.refetchQuotes }));
@@ -48,6 +50,7 @@ import { pullNow } from '@/lib/actions/pull.actions';
 beforeEach(() => {
     h.limits.clear();
     h.avUsed = 0;
+    h.owner = 'user-a';
     h.basket = ['QQQI'];
     h.held = ['QQQI', 'SCHD', 'AAPL'];
     h.sync.mockClear();
@@ -66,6 +69,22 @@ describe('Tiingo pull (B229)', () => {
         expect(await pullNow('tiingo')).toEqual({ ok: false, error: 'rate-limited' });
         expect(h.sync).toHaveBeenCalledTimes(1);
         expect(h.audit).toHaveBeenCalledWith('user-a', 'tiingo', 'pull', 'ok');
+        // recorded as a manual run: the crontab's "last run" label (R64) doesn't count it
+        expect(h.sync).toHaveBeenCalledWith(expect.any(Date), 'manual');
+    });
+
+    it('only the instance owner: the fill runs on the background (owner\'s or .env) key for every stored symbol', async () => {
+        h.owner = 'someone-else';
+        expect(await pullNow('tiingo')).toEqual({ ok: false, error: 'owner-only' });
+        h.owner = '';
+        h.limits.clear();
+        expect(await pullNow('tiingo')).toEqual({ ok: false, error: 'owner-only' });
+        expect(h.sync).not.toHaveBeenCalled();
+    });
+
+    it('exports no function that takes a user id (every export of a "use server" file is browser-callable)', async () => {
+        const mod = await import('@/lib/actions/pull.actions');
+        expect(Object.keys(mod).sort()).toEqual(['getPullStatus', 'pullNow']);
     });
 });
 

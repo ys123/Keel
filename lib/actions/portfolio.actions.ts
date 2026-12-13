@@ -13,9 +13,10 @@ import { ibkrConnectionModel } from '@/database/models/ibkr-connection.model';
 import { requireUserId, requireUserIdForRead } from '@/lib/better-auth/auth';
 import { recordAudit } from '@/lib/audit';
 import { isRateLimited } from '@/lib/rate-limit';
-import { getAllPortfolios } from '@/lib/portfolio';
+import { getAllPortfolios, markPortfoliosMigrated } from '@/lib/portfolio';
+import { ibkrPortfolioId } from '@/lib/ibkr/sync';
 import {
-    cleanName, connectionPortfolioId, isPortfolioRole, isPortfolioSource, roleTaken, sourceLocked,
+    cleanName, isPortfolioRole, legacyImportFilter, isPortfolioSource, roleTaken, sourceLocked,
     type Portfolio, type PortfolioError, type PortfolioRole, type PortfolioSource,
 } from '@/lib/portfolio-rules';
 import { getLedger, type LedgerView } from '@/lib/actions/ledger.actions';
@@ -52,10 +53,12 @@ async function recordCount(userId: string, account: string): Promise<number> {
     return f + c + s;
 }
 
+/** The Portfolio a saved IBKR Flex connection pulls into: the same answer as the pull itself (lib/ibkr/sync.ts), so a
+ *  Portfolio that receives the pulls can't be deleted or have its source changed under the connection. */
 async function connectedTo(userId: string): Promise<string | null> {
     const db = await connectToDatabase();
-    const conn = await ibkrConnectionModel(db).findOne({ userId }, { portfolioId: 1 }).lean();
-    return conn ? connectionPortfolioId(conn) : null;
+    if (!(await ibkrConnectionModel(db).exists({ userId }))) return null;
+    return ibkrPortfolioId(userId);
 }
 
 function holdingsOf(view: LedgerView, prices: Record<string, number | null>): { value: ReturnType<typeof valueLedger>; rows: PortfolioHolding[] } {
@@ -170,7 +173,8 @@ export async function archivePortfolio(id: string, archived: boolean): Promise<R
 const csvCell = (v: unknown) => {
     const s = v === undefined || v === null ? '' : String(v);
     // A leading = + - @ would run as a formula in a spreadsheet
-    const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
+    // (a plain number such as -12.5 stays a number; "-2+3+cmd|..." does not count as one)
+    const safe = /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
     return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
@@ -218,11 +222,13 @@ export async function deletePortfolio(id: string, confirmName?: string): Promise
     }
     const db = await connectToDatabase();
     const filter = { userId, account: p.id };
+    // The migrated ETF Portfolio also owns the imports saved before R10, which carry no account
+    await markPortfoliosMigrated(userId);
     const [f, c, s] = await Promise.all([
         fillModel(db).deleteMany(filter),
         cashFlowModel(db).deleteMany(filter),
         ledgerStatementModel(db).deleteMany(filter),
-        ledgerImportModel(db).deleteMany(filter),
+        ledgerImportModel(db).deleteMany({ userId, ...legacyImportFilter(p.id) }),
     ]);
     await portfolioModel(db).deleteOne({ userId, id: p.id });
     await recordAudit(userId, 'portfolio', 'delete', 'ok');

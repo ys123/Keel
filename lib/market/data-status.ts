@@ -39,14 +39,14 @@ export type MarketDataStatus = {
     health: Record<DataProvider, ProviderHealth>;
     tiingoUsage: { hour: number; day: number; hourlyBudget: number; dailyBudget: number; plan: TiingoPlan };
     keys: { tiingo: KeySource; alphavantage: KeySource; finnhub: KeySource };
-    /** R64: when the daily-bar fill (router crontab → /api/market/sync-bars) last ran; null = never in the last 30 days. */
+    /** R64: when the daily-bar fill (router crontab → /api/market/sync-bars) last ran; null = never in the last 30 days. A "Pull now" run doesn't count. */
     lastFillRunAt: string | null;
 };
 
 async function lastFillRun(): Promise<string | null> {
     try {
         const db = await connectToDatabase();
-        const row = await providerEventModel(db).findOne({ provider: 'tiingo', job: 'sync-bars' }, { at: 1, _id: 0 }).sort({ at: -1 }).lean();
+        const row = await providerEventModel(db).findOne({ provider: 'tiingo', job: 'sync-bars', trigger: { $exists: false } }, { at: 1, _id: 0 }).sort({ at: -1 }).lean();
         return row ? new Date(row.at).toISOString() : null;
     } catch {
         return null;

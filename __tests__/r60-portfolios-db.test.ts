@@ -187,6 +187,46 @@ describe('B246 delete and archive', () => {
         expect(await archivePortfolio('ibkr', false)).toEqual({ ok: true });
         expect((await getLedgers()).map((v) => v.account)).toEqual(['ibkr', 'schwab']);
     });
+    it('after the last one is deleted none come back (the migration ran once)', async () => {
+        await ensurePortfolios('user-a');
+        expect(await deletePortfolio('ibkr')).toEqual({ ok: true, removed: 0 });
+        expect(await deletePortfolio('schwab')).toEqual({ ok: true, removed: 0 });
+        expect(await getPortfolios('user-a')).toEqual([]);
+        await ensurePortfolios('user-a');
+        expect(await col('portfolios').countDocuments({ userId: 'user-a' })).toBe(0);
+        expect(await roleAccount('user-a', 'etf')).toBe('__none__');
+        // a user migrated before the marker existed (two Portfolios, no marker row) is covered by the delete itself
+        user = 'user-b';
+        await col('portfolios').insertOne({ userId: 'user-b', id: 'schwab', name: '嘉信', source: 'schwab_csv', role: 'etf', currency: 'USD', order: 1, archivedAt: null });
+        expect(await deletePortfolio('schwab')).toEqual({ ok: true, removed: 0 });
+        expect(await getPortfolios('user-b')).toEqual([]);
+    });
+    it('deleting the migrated ETF Portfolio also removes the imports saved before R10 (no account)', async () => {
+        await ensurePortfolios('user-a');
+        await col('ledger_imports').insertMany([
+            { userId: 'user-a', source: 'schwab_csv', fileName: 'old.csv', fileSha256: 'a', added: 1, skipped: 0, warnings: [], createdAt: new Date() },
+            { userId: 'user-a', account: 'ibkr', source: 'ibkr_flex', fileName: 'x.xml', fileSha256: 'b', added: 1, skipped: 0, warnings: [], createdAt: new Date() },
+        ]);
+        expect(await deletePortfolio('schwab')).toMatchObject({ ok: true });
+        expect(await col('ledger_imports').countDocuments({ userId: 'user-a' })).toBe(1);
+        expect(await col('ledger_imports').countDocuments({ userId: 'user-a', account: 'ibkr' })).toBe(1);
+    });
+    it('the IBKR Flex Portfolio the pulls go to is protected even when it is not the migrated one', async () => {
+        await ensurePortfolios('user-a');
+        expect(await deletePortfolio('ibkr')).toEqual({ ok: true, removed: 0 });
+        const r = await createPortfolio({ name: 'IB 2', source: 'ibkr_flex', role: 'stock' });
+        const id = (r as { id: string }).id;
+        await col('ibkr_connections').insertOne({ userId: 'user-a' });
+        expect(await deletePortfolio(id)).toEqual({ ok: false, error: 'hasConnection' });
+        expect((await getPortfolioTab()).find((p) => p.id === id)?.connected).toBe(true);
+    });
+    it('the CSV export quotes a cell that only looks like a number ("-2+3+cmd|...") so a spreadsheet does not run it', async () => {
+        await ensurePortfolios('user-a');
+        await col('ledger_cash_flows').insertOne({ ...flow('schwab', 'evil', -100), description: "-2+3+cmd|' /C calc'!A0" });
+        const csv = (await exportPortfolioCsv('schwab')) as { csv: string };
+        expect(csv.csv).toContain("'-2+3+cmd|' /C calc'!A0");
+        expect(csv.csv).toContain(',-100,');
+    });
     it('another user cannot touch user-a’s Portfolios', async () => {
         const r = await createPortfolio({ name: 'Mine', source: 'manual', role: 'record' });
         user = 'user-b';

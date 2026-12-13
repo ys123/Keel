@@ -12,8 +12,7 @@ import { isRateLimited } from '@/lib/rate-limit';
 import { recordAudit } from '@/lib/audit';
 import { syncStoredBars } from '@/lib/market/daily-bars';
 import { readPolicySymbols } from '@/lib/policy-store';
-import { getBackgroundTiingoCredentials } from '@/lib/secrets/api-keys';
-import { getApiKey } from '@/lib/secrets/api-keys';
+import { getApiKey, getBackgroundTiingoCredentials, ownerUserId } from '@/lib/secrets/api-keys';
 import { getFinnhubKeys } from '@/lib/secrets/finnhub-keys';
 import { refetchQuotes } from '@/lib/market/finnhub-client';
 import { hasFinnhubQuotes } from '@/lib/markets';
@@ -22,7 +21,7 @@ import { ALPHA_VANTAGE_DAILY_CAP, alphaVantageUsedToday, refetchEtfProfile } fro
 import type { BarFailureReason } from '@/database/models/market-bar-status.model';
 
 export type PullProvider = 'tiingo' | 'alphavantage' | 'finnhub';
-export type PullError = 'unauthorized' | 'bad-provider' | 'rate-limited' | 'no-key' | 'quota' | 'failed';
+export type PullError = 'unauthorized' | 'bad-provider' | 'rate-limited' | 'no-key' | 'quota' | 'owner-only' | 'failed';
 
 /** At most this many Alpha Vantage requests per click; Finnhub quotes per click (not exported: a "use server" file may export async functions only). */
 const AV_PULL_MAX = 5;
@@ -59,11 +58,14 @@ async function watchedSymbols(userId: string): Promise<string[]> {
 }
 
 export async function getPullStatus(): Promise<PullStatus> {
+    if (!(await currentUser())) return { alphaVantageUsedToday: 0, alphaVantageCap: ALPHA_VANTAGE_DAILY_CAP };
     return { alphaVantageUsedToday: await alphaVantageUsedToday(), alphaVantageCap: ALPHA_VANTAGE_DAILY_CAP };
 }
 
-/** The ETFs a pull may refresh: the user's basket and holdings, ETFs only (a stock would still spend a request). */
-export async function etfsToRefresh(userId: string): Promise<string[]> {
+/** The ETFs a pull may refresh: the user's basket and holdings, ETFs only (a stock would still spend a request).
+ *  Not exported: every export of a "use server" file is callable from the browser with any argument, and this one takes
+ *  a user id (it would list another account's basket and holdings). */
+async function etfsToRefresh(userId: string): Promise<string[]> {
     const [basket, held] = await Promise.all([readPolicySymbols(userId), heldSymbols(userId)]);
     const basketSet = new Set(basket.map((s) => s.toUpperCase()));
     const candidates = [...new Set([...basketSet, ...held])].sort();
@@ -93,9 +95,13 @@ export async function pullNow(provider: PullProvider): Promise<PullResult> {
 
 async function run(provider: PullProvider, userId: string, at: string): Promise<PullResult> {
     if (provider === 'tiingo') {
-        // The same function as the router's daily call (/api/market/sync-bars): one run at a time, same request budget
+        // The same function as the router's daily call (/api/market/sync-bars): one run at a time, same request budget.
+        // It runs on the background key (.env, else the instance owner's saved key) and refreshes every stored symbol,
+        // so only the owner may start it: another account's click must not spend the owner's Tiingo plan.
+        const owner = await ownerUserId().catch(() => '');
+        if (!owner || owner !== userId) return { ok: false, error: 'owner-only' };
         if (!(await getBackgroundTiingoCredentials()).key) return { ok: false, error: 'no-key' };
-        const r = await syncStoredBars();
+        const r = await syncStoredBars(new Date(), 'manual');
         if (r.stoppedBy === 'invalidKey' && r.updated + r.added === 0) return { ok: false, error: 'no-key' };
         return {
             ok: true, provider, at, updated: r.updated, added: r.added, failed: r.failed, remaining: r.remaining, requests: r.requests,

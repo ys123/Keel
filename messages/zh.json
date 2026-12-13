@@ -594,6 +594,7 @@
     "planSaved": "已切换到 {plan}",
     "planNeedsKey": "先在这里保存自己的 Tiingo key，再选择套餐。",
     "pullNow": "立即拉取",
+    "pullOwnerOnly": "只有本实例的所有者能手动补齐日线（用的是服务器的 Tiingo 密钥）",
     "pullWait": "同一个数据源 60 秒内只能拉一次",
     "pullQuota": "Alpha Vantage 今天本系统已用满 {cap} 次",
     "pullAvUsed": "今天本系统已用 {used}/{cap}（重启后从 0 计）",

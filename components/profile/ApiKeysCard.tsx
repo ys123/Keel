@@ -158,7 +158,7 @@ export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pu
         try {
             const result = await pullNow(provider);
             if (!result.ok) {
-                toast.error(result.error === 'rate-limited' ? t('pullWait') : result.error === 'no-key' ? t('noKeyToTest') : result.error === 'quota' ? t('pullQuota', { cap: avCap }) : t('failed'));
+                toast.error(result.error === 'rate-limited' ? t('pullWait') : result.error === 'no-key' ? t('noKeyToTest') : result.error === 'quota' ? t('pullQuota', { cap: avCap }) : result.error === 'owner-only' ? t('pullOwnerOnly') : t('failed'));
                 return;
             }
             setPulled((p) => ({ ...p, [provider]: result }));
