@@ -246,3 +246,28 @@ describe('guide parsing', () => {
         expect(withoutTitle('<!-- updated: 2026-01-01 -->\n# 标题\n正文')).toBe('正文');
     });
 });
+
+describe('B249 batch ten in the guide', () => {
+    it('has the four anchors', () => {
+        for (const a of ['portfolio', 'profile-tabs', 'display-only', 'data-freshness', 'profile-portfolio']) expect(anchors, `#${a}`).toContain(a);
+    });
+    it('the decisions list the four batch-ten decisions', () => {
+        const text = section('decisions');
+        expect(text).toMatch(/横向 tab[^\n]*两栏作废/);
+        expect(text).toMatch(/Portfolio 由用户命名[^\n]*不写死券商/);
+        expect(text).toMatch(/页面只展示，配置只在 Profile/);
+        expect(text).toMatch(/Finnhub key 可以在 Profile 保存[^\n]*`\.env`[^\n]*后备/);
+    });
+    it('Profile lists the six tabs; the Portfolio section says what the three fields mean and how cash is worked out', () => {
+        const sub = (id: string) => { const i = DOC.search(new RegExp(`^#{3,4} .*\\{#${id}\\}\\s*$`, 'm')); expect(i, id).toBeGreaterThanOrEqual(0); const r = DOC.slice(i + 4); return r.slice(0, r.search(/^#{2,4} /m)); };
+        const tabs = sub('profile-tabs');
+        for (const q of ['plan', 'portfolio', 'broker', 'data', 'prefs', 'security']) expect(tabs).toContain(`\`${q}\``);
+        const p = sub('portfolio');
+        for (const w of ['**名字**', '**数据来源**', '**用途**', '**Cash Position**', '**归档**', '**删除**']) expect(p).toContain(w);
+    });
+    it('every batch-ten history row has its PR number', () => {
+        const rows = section('history').split('\n').filter((l) => l.startsWith('| 第十批'));
+        expect(rows.length).toBe(10);
+        for (const r of rows) expect(r).toMatch(/\| #\d+ \|$/);
+    });
+});

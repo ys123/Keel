@@ -99,17 +99,28 @@ export function ProfileTabPanel({ children }: { children: ReactNode }) {
 }
 
 // An old link (/profile#api-keys, before the tabs) opens the tab that holds that block, then scrolls to it. `tab` is the
-// tab the server rendered, so the scroll happens once that tab's blocks exist.
+// tab the server rendered, so the scroll happens once that tab's blocks exist. R67: also when only the hash changes
+// (a /profile#x link followed while Profile is already open does not load the page again).
 export function ProfileHashRedirect({ hasTabParam, tab }: { hasTabParam: boolean; tab: ProfileTab }) {
     const { select } = useSwitch();
+    const selectRef = useRef(select);
+    selectRef.current = select;
     useEffect(() => {
-        const id = decodeURIComponent(window.location.hash.slice(1));
-        const target = id ? PROFILE_ANCHOR_TAB[id] : undefined;
-        if (!target) return;
-        if (target === tab) document.getElementById(id)?.scrollIntoView({ block: 'start' });
-        else if (!hasTabParam) select(target, id);
-        // select is a new function each render; only the rendered tab matters here
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        const go = (explicitTab: boolean) => {
+            const id = decodeURIComponent(window.location.hash.slice(1));
+            const target = id ? PROFILE_ANCHOR_TAB[id] : undefined;
+            if (!target) return;
+            if (target === tab) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+            else if (!explicitTab) selectRef.current(target, id);
+        };
+        // After the router's own mount effects (a parent's effect runs after this child's, and the App Router writes the
+        // history entry on mount, which could replace our push): found by scripts/e2e-batch10.ts, 1 in ~12 loads
+        const first = window.setTimeout(() => go(hasTabParam), 0);
+        // a hash followed later is a request for that block, whatever ?tab= says
+        const atMount = window.location.hash;
+        const onHash = () => { if (window.location.hash !== atMount) go(false); };
+        window.addEventListener('hashchange', onHash);
+        return () => { window.clearTimeout(first); window.removeEventListener('hashchange', onHash); };
     }, [tab, hasTabParam]);
     return null;
 }

@@ -84,6 +84,7 @@ describe('R59 old anchors (B222)', () => {
     it.each(['api-keys', 'focus-mode', 'policy', 'withholding', 'broker-connection', 'data-sources'])('/profile#%s opens its tab', async (id) => {
         window.location.hash = `#${id}`;
         await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam={false} tab="plan" /><ProfileTabBar /></ProfileTabsProvider>);
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // R67: the redirect waits one tick for the router
         const want = PROFILE_ANCHOR_TAB[id];
         if (want === 'plan') expect(nav.push).not.toHaveBeenCalled();
         else expect(nav.push).toHaveBeenCalledWith(`/profile?tab=${want}#${id}`, { scroll: false });
@@ -91,7 +92,23 @@ describe('R59 old anchors (B222)', () => {
     it('an explicit ?tab= is not overridden by the hash', async () => {
         window.location.hash = '#api-keys';
         await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam tab="plan" /></ProfileTabsProvider>);
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
         expect(nav.push).not.toHaveBeenCalled();
+    });
+});
+
+describe('R67 a hash followed while Profile is open', () => {
+    it('switches to the tab that holds the block', async () => {
+        window.location.hash = '';
+        await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam tab="plan" /></ProfileTabsProvider>);
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+        nav.push.mockClear();
+        await act(async () => {
+            window.location.hash = '#data-sources';
+            window.dispatchEvent(new HashChangeEvent('hashchange'));
+            await new Promise((r) => setTimeout(r, 0));
+        });
+        expect(nav.push).toHaveBeenCalledWith('/profile?tab=data#data-sources', { scroll: false });
     });
 });
 
