@@ -83,11 +83,11 @@ export default function InfoTip({ label, children, guide, className, side = 'bot
                     onOpenAutoFocus={(e) => e.preventDefault()}
                     onPointerEnter={() => clear()}
                     onPointerLeave={(e) => { if (e.pointerType === 'mouse') later(false, CLOSE_DELAY_MS); }}
-                    className="z-50 grid max-w-[320px] gap-1.5 rounded-lg border border-line bg-card px-3 py-2.5 text-[12.5px] leading-relaxed text-muted shadow-lg outline-none print:hidden"
+                    className="z-50 grid max-w-[320px] gap-1.5 rounded-lg border border-line-strong bg-popover px-3 py-2.5 text-[12.5px] leading-relaxed text-popover-foreground shadow-lg shadow-black/40 outline-none print:hidden"
                 >
                     {children}
                     {guide && (
-                        <Link href={`/guide#${guide}`} target="_blank" rel="noopener" className="text-[12px] text-brand underline-offset-2 hover:underline">
+                        <Link href={`/guide#${guide}`} target="_blank" rel="noopener" className="text-[12px] text-brand-ink underline-offset-2 hover:underline">
                             {t('more')}
                         </Link>
                     )}
