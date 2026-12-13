@@ -24,9 +24,9 @@ import type { BarFailureReason } from '@/database/models/market-bar-status.model
 export type PullProvider = 'tiingo' | 'alphavantage' | 'finnhub';
 export type PullError = 'unauthorized' | 'bad-provider' | 'rate-limited' | 'no-key' | 'quota' | 'failed';
 
-/** At most this many Alpha Vantage requests per click; Finnhub quotes per click. */
-export const AV_PULL_MAX = 5;
-export const FINNHUB_PULL_MAX = 60;
+/** At most this many Alpha Vantage requests per click; Finnhub quotes per click (not exported: a "use server" file may export async functions only). */
+const AV_PULL_MAX = 5;
+const FINNHUB_PULL_MAX = 60;
 
 export type PullResult =
     | { ok: true; provider: 'tiingo'; at: string; updated: number; added: number; failed: number; remaining: number; requests: number; reasons: BarFailureReason[] }
