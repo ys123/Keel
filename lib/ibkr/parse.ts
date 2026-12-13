@@ -74,6 +74,31 @@ const num = (raw: string | undefined) => {
 const cents = (n: number) => Math.round(n * 100);
 const detailOk = (a: Attrs, allowed: string[]) => !a.levelOfDetail || allowed.includes(a.levelOfDetail.toUpperCase());
 
+type StatementBlock = { attrs: Attrs; body: string };
+
+/** Each <FlexStatement>…</FlexStatement> with its attributes; the whole file as one block when there are none. */
+export function statementBlocks(xml: string): StatementBlock[] {
+    const out: StatementBlock[] = [];
+    const re = new RegExp(`<FlexStatement((?:${ATTR})*)\\s*>([\\s\\S]*?)<\\/FlexStatement>`, 'g');
+    for (const m of xml.matchAll(re)) {
+        const attrs: Attrs = {};
+        for (const a of (m[1] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]] = decode(a[2] ?? a[3] ?? '');
+        out.push({ attrs, body: m[2] ?? '' });
+    }
+    return out.length ? out : [{ attrs: {}, body: xml }];
+}
+
+/** The period-end statement of each account: the latest toDate (a later one in the file wins a tie). */
+export function latestStatements(xml: string): StatementBlock[] {
+    const byAccount = new Map<string, StatementBlock>();
+    for (const b of statementBlocks(xml)) {
+        const key = b.attrs.accountId ?? '';
+        const have = byAccount.get(key);
+        if (!have || flexDate(b.attrs.toDate) >= flexDate(have.attrs.toDate)) byAccount.set(key, b);
+    }
+    return [...byAccount.values()];
+}
+
 export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     if (typeof xml !== 'string' || !/<FlexQueryResponse[\s>]/.test(xml) || !/<FlexStatement[\s>]/.test(xml)) return { ok: false, reason: 'not-flex' };
     const rows: FlexRow[] = [];
@@ -163,22 +188,34 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     }
 
     // ---- Open Positions and Cash Report: what IBKR shows at the end of the period ----
-    const last = statements.at(-1);
-    const asOf = flexDate(last?.toDate) || rows.map((r) => r.effectiveDate).sort().at(-1) || '';
+    // A Flex file can hold several FlexStatements: one per account, and one per day when the query is broken out by day
+    // (or a year's history). Each has its own Open Positions and Cash Report. Only the latest statement of each account
+    // is the period end; adding them all up counted a position once per day held (12 shares held 131 days read 1,572)
+    // and took the cash of the first day. Accounts are added together (one Portfolio per Flex connection).
+    const ends = latestStatements(xml);
+    const asOf = ends.map((e) => flexDate(e.attrs.toDate)).filter(Boolean).sort().at(-1) || rows.map((r) => r.effectiveDate).sort().at(-1) || '';
     const positions: Record<string, number> = {};
     const marks: Record<string, number> = {}; // R41: the statement's period-end price, checked against the stored close
-    const openPositions = elements(xml, 'OpenPosition').filter((p) => detailOk(p, ['SUMMARY']));
-    for (const p of openPositions) {
-        const q = num(p.position);
-        const s = String(p.symbol ?? '').trim().toUpperCase();
-        if (s && Number.isFinite(q) && q !== 0) positions[s] = (positions[s] ?? 0) + q;
-        const m = num(p.markPrice);
-        if (s && Number.isFinite(m) && m > 0) marks[s] = m;
+    let cashSum = 0;
+    let cashSeen = false;
+    let hasSnapshot = false;
+    for (const end of ends) {
+        if (/<OpenPositions[\s>/]/.test(end.body)) hasSnapshot = true;
+        for (const p of elements(end.body, 'OpenPosition').filter((x) => detailOk(x, ['SUMMARY']))) {
+            const q = num(p.position);
+            const sym = String(p.symbol ?? '').trim().toUpperCase();
+            if (sym && Number.isFinite(q) && q !== 0) positions[sym] = (positions[sym] ?? 0) + q;
+            const m = num(p.markPrice);
+            if (sym && Number.isFinite(m) && m > 0) marks[sym] = m;
+        }
+        // The USD row of the account's own currency summary; BASE_SUMMARY and other currencies are not dollars held
+        const usd = elements(end.body, 'CashReportCurrency').filter((c) => c.currency === 'USD');
+        const row = usd.find((c) => (c.levelOfDetail ?? '').toUpperCase() === 'CURRENCY') ?? usd[0];
+        const ending = row ? num(row.endingCash) : NaN;
+        if (Number.isFinite(ending)) { cashSum += ending; cashSeen = true; hasSnapshot = true; }
     }
-    const usd = elements(xml, 'CashReportCurrency').find((c) => c.currency === 'USD');
-    const ending = usd ? num(usd.endingCash) : NaN;
-    const hasSnapshot = /<OpenPositions[\s>/]/.test(xml) || Number.isFinite(ending);
-    const statement = asOf && hasSnapshot ? { asOf, positions, cashCents: Number.isFinite(ending) ? cents(ending) : null, marks } : null;
+    for (const k of Object.keys(positions)) positions[k] = Math.round(positions[k] * 1e6) / 1e6;
+    const statement = asOf && hasSnapshot ? { asOf, positions, cashCents: cashSeen ? cents(cashSum) : null, marks } : null;
 
     return { ok: true, rows, statement, warnings, accountIds };
 }
