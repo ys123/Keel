@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { readFileSync } from 'node:fs';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import zh from '@/messages/zh.json';
+
+const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams('tab=plan') }));
+const spies = vi.hoisted(() => ({
+    getPolicyState: vi.fn(async () => ({})), getFundingState: vi.fn(async () => ({})), getWithholdingRate: vi.fn(async () => 0.3),
+    getLedgerSummary: vi.fn(async () => ({})), getIbkrStatus: vi.fn(async () => ({})), getSecretAudit: vi.fn(async () => []),
+    getApiKeyStatus: vi.fn(async () => ({})), getMarketDataStatus: vi.fn(async () => ({})),
+    getFocusMode: vi.fn(async () => false), getFocusHidesMarket: vi.fn(async () => false), getSecContactEmail: vi.fn(async () => ''),
+    listUserAccounts: vi.fn(async () => [{ providerId: 'credential' }]),
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
+vi.mock('@/lib/better-auth/auth', () => ({ auth: { api: { listUserAccounts: spies.listUserAccounts } } }));
+vi.mock('@/lib/actions/funding.actions', () => ({ getFundingState: spies.getFundingState }));
+vi.mock('@/lib/actions/chart.actions', () => ({ getWithholdingRate: spies.getWithholdingRate }));
+vi.mock('@/lib/actions/events.actions', () => ({ getSecContactEmail: spies.getSecContactEmail }));
+vi.mock('@/lib/actions/policy.actions', () => ({ getPolicyState: spies.getPolicyState }));
+vi.mock('@/lib/actions/behavior.actions', () => ({ getFocusMode: spies.getFocusMode, getFocusHidesMarket: spies.getFocusHidesMarket }));
+vi.mock('@/lib/actions/api-keys.actions', () => ({ getApiKeyStatus: spies.getApiKeyStatus }));
+vi.mock('@/lib/market/data-status', () => ({ getMarketDataStatus: spies.getMarketDataStatus }));
+vi.mock('@/lib/actions/ledger.actions', () => ({ getLedgerSummary: spies.getLedgerSummary }));
+vi.mock('@/lib/actions/ibkr.actions', () => ({ getIbkrStatus: spies.getIbkrStatus, getSecretAudit: spies.getSecretAudit }));
+
+import { PROFILE_ANCHOR_TAB, parseProfileTab, profileHref } from '@/lib/profile-tabs';
+import { loadProfileTab } from '@/lib/profile-tab-data';
+import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabsProvider } from '@/components/profile/ProfileTabs';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+const render = (ui: React.ReactNode) => act(() => root.render(<NextIntlClientProvider locale="zh" messages={zh}>{ui}</NextIntlClientProvider>));
+const tabs = () => [...host.querySelectorAll<HTMLAnchorElement>('[role="tab"]')];
+
+beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    nav.push.mockReset();
+    nav.push.mockImplementation(() => new Promise(() => {}));
+    for (const s of Object.values(spies)) s.mockClear();
+});
+afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    window.location.hash = '';
+});
+
+describe('R59 tab and URL (B221)', () => {
+    it('?tab= picks the tab, anything else falls back to plan', () => {
+        expect(parseProfileTab('data')).toBe('data');
+        expect(parseProfileTab('nope')).toBe('plan');
+        expect(parseProfileTab(undefined)).toBe('plan');
+        expect(parseProfileTab(['data'])).toBe('plan');
+    });
+    it('a click changes ?tab= and selects the tab at once', async () => {
+        await render(<ProfileTabsProvider tab="plan"><ProfileTabBar /><ProfileTabPanel><p>x</p></ProfileTabPanel></ProfileTabsProvider>);
+        const data = tabs().find((a) => a.textContent?.includes('数据源'))!;
+        await act(async () => { data.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+        expect(nav.push).toHaveBeenCalledWith('/profile?tab=data', { scroll: false });
+        expect(data.getAttribute('aria-selected')).toBe('true');
+        expect(host.querySelector('[role="tabpanel"]')!.getAttribute('aria-busy')).toBe('true');
+    });
+    it('links elsewhere point at the right tab', () => {
+        expect(profileHref('policy')).toBe('/profile?tab=plan#policy');
+        expect(profileHref('daily-bars', { bars: 'problems' })).toBe('/profile?tab=data&bars=problems#daily-bars');
+        for (const [file, href] of [
+            ['components/calculator/Calculator.tsx', '/profile?tab=plan#policy'],
+            ['components/FocusNotice.tsx', '/profile?tab=prefs#focus-mode'],
+            ['components/chart/DecisionChart.tsx', '/profile?tab=plan#withholding'],
+            ['lib/overview/status.ts', '/profile?tab=broker#broker-connection'],
+        ]) expect(readFileSync(file, 'utf8'), file).toContain(href);
+    });
+});
+
+describe('R59 old anchors (B222)', () => {
+    it.each(['api-keys', 'focus-mode', 'policy', 'withholding', 'broker-connection', 'data-sources'])('/profile#%s opens its tab', async (id) => {
+        window.location.hash = `#${id}`;
+        await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam={false} tab="plan" /><ProfileTabBar /></ProfileTabsProvider>);
+        const want = PROFILE_ANCHOR_TAB[id];
+        if (want === 'plan') expect(nav.push).not.toHaveBeenCalled();
+        else expect(nav.push).toHaveBeenCalledWith(`/profile?tab=${want}#${id}`, { scroll: false });
+    });
+    it('an explicit ?tab= is not overridden by the hash', async () => {
+        window.location.hash = '#api-keys';
+        await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam tab="plan" /></ProfileTabsProvider>);
+        expect(nav.push).not.toHaveBeenCalled();
+    });
+});
+
+describe('R59 nothing lost (B223)', () => {
+    it('the Panel titles of the old Profile (minus 基本信息) are the titles across the tabs', () => {
+        const src = readFileSync('components/profile/ProfileSections.tsx', 'utf8');
+        const titles = new Set([...src.matchAll(/<Panel[^>]*title=\{t\('([A-Za-z]+)'\)/g)].map((m) => m[1]));
+        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle']);
+    });
+});
+
+describe('R59 reads only the open tab (B224)', () => {
+    it('plan does not read API keys or market data', async () => {
+        await loadProfileTab('plan', 'u1');
+        expect(spies.getPolicyState).toHaveBeenCalled();
+        expect(spies.getApiKeyStatus).not.toHaveBeenCalled();
+        expect(spies.getMarketDataStatus).not.toHaveBeenCalled();
+        expect(spies.getLedgerSummary).not.toHaveBeenCalled();
+    });
+    it('data reads API keys and market data only', async () => {
+        await loadProfileTab('data', 'u1');
+        expect(spies.getMarketDataStatus).toHaveBeenCalledWith('u1');
+        expect(spies.getPolicyState).not.toHaveBeenCalled();
+        expect(spies.listUserAccounts).not.toHaveBeenCalled();
+    });
+});
+
+describe('R59 accessibility (B225)', () => {
+    it('tablist with aria-selected, arrow keys move and select', async () => {
+        await render(<ProfileTabsProvider tab="plan"><ProfileTabBar /></ProfileTabsProvider>);
+        expect(host.querySelector('[role="tablist"]')).not.toBeNull();
+        expect(tabs().map((a) => a.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+        expect(tabs().every((a) => a.querySelector('svg'))).toBe(true); // lucide icons, no emoji
+        await act(async () => { tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+        expect(document.activeElement).toBe(tabs()[1]);
+        expect(nav.push).toHaveBeenCalledWith('/profile?tab=broker', { scroll: false });
+        await act(async () => { tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+        expect(nav.push).toHaveBeenLastCalledWith('/profile?tab=security', { scroll: false });
+    });
+    it('the licence lines sit outside the tab content, so every tab shows them', () => {
+        const page = readFileSync('app/(root)/profile/page.tsx', 'utf8');
+        const panelEnd = page.indexOf('</ProfileTabsProvider>');
+        expect(page.indexOf('data-chart-credit')).toBeGreaterThan(panelEnd);
+        expect(page.indexOf('data-source-link')).toBeGreaterThan(panelEnd);
+    });
+});

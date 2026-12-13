@@ -138,9 +138,7 @@
     "basedOn": "Based on OpenStock",
     "sourceCode": "Source code",
     "apiKeysInfo": "Saved encrypted and never shown again.",
-    "dataSourcesInfo": "Tiingo daily bars are stored by two rules. Power: every symbol looked at (stock page, /market compare, picked in search) plus watchlists, holdings and basket; ten years on first sight, then each close, for good; safety cap 2,000. Starter: holdings and basket always (even past 30); watchlist symbols, first added first, up to 30 in all; everything else is shown from memory for six hours. Switching plans deletes nothing; after Power → Starter the extra symbols are marked paused.",
-    "columnPlan": "Buying plan",
-    "columnData": "Data and account"
+    "dataSourcesInfo": "Tiingo daily bars are stored by two rules. Power: every symbol looked at (stock page, /market compare, picked in search) plus watchlists, holdings and basket; ten years on first sight, then each close, for good; safety cap 2,000. Starter: holdings and basket always (even past 30); watchlist symbols, first added first, up to 30 in all; everything else is shown from memory for six hours. Switching plans deletes nothing; after Power → Starter the extra symbols are marked paused."
   },
   "LedgerPage": {
     "metaTitle": "Ledger",
@@ -1524,5 +1522,14 @@
     "late": "Not run for over a day: check the router's crontab",
     "ibkrTime": "09:00 Singapore time",
     "barsTime": "09:30 Singapore time"
+  },
+  "ProfileTabs": {
+    "label": "Profile sections",
+    "plan": "Buying plan",
+    "portfolio": "Portfolio",
+    "broker": "Broker connection",
+    "data": "Data sources",
+    "prefs": "Preferences",
+    "security": "Sign-in and security"
   }
 }

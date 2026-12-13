@@ -103,7 +103,7 @@ export default function DecisionChart({ data, stockLimit, rates }: { data: Chart
                 {data.withholdingCheck && (
                     <p className="text-warn" data-withholding-check>
                         {t('withholdingCheck', { symbol: data.symbol, actual: (data.withholdingCheck.actual * 100).toFixed(0), setting: w })}{' '}
-                        <Link href="/profile#withholding" className="underline">{t('withholdingLink')}</Link>
+                        <Link href="/profile?tab=plan#withholding" className="underline">{t('withholdingLink')}</Link>
                     </p>
                 )}
                 <p className="text-end" data-source>{data.stale ? t('sourceStale', { date: data.lastDate }) : t('source', { date: data.lastDate })}</p>

@@ -1,18 +1,12 @@
-import { headers } from "next/headers";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import ProfileColumns from "@/components/profile/ProfileColumns";
 import ProfileHeader from "@/components/profile/ProfileHeader";
-import { getFundingState } from "@/lib/actions/funding.actions";
-import { getWithholdingRate } from "@/lib/actions/chart.actions";
-import { getSecContactEmail } from "@/lib/actions/events.actions";
-import { getPolicyState } from "@/lib/actions/policy.actions";
-import { getFocusHidesMarket, getFocusMode } from "@/lib/actions/behavior.actions";
-import { auth, getSession } from "@/lib/better-auth/auth";
-import { getApiKeyStatus } from "@/lib/actions/api-keys.actions";
-import { getMarketDataStatus } from "@/lib/market/data-status";
-import { getLedgerSummary } from "@/lib/actions/ledger.actions";
-import { getIbkrStatus, getSecretAudit } from "@/lib/actions/ibkr.actions";
+import { BrokerTab, DataTab, PlanTab, PrefsTab, SecurityTab } from "@/components/profile/ProfileSections";
+import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabsProvider } from "@/components/profile/ProfileTabs";
+import { getSession } from "@/lib/better-auth/auth";
+import { loadProfileTab } from "@/lib/profile-tab-data";
+import { parseProfileTab, type ProfileTab } from "@/lib/profile-tabs";
 import { SOURCE_CODE_URL } from "@/lib/constants";
 
 export async function generateMetadata() {
@@ -20,39 +14,49 @@ export async function generateMetadata() {
     return { title: `${t('metaTitle')} | OpenStock` };
 }
 
-export default async function ProfilePage() {
+const TabSkeleton = () => (
+    <section className="hatch" aria-busy="true">
+        <div className="card flex flex-col gap-3 p-5">
+            {[0, 1, 2].map((i) => <span key={i} className="h-4 animate-pulse rounded-md bg-hover" style={{ width: `${80 - i * 15}%` }} />)}
+        </div>
+    </section>
+);
+
+// Only the open tab's data is read (R59)
+async function TabContent({ tab, userId }: { tab: ProfileTab; userId: string }) {
+    const data = await loadProfileTab(tab, userId);
+    switch (data.tab) {
+        case 'plan': return <PlanTab data={data} />;
+        case 'broker': return <BrokerTab data={data} />;
+        case 'data': return <DataTab data={data} />;
+        case 'prefs': return <PrefsTab data={data} />;
+        case 'security': return <SecurityTab data={data} />;
+    }
+}
+
+export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
     const session = await getSession();
     if (!session?.user) redirect('/sign-in');
     const { user } = session;
-    const t = await getTranslations('ProfilePage');
-
-    const [accounts, apiKeyStatus, marketDataStatus, ledgerSummary, focusMode, policy, secEmail, funding, ibkr, withholding, focusHidesMarket, audit] = await Promise.all([
-        auth.api.listUserAccounts({ headers: await headers() }).catch(() => []),
-        getApiKeyStatus(),
-        getMarketDataStatus(user.id),
-        getLedgerSummary(),
-        getFocusMode(),
-        getPolicyState(),
-        getSecContactEmail(),
-        getFundingState(),
-        getIbkrStatus(),
-        getWithholdingRate(),
-        getFocusHidesMarket(),
-        getSecretAudit(),
-    ]);
-    const linked = new Set(accounts.map((a: { providerId: string }) => a.providerId));
+    const [t, params] = await Promise.all([getTranslations('ProfilePage'), searchParams]);
+    const tab = parseProfileTab(params.tab);
 
     return (
         <>
             <ProfileHeader name={user.name} email={user.email} />
 
-            <ProfileColumns data={{
-                name: user.name, linked: [...linked], policy, funding, withholding, ledger: ledgerSummary, ibkr,
-                apiKeys: apiKeyStatus, marketData: marketDataStatus, focusMode, focusHidesMarket, secEmail, audit,
-            }} />
+            <ProfileTabsProvider tab={tab}>
+                <ProfileHashRedirect hasTabParam={params.tab !== undefined} tab={tab} />
+                <ProfileTabBar />
+                <ProfileTabPanel>
+                    <Suspense key={tab} fallback={<TabSkeleton />}>
+                        <TabContent tab={tab} userId={user.id} />
+                    </Suspense>
+                </ProfileTabPanel>
+            </ProfileTabsProvider>
 
             {/* The chart library's licence (Apache-2.0, see THIRD_PARTY_NOTICES): its NOTICE and a link to
-                tradingview.com on a page every user can open, in place of the logo on each chart */}
+                tradingview.com on a page every user can open, in place of the logo on each chart. Under every tab. */}
             <p className="px-1 pb-2 text-[11.5px] text-faint" data-chart-credit>
                 {t('chartCredit')} <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="underline">TradingView Lightweight Charts™</a>
                 {' · '}Copyright (с) 2025 TradingView, Inc.

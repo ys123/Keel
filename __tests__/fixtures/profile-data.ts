@@ -1,5 +1,5 @@
 import { DEFAULT_POLICY } from '@/lib/policy';
-import type { ProfileData } from '@/components/profile/ProfileColumns';
+import type { ProfileData } from '@/components/profile/ProfileSections';
 import type { SymbolDataStatus } from '@/lib/market/data-status';
 
 // A full Profile as the user had it on 2026-12-06 (R16): IBKR connected, 19 stored symbols with 6 without bars yet,
@@ -15,7 +15,6 @@ export const symbols: SymbolDataStatus[] = [...OK, ...EMPTY].sort().map((symbol)
 
 const at = '2026-12-05T01:00:00.000Z';
 export const profileData: ProfileData = {
-    name: 'Rupert',
     linked: ['credential'],
     policy: {
         versions: [{ version: 1, settings: DEFAULT_POLICY, reason: 'start', createdAt: at, effectiveAt: at }],

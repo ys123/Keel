@@ -43,7 +43,7 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
         merged: { listsTitle: 'the list tabs are the header of the symbols panel' },
     },
     {
-        file: 'components/profile/ProfileColumns.tsx',
+        file: 'components/profile/ProfileSections.tsx',
         // R58 (batch 10): the "details" block is gone; the name is edited in place in the header (ProfileHeader)
         before: ['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle'],
     },
@@ -91,12 +91,12 @@ describe('no block lost (B179)', () => {
         expect(at("t('ibkrPullTitle')")).toBeLessThan(schwab);
     });
 
-    it('Profile: API keys and data sources side by side in the right column', () => {
-        const src = read('components/profile/ProfileColumns.tsx');
-        const right = src.slice(src.indexOf('id="profile-right"'));
-        expect(right.indexOf('id="api-keys"')).toBeLessThan(right.indexOf('id="data-sources"'));
-        expect(right.indexOf('id="data-sources"')).toBeLessThan(right.indexOf('id="sec-email"'));
-        expect(src.slice(0, src.indexOf('id="profile-right"'))).toContain('id="broker-connection"');
+    it('Profile: API keys and data sources side by side in the data tab (R59)', () => {
+        const src = read('components/profile/ProfileSections.tsx');
+        const data = src.slice(src.indexOf('export function DataTab'), src.indexOf('export function PrefsTab'));
+        expect(data.indexOf('id="api-keys"')).toBeGreaterThan(-1);
+        expect(data.indexOf('id="api-keys"')).toBeLessThan(data.indexOf('id="data-sources"'));
+        expect(data).toContain('xl:grid-cols-2');
     });
 });
 
@@ -114,8 +114,8 @@ describe('Overview status bar (B180)', () => {
     it('one line each, linking to where it is handled', () => {
         const lines = overviewStatus({ ibkr: { connected: false }, staleSymbols: ['QQQI'], pendingEvents: 2 });
         expect(lines.map((l) => [l.key, l.href])).toEqual([
-            ['brokerNotConnected', '/profile#broker-connection'],
-            ['stale', '/profile#data-sources'],
+            ['brokerNotConnected', '/profile?tab=broker#broker-connection'],
+            ['stale', '/profile?tab=data#data-sources'],
             ['events', '/ledger#pending-events'],
         ]);
         const html = render(lines);
