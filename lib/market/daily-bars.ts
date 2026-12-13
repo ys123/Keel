@@ -367,16 +367,32 @@ export type SyncBarsResult = {
 // One run at a time: a second crontab line or a retry while a run is going waits for that run (each would otherwise
 // take its own requests from the shared budget).
 let fillRun: Promise<SyncBarsResult> | null = null;
-export function syncStoredBars(now = new Date()): Promise<SyncBarsResult> {
-    fillRun ??= syncStoredBarsOnce(now).finally(() => { fillRun = null; });
+// trigger: who started it. 'manual' = Profile's "Pull now" (R61); its run is recorded as such, so the "last run"
+// label (R64) keeps showing when the router's crontab last called, and a broken crontab is not hidden by a click.
+let fillTrigger: 'cron' | 'manual' = 'cron';
+export function syncStoredBars(now = new Date(), trigger: 'cron' | 'manual' = 'cron'): Promise<SyncBarsResult> {
+    if (!fillRun) {
+        fillTrigger = trigger;
+        fillRun = syncStoredBarsOnce(now, trigger).finally(() => { fillRun = null; });
+        return fillRun;
+    }
+    // The crontab called while a "Pull now" run was going: that run did its work, and the crontab's call still counts
+    if (trigger === 'cron' && fillTrigger === 'manual') return fillRun.then(async (out) => { await recordFillRun(out, 'cron', new Date()); return out; });
     return fillRun;
+}
+
+async function recordFillRun(out: SyncBarsResult, trigger: 'cron' | 'manual', at: Date) {
+    try {
+        const db = await connectToDatabase();
+        await providerEventModel(db).create({ provider: 'tiingo', job: 'sync-bars', ...(trigger === 'manual' ? { trigger } : {}), ok: out.failed === 0, added: out.added, failed: out.failed, request: false, at });
+    } catch { /* log only */ }
 }
 
 // A failure that every other symbol would meet as well (Tiingo's 429, a bad or missing key): the run stops there
 // instead of spending its remaining requests on the same answer.
 const STOPS_RUN: ReadonlySet<BarFailureReason> = new Set(['rateLimited', 'invalidKey']);
 
-async function syncStoredBarsOnce(now: Date): Promise<SyncBarsResult> {
+async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promise<SyncBarsResult> {
     const symbols = await getStoredSymbols();
     const latest = await getStoredLatest(symbols, { count: false });
     const expected = lastCompleteSession(now);
@@ -410,10 +426,7 @@ async function syncStoredBarsOnce(now: Date): Promise<SyncBarsResult> {
     out.requests = maxRequests - limit.left;
     const why = Object.entries(out.failures).map(([sym, r]) => `${sym}:${r}`).join(',');
     console.log(`[sync-bars] stored=${out.stored} behind=${out.behind} added=${out.added} updated=${out.updated} failed=${out.failed}${why ? ` (${why})` : ''} remaining=${out.remaining} requests=${out.requests}${out.stoppedBy ? ` stoppedBy=${out.stoppedBy}` : ''}`);
-    try {
-        const db = await connectToDatabase();
-        await providerEventModel(db).create({ provider: 'tiingo', job: 'sync-bars', ok: out.failed === 0, added: out.added, failed: out.failed, request: false, at: now });
-    } catch { /* log only */ }
+    await recordFillRun(out, trigger, now);
     return out;
 }
 

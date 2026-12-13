@@ -594,6 +594,7 @@
     "planSaved": "Switched to {plan}",
     "planNeedsKey": "Save your own Tiingo key here first, then choose its plan.",
     "pullNow": "Pull now",
+    "pullOwnerOnly": "Only the instance owner can start the daily-bar fill (it uses the server's Tiingo key)",
     "pullWait": "One pull per source a minute",
     "pullQuota": "Alpha Vantage: this server has used all {cap} requests today",
     "pullAvUsed": "Used today by this server {used}/{cap} (from 0 after a restart)",

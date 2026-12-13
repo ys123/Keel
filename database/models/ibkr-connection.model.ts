@@ -14,6 +14,8 @@ export interface IIbkrConnection {
     queryId: string;
     expiresOn: string; // YYYY-MM-DD
     lastSyncAt?: Date;
+    /** When the router's crontab (/api/ledger/ibkr-sync) last pulled for this user; a manual pull or an upload doesn't set it */
+    lastCronAt?: Date;
     lastSyncOk?: boolean;
     lastError?: string;
     lastAdded?: number;
@@ -36,6 +38,7 @@ const IbkrConnectionSchema = new Schema<IIbkrConnection>(
         queryId: { type: String, required: true },
         expiresOn: { type: String, required: true },
         lastSyncAt: { type: Date },
+        lastCronAt: { type: Date },
         lastSyncOk: { type: Boolean },
         lastError: { type: String },
         lastAdded: { type: Number },

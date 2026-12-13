@@ -11,6 +11,7 @@ export interface IProviderEvent {
     added?: number; // ibkr: rows a sync added; tiingo sync-bars: symbols that got their first bars
     failed?: number; // tiingo sync-bars: symbols whose request failed
     job?: 'sync-bars'; // tiingo: a background fill run (R18), not a request
+    trigger?: 'manual'; // sync-bars started from Profile's "Pull now" (R61); missing = the router's crontab
     userId?: string; // ibkr: whose ledger
     request: boolean;
     at: Date;
@@ -26,6 +27,7 @@ const ProviderEventSchema = new Schema<IProviderEvent>(
         added: { type: Number },
         failed: { type: Number },
         job: { type: String, enum: ['sync-bars'] },
+        trigger: { type: String, enum: ['manual'] },
         userId: { type: String },
         request: { type: Boolean, default: false },
         at: { type: Date, required: true },

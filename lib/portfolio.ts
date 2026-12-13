@@ -5,7 +5,7 @@ import 'server-only';
 
 import { cache } from 'react';
 import { connectToDatabase } from '@/database/mongoose';
-import { portfolioModel, type IPortfolio } from '@/database/models/portfolio.model';
+import { portfolioMigrationModel, portfolioModel, type IPortfolio } from '@/database/models/portfolio.model';
 import { byOrder, DEFAULT_PORTFOLIOS, NONE_ID, type Portfolio, type PortfolioRole } from '@/lib/portfolio-rules';
 
 const toPortfolio = (r: Pick<IPortfolio, 'id' | 'name' | 'source' | 'role' | 'currency' | 'order' | 'archivedAt'>): Portfolio => ({
@@ -13,17 +13,41 @@ const toPortfolio = (r: Pick<IPortfolio, 'id' | 'name' | 'source' | 'role' | 'cu
     archivedAt: r.archivedAt ? new Date(r.archivedAt).toISOString() : null,
 });
 
-/** Creates the two migrated Portfolios for a user who has none. Runs once per user; safe to run again. */
-export async function ensurePortfolios(userId: string): Promise<void> {
+/** Notes that this user's migration is done (also when they delete Portfolios: none come back after the last one goes). */
+export async function markPortfoliosMigrated(userId: string): Promise<void> {
+    const db = await connectToDatabase();
+    await portfolioMigrationModel(db).updateOne({ userId }, { $setOnInsert: { userId, at: new Date() } }, { upsert: true }).catch((e) => {
+        if (!(e && typeof e === 'object' && 'code' in e && (e as { code: number }).code === 11000)) throw e;
+    });
+}
+
+// One migration per user at a time in this process: the unique (userId, id) index refuses a second copy too, but only
+// once it is built, and a fresh database builds it in the background while the first pages are already asking.
+const migrating = new Map<string, Promise<void>>();
+
+/** Creates the two migrated Portfolios for a user who has none and was never migrated. Runs once per user; safe to run again. */
+export function ensurePortfolios(userId: string): Promise<void> {
+    let run = migrating.get(userId);
+    if (!run) {
+        run = ensureOnce(userId).finally(() => migrating.delete(userId));
+        migrating.set(userId, run);
+    }
+    return run;
+}
+
+async function ensureOnce(userId: string): Promise<void> {
     const db = await connectToDatabase();
     const Model = portfolioModel(db);
     if (await Model.exists({ userId })) return;
+    // Deleted them all on purpose: stay empty (the order cards say to set one up in Profile)
+    if (await portfolioMigrationModel(db).exists({ userId })) return;
     try {
         await Model.insertMany(DEFAULT_PORTFOLIOS.map((p) => ({ ...p, userId, archivedAt: null })), { ordered: false });
     } catch (e) {
         // Another request created them first (duplicate key): nothing to do
         if (!(e && typeof e === 'object' && 'code' in e && (e as { code: number }).code === 11000) && !String((e as Error)?.message).includes('E11000')) throw e;
     }
+    await markPortfoliosMigrated(userId);
 }
 
 async function readPortfolios(userId: string): Promise<Portfolio[]> {

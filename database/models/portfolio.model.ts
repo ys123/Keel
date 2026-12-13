@@ -38,3 +38,15 @@ const compiled: Model<IPortfolio> = (models?.Portfolio as Model<IPortfolio>) || 
 export function portfolioModel(db: DbHandle): Model<IPortfolio> {
     return modelOn(db, 'Portfolio', PortfolioSchema, compiled);
 }
+
+// The two migrated Portfolios are created once per user (lib/portfolio.ts ensurePortfolios). This row says it happened,
+// so a user who later deletes every Portfolio doesn't get 嘉信 and IBKR back on the next page view.
+export interface IPortfolioMigration { userId: string; at: Date }
+const PortfolioMigrationSchema = new Schema<IPortfolioMigration>(
+    { userId: { type: String, required: true, unique: true }, at: { type: Date, required: true } },
+    { collection: 'portfolio_migrations', versionKey: false }
+);
+const compiledMigration: Model<IPortfolioMigration> = (models?.PortfolioMigration as Model<IPortfolioMigration>) || model<IPortfolioMigration>('PortfolioMigration', PortfolioMigrationSchema);
+export function portfolioMigrationModel(db: DbHandle): Model<IPortfolioMigration> {
+    return modelOn(db, 'PortfolioMigration', PortfolioMigrationSchema, compiledMigration);
+}

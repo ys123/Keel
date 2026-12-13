@@ -55,6 +55,8 @@ export async function finnhubKeysFor(userId: string | null): Promise<string[]> {
         if (owner) own = await savedKey(owner);
     }
     const keys = own ? [own] : envFinnhubKeys();
+    // One entry per signed-in user: drop the expired ones now and then, so the map doesn't grow with every account
+    if (memo.size >= 200) for (const [k, v] of memo) if (v.until <= Date.now()) memo.delete(k);
     memo.set(memoKey, { keys, until: Date.now() + TTL_MS });
     return keys;
 }
