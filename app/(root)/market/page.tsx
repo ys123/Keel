@@ -1,3 +1,4 @@
+import InfoTip from '@/components/ui/info-tip';
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import Panel from "@/components/Panel";
@@ -39,8 +40,7 @@ export default async function MarketPage() {
             <WatchSessionBeacon path="/market" />
             <header className="page-head flex flex-wrap items-end justify-between gap-3">
                 <div>
-                    <h1 className="page-title">{t('title')}</h1>
-                    <p className="page-sub">{t('sub')}</p>
+                    <h1 className="page-title flex items-center gap-1">{t('title')}<InfoTip label={t('title')} guide="page-market">{t('sub')}</InfoTip></h1>
                 </div>
                 <MarketSearch />
             </header>

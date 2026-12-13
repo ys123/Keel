@@ -95,7 +95,7 @@ export default async function Dashboard() {
                         </div>
                     </Panel>
 
-                    <Panel title={t('totalReturnTitle')} sub={t('totalReturnSub')}>
+                    <Panel title={t('totalReturnTitle')} info={t('totalReturnSub')}>
                         <div className={tile}>
                             {totals && totals.totalReturnCents !== null ? (
                                 <>

@@ -7,6 +7,7 @@ import WatchChart from "@/components/chart/WatchChart";
 import ViewToggle from "@/components/chart/ViewToggle";
 import WatchSessionBeacon from "@/components/chart/WatchSessionBeacon";
 import Panel from "@/components/Panel";
+import { TipText } from "@/components/ui/info-tip";
 import { getEtfProfile, getFinancials, hasFinancialsSource } from '@/lib/actions/fundamentals.actions';
 import { SOURCE_NAMES } from '@/lib/actions/fundamentals.helpers';
 import FinancialsTable from "@/components/stocks/FinancialsTable";
@@ -33,7 +34,7 @@ async function Dividends({ symbol }: { symbol: string }) {
     const [summary, t] = await Promise.all([getDividendSummary(symbol), getTranslations('StockPage')]);
     if (!summary) return null;
     return (
-        <Panel title={t('dividendsTitle')} sub={t('viaSource', { source: 'Tiingo' })}>
+        <Panel title={t('dividendsTitle')} info={t('viaSource', { source: 'Tiingo' })}>
             <DividendsCard summary={summary} />
         </Panel>
     );
@@ -58,7 +59,7 @@ async function MyPlan({ symbol, inPlan, coolingDays }: { symbol: string; inPlan:
         );
     }
     return (
-        <Panel id="my-plan" title={t('title')} sub={t('sub')} info={t('info')} guide="stock-rules">
+        <Panel id="my-plan" title={t('title')} info={<><TipText>{t('sub')}</TipText><TipText>{t('info')}</TipText></>} guide="stock-rules">
             <StockPlanPanel panel={panel} />
         </Panel>
     );
@@ -72,7 +73,7 @@ async function Financials({ symbol, folded }: { symbol: string; folded: boolean 
     return folded ? <Reference>{financialsPanel(t, financials)}</Reference> : financialsPanel(t, financials);
 }
 const financialsPanel = (t: Awaited<ReturnType<typeof getTranslations<'StockPage'>>>, financials: NonNullable<Awaited<ReturnType<typeof getFinancials>>>) => (
-        <Panel title={t('financialsTitle')} sub={t('financialsTableSub', { source: SOURCE_NAMES[financials.source] })}>
+        <Panel title={t('financialsTitle')} info={t('financialsTableSub', { source: SOURCE_NAMES[financials.source] })}>
             <FinancialsTable financials={financials} />
         </Panel>
 );
@@ -105,7 +106,7 @@ async function FundamentalsBand({ symbol, view }: { symbol: string; view: ChartV
         return (
             <>
                 {etf && (
-                    <Panel title={e('factsTitle')} sub={e('viaAlphaVantage')} info={e('factsInfo')}>
+                    <Panel title={e('factsTitle')} info={<><TipText>{e('viaAlphaVantage')}</TipText><TipText>{e('factsInfo')}</TipText></>}>
                         <EtfFactsCard profile={etf} />
                     </Panel>
                 )}
@@ -117,10 +118,10 @@ async function FundamentalsBand({ symbol, view }: { symbol: string; view: ChartV
     return (
         <Reference>
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(340px,400px)]">
-                <Panel title={e('holdingsTitle')} sub={e('holdingsSub')}>
+                <Panel title={e('holdingsTitle')} info={e('holdingsSub')}>
                     <EtfHoldingsCard profile={etf} />
                 </Panel>
-                <Panel title={e('factsTitle')} sub={e('viaAlphaVantage')} info={e('factsInfo')}>
+                <Panel title={e('factsTitle')} info={<><TipText>{e('viaAlphaVantage')}</TipText><TipText>{e('factsInfo')}</TipText></>}>
                     <EtfFactsCard profile={etf} />
                 </Panel>
             </div>

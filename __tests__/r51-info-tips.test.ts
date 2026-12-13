@@ -30,20 +30,20 @@ function shownLength(message: string): number {
 // Every Panel subtitle in the app, as namespace.key. The scan below fails when a new `sub={x('key'...` appears that
 // is not listed here, so the list can't fall behind.
 const PANEL_SUBS = [
+    // R63 (batch 10) moved the subtitles that only explain "what this is / where the data comes from" into (i)
     'EtfPreCheck.pendingSub',
-    'WatchlistPage.symbolsSub', 'WatchlistPage.alertsSubActive', 'WatchlistPage.alertsSubPaused',
-    'Performance.shadowSub', 'Performance.policySub', 'Performance.fundingSub', 'Performance.behaviorSub', 'Performance.watchSub',
-    'Performance.boundarySub', 'Performance.stockSub', 'Performance.protocolSub', 'Performance.yearSub', 'Performance.cycleSub',
-    'LedgerPage.holdingsSub', 'LedgerPage.reconcileSub', 'LedgerPage.reconcileNone', 'LedgerPage.audit.sub', 'LedgerPage.audit.stockSub',
+    'WatchlistPage.alertsSubActive', 'WatchlistPage.alertsSubPaused',
+    'Performance.protocolSub', 'Performance.yearSub',
+    'LedgerPage.reconcileSub', 'LedgerPage.reconcileNone',
     'LedgerPage.entriesSub', 'LedgerPage.ibkrNotConnected', 'LedgerPage.lastImport', 'LedgerPage.neverImported',
-    'LedgerPage.manualSub', 'LedgerPage.pendingEventsSub',
-    'StockPage.viaSource', 'StockPage.financialsTableSub', 'StockPlan.sub', 'StockOrders.sub', 'EtfProfile.viaAlphaVantage', 'EtfProfile.holdingsSub',
-    'Chart.watchSub', 'Chart.decisionSub', 'Dashboard.totalReturnSub', 'Market.compareSub',
-    'ProfilePage.policySub', 'ProfilePage.brokerConnectionSub', 'ProfilePage.apiKeysSub', 'ProfilePage.detailsSub',
-    'ProfilePage.dataSourcesSub', 'ProfilePage.signInMethodsSub', 'ProfilePage.passwordSub',
+    'LedgerPage.pendingEventsSub',
+    'Chart.watchSub', 'Chart.decisionSub', 'Market.compareSub',
+    'ProfilePage.detailsSub', 'ProfilePage.passwordSub',
+    'Guide.sub',
 ];
 // Exceptions, each with its reason
 const SUB_ALLOWLIST: Record<string, string> = {
+    'Guide.sub': 'the guide page hero (PageHero, not a Panel); R63 leaves it as it is',
     'LedgerPage.lastImport': 'the last import\'s time and counts: numbers, kept visible (R51 "numbers and dates stay")',
     'LedgerPage.ibkrNotConnected': 'not connected: the one sentence that says what to do next (R51 keeps it visible)',
 };

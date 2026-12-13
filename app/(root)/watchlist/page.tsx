@@ -97,7 +97,7 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
                 <div className="flex min-w-0 flex-col gap-3">
                     <Panel
                         title={t('symbolsTitle')}
-                        sub={t('symbolsSub')}
+                        info={t('symbolsSub')}
                         action={active ? <AddToListButton listId={active.id} listName={active.name} /> : undefined}
                     >
                         <ListSwitchProvider activeId={active?.id ?? null}>
