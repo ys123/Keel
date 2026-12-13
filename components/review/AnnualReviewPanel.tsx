@@ -10,7 +10,9 @@ const money = (c: number | null) => (c === null ? '—' : `$${(c / 100).toLocale
 // withholding, sells with their reasons. Formulas: lib/review/annual.ts, lib/review/xirr.ts.
 export default async function AnnualReviewPanel({ review }: { review: AnnualReview | null }) {
     const t = await getTranslations('Performance');
-    const scopes: Scope[] = ['schwab', 'ibkr', 'all'];
+    // R60: a column per Portfolio, by its name, and all together
+    const scopes: Scope[] = review?.scopes ?? ['all'];
+    const label = (s: Scope) => (s === 'all' ? t('scopes.all') : review?.names?.[s] ?? s);
     const years = review?.years ?? [];
     return (
         <Panel title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText></>} guide="xirr">
@@ -20,7 +22,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
                         <thead className="text-[12px] text-faint">
                             <tr>
                                 <th className="px-3.5 py-2 text-start font-medium">{t('year')}</th>
-                                {scopes.map((s) => <th key={s} className="px-3.5 py-2 text-end font-medium">{t('yearXirr', { scope: t(`scopes.${s}`) })}</th>)}
+                                {scopes.map((s) => <th key={s} className="px-3.5 py-2 text-end font-medium">{t('yearXirr', { scope: label(s) })}</th>)}
                                 <th className="px-3.5 py-2 text-end font-medium">{t('yearDeposits')}</th>
                                 <th className="px-3.5 py-2 text-end font-medium">{t('yearEnd')}</th>
                                 <th className="px-3.5 py-2 text-end font-medium">{t('yearDistGross')}</th>

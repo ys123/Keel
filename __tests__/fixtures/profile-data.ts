@@ -34,6 +34,7 @@ export const profileData: ProfileData = {
     withholding: 0.3,
     stockPlans: [],
     closures: ['2026-12-24'],
+    portfolios: [],
     ledger: { lastImportAt: at, reconciled: true },
     ibkr: {
         connected: true, unreadable: false, last4: 'ab12', queryId: '1234567', expiresOn: '2027-12-01',

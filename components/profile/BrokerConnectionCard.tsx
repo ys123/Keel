@@ -10,7 +10,7 @@ import type { AuditRow } from '@/lib/audit';
 // the last pull and "Pull now" (setup steps folded). Schwab has no usable API: its row says how data gets in (CSV
 // import on /ledger), when it last did, and whether the ledger matched the latest Schwab numbers. Data sources and
 // daily bars are system status and live in DataSourcesCard, in the right column.
-export type LedgerSummary = { lastImportAt: string | null; reconciled: boolean | null; lastReconciledAsOf?: string | null };
+export type LedgerSummary = { lastImportAt: string | null; reconciled: boolean | null; lastReconciledAsOf?: string | null; account?: string };
 
 export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { ledger: LedgerSummary; ibkr: IbkrStatus; audit?: AuditRow[] }) {
     const t = useTranslations('BrokerConnectionCard');
@@ -36,7 +36,7 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { led
                     <p className="text-[12px] text-faint">{t('schwabTraits')}</p>
                     <p className="text-[12px] text-faint">{ledger.lastImportAt ? t('lastImported', { time: when(ledger.lastImportAt) }) : t('neverImported')}</p>
                     <p className="text-[12px] text-faint" data-last-reconciled>
-                        <Link href="/ledger#reconcile-schwab" className="underline underline-offset-2">{ledger.lastReconciledAsOf ? t('lastReconciled', { date: ledger.lastReconciledAsOf }) : t('neverReconciled')}</Link>
+                        <Link href={ledger.account ? `/ledger?account=${encodeURIComponent(ledger.account)}#reconcile-${ledger.account}` : '/ledger'} className="underline underline-offset-2">{ledger.lastReconciledAsOf ? t('lastReconciled', { date: ledger.lastReconciledAsOf }) : t('neverReconciled')}</Link>
                     </p>
                     <Link href="/ledger" className="btn btn-ghost mt-2 h-7">{t('goImport')}</Link>
                 </div>

@@ -9,20 +9,22 @@ import { addManualCashFlow, addManualFill } from '@/lib/actions/ledger.actions';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
 
 // For what the CSV doesn't have yet. A negative quantity is a manual sell and needs a reason.
-export default function ManualEntryForm() {
+// R60: the row goes to the Portfolio picked (default: the one the ledger page shows, else the ETF one)
+export default function ManualEntryForm({ portfolios = [], initial }: { portfolios?: { id: string; name: string }[]; initial?: string }) {
     const t = useTranslations('LedgerPage');
     const router = useRouter();
     const [kind, setKind] = useState<'fill' | 'cash_flow'>('fill');
     const [f, setF] = useState({ date: new Date().toISOString().slice(0, 10), symbol: '', qty: '', price: '', fees: '', type: 'deposit', amount: '', note: '' });
     const [busy, setBusy] = useState(false);
+    const [account, setAccount] = useState(initial ?? portfolios[0]?.id ?? '');
     const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
     const submit = async (event: React.FormEvent) => {
         event.preventDefault();
         setBusy(true);
         const r = kind === 'fill'
-            ? await addManualFill({ date: f.date, symbol: f.symbol, qty: Number(f.qty), price: Number(f.price), fees: f.fees, note: f.note })
-            : await addManualCashFlow({ date: f.date, type: f.type, amount: f.amount, symbol: f.symbol, note: f.note });
+            ? await addManualFill({ date: f.date, symbol: f.symbol, qty: Number(f.qty), price: Number(f.price), fees: f.fees, note: f.note, account })
+            : await addManualCashFlow({ date: f.date, type: f.type, amount: f.amount, symbol: f.symbol, note: f.note, account });
         setBusy(false);
         if (!r.ok) return toast.error(t(`errors.${r.error}`));
         toast.success(t('entryAdded'));
@@ -32,6 +34,14 @@ export default function ManualEntryForm() {
 
     return (
         <form onSubmit={submit} className="flex flex-col gap-2.5 p-4 text-[13px]">
+            {portfolios.length > 1 && (
+                <label className="flex items-center gap-2">
+                    <span className="text-faint">{t('manualPortfolio')}</span>
+                    <select value={account} onChange={(e) => setAccount(e.target.value)} className="h-8 rounded-md border border-input bg-transparent px-2" data-testid="manual-portfolio">
+                        {portfolios.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                </label>
+            )}
             <div className="flex gap-2">
                 <button type="button" className={`btn btn-ghost h-8 ${kind === 'fill' ? 'is-on' : ''}`} onClick={() => setKind('fill')}>{t('kindFill')}</button>
                 <button type="button" className={`btn btn-ghost h-8 ${kind === 'cash_flow' ? 'is-on' : ''}`} onClick={() => setKind('cash_flow')}>{t('kindCashFlow')}</button>

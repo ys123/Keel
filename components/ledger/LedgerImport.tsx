@@ -10,7 +10,7 @@ import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
 
 // Pick the CSV exported from Schwab → Accounts → History → Export. The file is read in the browser and its text
 // sent to the server; nothing else leaves the page.
-export default function LedgerImport() {
+export default function LedgerImport({ portfolioId }: { portfolioId?: string }) {
     const t = useTranslations('LedgerPage');
     const router = useRouter();
     const input = useRef<HTMLInputElement>(null);
@@ -21,7 +21,7 @@ export default function LedgerImport() {
     const run = async (f: { name: string; text: string }) => {
         setBusy(true);
         try {
-            const r = await importSchwabCsv(f.name, f.text);
+            const r = await importSchwabCsv(f.name, f.text, portfolioId);
             setResult(r);
             if (r.ok) {
                 toast.success(t('importDone', { added: r.added, skipped: r.skipped }));

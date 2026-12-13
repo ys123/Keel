@@ -26,8 +26,8 @@ export type AnnualEntry = {
 /** Close of `symbol` on `date` or the latest session before it; null when unknown. */
 export type CloseLookup = (symbol: string, date: string) => number | null;
 
+// R60: one column per Portfolio (its id) and 'all'; archived Portfolios are left out by the caller
 export type Scope = LedgerAccount | 'all';
-export const SCOPES: readonly Scope[] = ['schwab', 'ibkr', 'all'];
 
 export type Period = { from: string | null; to: string; xirr: number | null; flows: number; startCents: number | null; endCents: number | null };
 
@@ -45,7 +45,7 @@ export type AnnualRow = {
     sells: { date: string; symbol: string; qty: number; reason: string }[];
 };
 
-export type AnnualReview = { valuationDate: string; sinceOpen: Record<Scope, Period | null>; years: AnnualRow[] };
+export type AnnualReview = { valuationDate: string; scopes: Scope[]; sinceOpen: Record<Scope, Period | null>; years: AnnualRow[]; names?: Record<string, string> };
 
 /** The last NYSE session on or before `date`. */
 export function lastSessionOnOrBefore(date: string, closed: ReadonlySet<string> = new Set()): string {
@@ -101,8 +101,11 @@ export function annualReview(input: {
     close: CloseLookup;
     today: string;              // New York date
     closed?: ReadonlySet<string>;
+    /** Portfolio ids for the per-account columns, in order; default: every account in the entries */
+    accounts?: readonly string[];
 }): AnnualReview {
     const closed = input.closed ?? new Set<string>();
+    const SCOPES: Scope[] = [...(input.accounts ?? [...new Set(input.entries.map((e) => e.account))].sort()), 'all'];
     const valuationDate = lastSessionOnOrBefore(addDays(input.today, -1), closed);
     const entries = [...input.entries].filter((e) => e.date <= valuationDate).sort((a, b) => a.date.localeCompare(b.date));
     const sinceOpen = {} as Record<Scope, Period | null>;
@@ -110,7 +113,7 @@ export function annualReview(input: {
         const mine = entries.filter((e) => inScope(e, s));
         sinceOpen[s] = mine.length ? period(mine, null, valuationDate, input.close) : null;
     }
-    if (!entries.length) return { valuationDate, sinceOpen, years: [] };
+    if (!entries.length) return { valuationDate, scopes: SCOPES, sinceOpen, years: [] };
 
     const firstYear = Number(entries[0].date.slice(0, 4));
     const lastYear = Number(valuationDate.slice(0, 4));
@@ -136,7 +139,7 @@ export function annualReview(input: {
                 .map((e) => ({ date: e.date, symbol: e.symbol ?? '', qty: -(e.qty ?? 0), reason: e.note ?? '' })),
         });
     }
-    return { valuationDate, sinceOpen, years };
+    return { valuationDate, scopes: SCOPES, sinceOpen, years };
 }
 
 /** A year's distributions: paid, withheld (same-day and adjustments, by the same rule as R27's check) and net. */

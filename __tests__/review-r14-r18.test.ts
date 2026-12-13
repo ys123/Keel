@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
     fills: [] as { effectiveDate: string }[],
 }));
 vi.mock('@/database/mongoose', () => ({ connectToDatabase: async () => ({}) }));
+vi.mock('@/lib/portfolio', () => ({ roleAccount: async () => 'schwab' }));
 vi.mock('@/lib/better-auth/auth', () => ({ requireUserIdForRead: async () => 'u1' }));
 vi.mock('@/lib/market/daily-bars', () => ({ getDailyBarsResult: async () => ({ bars: [{ date: '2027-01-01', close: 1, low: 1 }] }) }));
 vi.mock('@/lib/market/freshness', () => ({ lastCompleteSession: () => '2099-12-31' }));

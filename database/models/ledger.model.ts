@@ -1,6 +1,6 @@
 import { Schema, model, models, type Model } from 'mongoose';
 import { modelOn, type DbHandle } from '@/database/request-connection';
-import { CASH_FLOW_TYPES, LEDGER_ACCOUNTS, type CashFlowRow, type FillRow, type LedgerAccount } from '@/lib/ledger/types';
+import { CASH_FLOW_TYPES, type CashFlowRow, type FillRow, type LedgerAccount } from '@/lib/ledger/types';
 
 // The ledger (requirements §8.1). Holdings and cash are derived from these rows on every read, never stored.
 // Money is integer cents. sourceRef makes an import idempotent: a row already in the ledger is skipped.
@@ -12,7 +12,8 @@ export type ICashFlow = Owned<CashFlowRow>;
 
 const common = {
     userId: { type: String, required: true, index: true },
-    account: { type: String, enum: [...LEDGER_ACCOUNTS], required: true },
+    // R60: a Portfolio id of the user (was the enum 'schwab' | 'ibkr'; those two ids are kept)
+    account: { type: String, required: true, match: /^[A-Za-z0-9_-]{1,32}$/ },
     postedDate: { type: String, required: true },
     effectiveDate: { type: String, required: true },
     amountCents: { type: Number, required: true, validate: Number.isInteger },
@@ -47,8 +48,8 @@ export interface ILedgerImport {
 }
 const ImportSchema = new Schema<ILedgerImport>({
     userId: { type: String, required: true, index: true },
-    // Rows written before R10 have no account: they were all Schwab CSV imports
-    account: { type: String, enum: [...LEDGER_ACCOUNTS], default: 'schwab' },
+    // Rows written before R10 have no account: they were all Schwab CSV imports (see legacyImportFilter)
+    account: { type: String, match: /^[A-Za-z0-9_-]{1,32}$/ },
     source: { type: String, enum: ['schwab_csv', 'ibkr_flex'], required: true },
     fileName: { type: String, default: '' },
     fileSha256: { type: String, required: true },
@@ -63,7 +64,7 @@ export interface ILedgerStatement {
 }
 const StatementSchema = new Schema<ILedgerStatement>({
     userId: { type: String, required: true, index: true },
-    account: { type: String, enum: [...LEDGER_ACCOUNTS], required: true },
+    account: { type: String, required: true, match: /^[A-Za-z0-9_-]{1,32}$/ },
     source: { type: String, enum: ['manual', 'ibkr_flex'], default: 'manual' },
     asOf: { type: String, required: true },
     positions: { type: [{ symbol: String, qty: Number, markPrice: Number, _id: false }], default: [] },

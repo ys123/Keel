@@ -1,7 +1,8 @@
 // R59: Profile's horizontal tabs. The selection lives in ?tab= (default 'plan'); every Panel keeps its id, and an old
 // /profile#id link is sent to the tab that holds that id. Pure, shared by the page, the tab bar and links elsewhere.
 
-export const PROFILE_TABS = ['plan', 'broker', 'data', 'prefs', 'security'] as const;
+// R60 added portfolio (README §14: six tabs)
+export const PROFILE_TABS = ['plan', 'portfolio', 'broker', 'data', 'prefs', 'security'] as const;
 export type ProfileTab = (typeof PROFILE_TABS)[number];
 export const DEFAULT_PROFILE_TAB: ProfileTab = 'plan';
 
@@ -12,6 +13,7 @@ export const PROFILE_ANCHOR_TAB: Record<string, ProfileTab> = {
     withholding: 'plan',
     'stock-plans': 'plan',
     'market-closures': 'plan',
+    portfolio: 'portfolio',
     'broker-connection': 'broker',
     'api-keys': 'data',
     'data-sources': 'data',

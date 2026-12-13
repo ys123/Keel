@@ -12,7 +12,8 @@ import PendingEventsCard from '@/components/ledger/PendingEventsCard';
 import { getPendingEvents } from '@/lib/actions/events.actions';
 import { getEntryAudit } from '@/lib/market/entry-audit';
 import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
-import { getLedger, type LedgerView } from '@/lib/actions/ledger.actions';
+import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
+import Link from 'next/link';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrSyncControls from '@/components/ibkr/IbkrSyncControls';
 import CronLastRun from '@/components/CronLastRun';
@@ -30,6 +31,7 @@ export async function generateMetadata() {
 type Translate = Awaited<ReturnType<typeof getTranslations<'LedgerPage'>>>;
 
 function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; auto: boolean }) {
+    const broker = view.portfolio.name;
     const r = view.reconcile;
     return (
         <>
@@ -38,7 +40,7 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
                 <div className="p-4 text-[13px] tabular-nums">
                     <p className={`mb-2 font-semibold ${r.ok ? 'text-up' : 'text-down'}`}>{r.ok ? t('reconcileOk') : t('reconcileBad')}</p>
                     <table className="w-full">
-                        <thead className="text-faint"><tr><th className="text-start font-medium">{t('symbol')}</th><th className="text-end font-medium">{t('ledger')}</th><th className="text-end font-medium">{auto ? 'IBKR' : t('statement')}</th><th className="text-end font-medium">{t('diff')}</th></tr></thead>
+                        <thead className="text-faint"><tr><th className="text-start font-medium">{t('symbol')}</th><th className="text-end font-medium">{t('ledger')}</th><th className="text-end font-medium">{auto ? broker : t('statement')}</th><th className="text-end font-medium">{t('diff')}</th></tr></thead>
                         <tbody>
                             {r.positions.map((p) => (
                                 <tr key={p.symbol} className={p.diff ? 'text-down' : ''}><td>{p.symbol}</td><td className="text-end">{p.ledger}</td><td className="text-end">{p.statement}</td><td className="text-end">{p.diff}</td></tr>
@@ -79,18 +81,22 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
     );
 }
 
-// /ledger (R10): one section per account, IBKR (pulled daily through Flex) and Charles Schwab (CSV import). Each has its
-// own holdings, cash, flows, entry audit and reconciliation; nothing is mixed between them. The row on top adds the two.
-export default async function LedgerPage() {
+// /ledger (R10, R60): a card per Portfolio on top ("All" + each one in use, ?account=<id> picks one), then one section
+// per Portfolio shown: holdings, how its data comes in (IBKR Flex pull, Schwab CSV import, or nothing for a manual
+// one), its reconciliation, entries and entry audits. Nothing is mixed between Portfolios; "All" adds them up.
+export default async function LedgerPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
     const t = await getTranslations('LedgerPage');
     const tIbkr = await getTranslations('Ibkr');
     const tCron = await getTranslations('CronLastRun');
     const locale = await getLocale();
+    const { account } = await searchParams;
     // R56: the fill quality marker on each buy (the same numbers as /performance; stored IEX averages only, no fetch)
-    const [schwab, ibkr, ibkrStatus, pendingEvents, stockSymbols, quality] = await Promise.all([getLedger('schwab'), getLedger('ibkr'), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null)]);
+    const [ledgers, ibkrStatus, pendingEvents, stockSymbols, quality] = await Promise.all([getLedgers(), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null)]);
+    const selected = ledgers.find((v) => v.account === account) ?? null;
+    const shown = selected ? [selected] : ledgers;
     const marks: Record<string, FillMark> = Object.fromEntries((quality?.rows ?? []).map((r) => [r.id, { vsOpenPct: r.vsOpenPct, vsTypicalPct: r.vsTypicalPct, vsIexPct: r.vsIexPct, limit: r.limit, withinLimit: r.withinLimit, savingsCents: r.savingsCents }]));
     const symbolsOf = (v: LedgerView) => Object.keys(v.holdings.positions).sort();
-    const allSymbols = [...new Set([...symbolsOf(schwab), ...symbolsOf(ibkr)])];
+    const allSymbols = [...new Set(ledgers.flatMap(symbolsOf))];
     const heldOf = (v: LedgerView) => symbolsOf(v).filter((s) => v.holdings.positions[s] !== 0);
     // R26: fills of planned stocks are audited as their own group, so they don't blend into the ETF result
     const isStock = new Set(stockSymbols);
@@ -99,18 +105,15 @@ export default async function LedgerPage() {
         const fills = fillsOf(v, true);
         return fills.some((f) => f.qty > 0) ? getEntryAudit(fills) : Promise.resolve(null);
     };
-    const [prices, dividends, schwabAudit, ibkrAudit, schwabStockAudit, ibkrStockAudit] = await Promise.all([
+    const [prices, dividends, audits, stockAudits] = await Promise.all([
         getLedgerPrices(allSymbols),
-        getDividendSnapshots([...new Set([...heldOf(schwab), ...heldOf(ibkr)])]).catch(() => ({})),
-        getEntryAudit(fillsOf(schwab, false)),
-        getEntryAudit(fillsOf(ibkr, false)),
-        stockAuditOf(schwab),
-        stockAuditOf(ibkr),
+        getDividendSnapshots([...new Set(shown.flatMap(heldOf))]).catch(() => ({})),
+        Promise.all(shown.map((v) => getEntryAudit(fillsOf(v, false)))),
+        Promise.all(shown.map(stockAuditOf)),
     ]);
-    const schwabValue = valueLedger(schwab.entries, prices.prices);
-    const ibkrValue = valueLedger(ibkr.entries, prices.prices);
-    const total = sumTotals([ibkrValue.totals, schwabValue.totals]);
-    const totalCash = ibkrValue.cashCents + schwabValue.cashCents;
+    const values = new Map(ledgers.map((v) => [v.account, valueLedger(v.entries, prices.prices)]));
+    const total = sumTotals(ledgers.map((v) => values.get(v.account)!.totals));
+    const totalCash = ledgers.reduce((sum, v) => sum + values.get(v.account)!.cashCents, 0);
     // Next ex-date per holding, from the stored Tiingo history (estimated from the usual gap unless already listed)
     const nextExOf = (v: LedgerView) => Object.fromEntries(heldOf(v).map((s) => {
         const d = (dividends as Record<string, { nextExDate: string | null; nextEstimated: boolean }>)[s];
@@ -121,20 +124,21 @@ export default async function LedgerPage() {
     const signed = (n: number | null) => (n === null ? '—' : `${n > 0 ? '+' : ''}${formatCents(n)}`);
     const tone = (n: number | null) => (!n ? '' : n > 0 ? 'text-up' : 'text-down');
 
-    // R52: each account reads top to bottom as "result → data in → check → records": holdings and cash, then how its
-    // data comes in (IBKR pulls itself; Schwab is imported, with its classification rules right after the import and
-    // the numbers Schwab shows), the reconciliation that checks it, the entries, and the two entry audits together.
-    const holdingsPanel = (v: LedgerView, value: typeof schwabValue) => (
+    // R52: each Portfolio reads top to bottom as "result → data in → check → records": holdings and cash, then how its
+    // data comes in (IBKR Flex pulls itself; a CSV is imported, with its classification rules right after the import
+    // and the numbers the broker shows; a manual one only has those numbers), the reconciliation that checks it, the
+    // entries, and the two entry audits together.
+    const holdingsPanel = (v: LedgerView) => (
         <Panel title={t('holdingsTitle')} info={<><TipText>{t('holdingsSub')}</TipText><TipText>{t('value.closeNote')}</TipText></>} guide="ledger">
-            <ValueTable value={value} prices={prices} nextEx={nextExOf(v)} />
+            <ValueTable value={values.get(v.account)!} prices={prices} nextEx={nextExOf(v)} />
         </Panel>
     );
     const reconcilePanel = (v: LedgerView, auto: boolean) => (
-        <Panel id={`reconcile-${v.account}`} title={auto ? t('reconcileTitleIbkr') : t('reconcileTitle')} sub={v.statement ? t('reconcileSub', { date: v.statement.asOf }) : t('reconcileNone')} info={t('reconcileAsOf')} guide="reconcile">
+        <Panel id={`reconcile-${v.account}`} title={t('reconcileTitle', { name: v.portfolio.name })} sub={v.statement ? t('reconcileSub', { date: v.statement.asOf }) : t('reconcileNone')} info={t('reconcileAsOf')} guide="reconcile">
             <ReconcileTable view={v} t={t} auto={auto} />
         </Panel>
     );
-    const recordPanels = (v: LedgerView, audit: typeof schwabAudit, stockAudit: typeof schwabAudit | null) => (
+    const recordPanels = (v: LedgerView, audit: Awaited<ReturnType<typeof getEntryAudit>>, stockAudit: Awaited<ReturnType<typeof getEntryAudit>> | null) => (
         <>
             <Panel title={t('entriesTitle')} sub={t('entriesSub', { count: v.entries.length })}>
                 <EntryList entries={v.entries} marks={marks} />
@@ -151,66 +155,87 @@ export default async function LedgerPage() {
             </div>
         </>
     );
-
-    return (
-        <div className="flex flex-col gap-3">
-            <section className="hatch">
-                <div className="card grid grid-cols-2 gap-3 p-4 text-[13px] tabular-nums sm:grid-cols-4">
-                    <div><p className="text-faint">{t('totals.accountValue')}</p><p className="num text-[20px] font-bold">{money(total.accountValueCents)}</p></div>
-                    <div><p className="text-faint">{t('totals.cash')}</p><p className="num text-[20px] font-bold">{formatCents(totalCash)}</p></div>
-                    <div><p className="text-faint">{t('totals.totalReturn')}</p><p className={`num text-[20px] font-bold ${tone(total.totalReturnCents)}`}>{signed(total.totalReturnCents)}</p></div>
-                    <div className="text-faint">
-                        <p>{t('totals.ibkr', { value: money(ibkrValue.totals.accountValueCents) })}</p>
-                        <p>{t('totals.schwab', { value: money(schwabValue.totals.accountValueCents) })}</p>
-                    </div>
-                </div>
-            </section>
-
-            <h2 id="ibkr" className="section-title mt-2 px-1">IBKR</h2>
-            {holdingsPanel(ibkr, ibkrValue)}
-            <div className="grid items-start gap-3 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
+    const dataIn = async (v: LedgerView) => {
+        if (v.portfolio.source === 'ibkr_flex') {
+            return (
                 <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? <CronLastRun at={ibkrStatus.lastSyncAt} usual={tCron('ibkrTime')} /> : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
                     <div className="p-4">
                         <IbkrSyncControls status={ibkrStatus} upload />
                     </div>
                 </Panel>
-                {reconcilePanel(ibkr, true)}
+            );
+        }
+        const statement = (
+            <Panel title={t('statementTitle')} info={t('statementHelp')} guide="reconcile">
+                <StatementForm account={v.account} symbols={symbolsOf(v).length ? symbolsOf(v) : await basketInForce()} />
+            </Panel>
+        );
+        if (v.portfolio.source === 'manual') return statement;
+        return (
+            <div className="flex min-w-0 flex-col gap-3">
+                <Panel
+                    title={t('importTitle')}
+                    sub={v.lastImport ? t('lastImport', { time: when(v.lastImport.at), added: v.lastImport.added, skipped: v.lastImport.skipped }) : t('neverImported')}
+                    info={t('importHelp')}
+                    guide="schwab-import"
+                >
+                    <LedgerImport portfolioId={v.account} />
+                </Panel>
+                {v.rules.length > 0 && (
+                    <Panel title={t('rulesTitle')}>
+                        <ul className="row-list text-[13px]">
+                            {v.rules.map((rule) => (
+                                <li key={rule.action} className="flex justify-between px-3.5 py-2"><span>{rule.action}</span><span className="text-faint">{t(`types.${rule.type}`)}</span></li>
+                            ))}
+                        </ul>
+                    </Panel>
+                )}
+                {statement}
             </div>
-            {recordPanels(ibkr, ibkrAudit, ibkrStockAudit)}
-
-            <h2 id="schwab" className="section-title mt-2 px-1">Charles Schwab</h2>
-            {holdingsPanel(schwab, schwabValue)}
+        );
+    };
+    const sections = await Promise.all(shown.map(async (v, i) => (
+        <div key={v.account} className="flex flex-col gap-3" data-portfolio={v.account}>
+            <h2 id={`portfolio-${v.account}`} className="section-title mt-2 flex items-baseline gap-2 px-1">
+                {v.portfolio.name}<span className="text-[12px] font-normal text-faint">{t(`sources.${v.portfolio.source}`)}</span>
+            </h2>
+            {holdingsPanel(v)}
             <div className="grid items-start gap-3 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
-                <div className="flex min-w-0 flex-col gap-3">
-                    <Panel
-                        title={t('importTitle')}
-                        sub={schwab.lastImport ? t('lastImport', { time: when(schwab.lastImport.at), added: schwab.lastImport.added, skipped: schwab.lastImport.skipped }) : t('neverImported')}
-                        info={t('importHelp')}
-                        guide="schwab-import"
-                    >
-                        <LedgerImport />
-                    </Panel>
-                    {schwab.rules.length > 0 && (
-                        <Panel title={t('rulesTitle')}>
-                            <ul className="row-list text-[13px]">
-                                {schwab.rules.map((rule) => (
-                                    <li key={rule.action} className="flex justify-between px-3.5 py-2"><span>{rule.action}</span><span className="text-faint">{t(`types.${rule.type}`)}</span></li>
-                                ))}
-                            </ul>
-                        </Panel>
-                    )}
-                    <Panel title={t('statementTitle')} info={t('statementHelp')} guide="reconcile">
-                        <StatementForm symbols={symbolsOf(schwab).length ? symbolsOf(schwab) : await basketInForce()} />
-                    </Panel>
-                </div>
-                {reconcilePanel(schwab, false)}
+                {await dataIn(v)}
+                {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
             </div>
-            {recordPanels(schwab, schwabAudit, schwabStockAudit)}
+            {recordPanels(v, audits[i], stockAudits[i])}
+        </div>
+    )));
+    const card = (href: string, on: boolean, title: string, subTitle: string, value: number | null, cash: number, ret: number | null, key: string) => (
+        <Link key={key} href={href} scroll={false} aria-current={on ? 'page' : undefined} data-account-card={key}
+            className={`card flex min-w-[180px] flex-col gap-1 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover ${on ? 'ring-1 ring-brand' : ''}`}>
+            <span className="flex items-baseline justify-between gap-2"><b className="text-[14px]">{title}</b><span className="text-[11.5px] text-faint">{subTitle}</span></span>
+            <span className="num text-[18px] font-bold" data-card-value>{money(value)}</span>
+            <span className="text-faint">{t('totals.cash')} <span className="num" data-card-cash>{formatCents(cash)}</span></span>
+            <span className={tone(ret)}>{t('totals.totalReturn')} <span className="num">{signed(ret)}</span></span>
+        </Link>
+    );
+
+    return (
+        <div className="flex flex-col gap-3">
+            {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
+            <section className="hatch">
+                <nav className="flex gap-2 overflow-x-auto pb-1" aria-label={t('totals.all')} data-testid="account-cards">
+                    {card('/ledger', !selected, t('totals.all'), t('totals.allSub', { count: ledgers.length }), total.accountValueCents, totalCash, total.totalReturnCents, 'all')}
+                    {ledgers.map((v) => {
+                        const value = values.get(v.account)!;
+                        return card(`/ledger?account=${encodeURIComponent(v.account)}`, selected?.account === v.account, v.portfolio.name, t(`sources.${v.portfolio.source}`), value.totals.accountValueCents, value.cashCents, value.totals.totalReturnCents, v.account);
+                    })}
+                </nav>
+            </section>
+
+            {sections}
 
             {/* Low-frequency: a hand-entered row, and events waiting for a yes (the Overview status bar says when) */}
             <div className="mt-2 grid items-start gap-3 xl:grid-cols-2">
                 <Panel title={t('manualTitle')} info={t('manualSub')}>
-                    <ManualEntryForm />
+                    <ManualEntryForm portfolios={ledgers.map((v) => ({ id: v.account, name: v.portfolio.name }))} initial={selected?.account ?? ledgers.find((v) => v.portfolio.role === 'etf')?.account} />
                 </Panel>
                 <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
                     <PendingEventsCard events={pendingEvents} />

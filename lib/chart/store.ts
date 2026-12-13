@@ -1,4 +1,5 @@
 import 'server-only';
+import { portfolioNames } from '@/lib/portfolio';
 // R27: everything one chart needs for one symbol and one user, read on the server. The series math is in
 // lib/chart/series.ts; this file only gathers bars, the ledger, confirmed events and earnings dates.
 
@@ -137,9 +138,11 @@ export async function readChartData(userId: string, symbol: string): Promise<Cha
     const part = await readMarketPart(userId, symbol);
     if (!part) return null;
     const { bars, today, db, watch, flows, distributions } = part;
-    const [fills, estimate] = await Promise.all([
+    // R60: each buy is labelled with its Portfolio's name
+    const [fills, estimate, names] = await Promise.all([
         fillModel(db).find({ userId, symbol }, { account: 1, postedDate: 1, effectiveDate: 1, qty: 1, price: 1, amountCents: 1, action: 1 }).lean(),
         bars.length > BAND_LOOKBACK ? Promise.resolve(undefined) : estimator(symbol),
+        portfolioNames(userId),
     ]);
 
     const entries: ValueEntry[] = [
@@ -150,7 +153,7 @@ export async function readChartData(userId: string, symbol: string): Promise<Cha
 
     return {
         ...watch,
-        fills: fills.filter((f) => f.qty > 0).map((f) => ({ date: f.effectiveDate, qty: f.qty, price: f.price, account: (f as { account?: string }).account ?? 'schwab' })).sort((a, b) => a.date.localeCompare(b.date)),
+        fills: fills.filter((f) => f.qty > 0).map((f) => ({ date: f.effectiveDate, qty: f.qty, price: f.price, account: names[(f as { account?: string }).account ?? ''] ?? (f as { account?: string }).account ?? '' })).sort((a, b) => a.date.localeCompare(b.date)),
         avgCost: position && position.qty > 0 ? position.costCents / 100 / position.qty : null,
         heldQty: position?.qty ?? 0,
         distributionsNetCents: position?.distributionsNetCents ?? 0,

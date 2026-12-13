@@ -10,10 +10,12 @@ import { tokenState } from '@/lib/ibkr/token';
 import { writeImport, writeStatement } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
+import { getPortfolios } from '@/lib/portfolio';
+import { connectionPortfolioId } from '@/lib/portfolio-rules';
 
 export const IBKR_SECRET_PURPOSE = 'ibkr_flex';
 
-export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'unknownTypes' | 'failed';
+export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'unknownTypes' | 'noPortfolio' | 'failed';
 export type IbkrSyncResult =
     | { ok: true; added: number; skipped: number; warnings: string[] }
     | { ok: false; error: IbkrSyncError; unknown?: { action: string; count: number; example: string }[] };
@@ -29,6 +31,18 @@ export async function readIbkrCredentials(userId: string): Promise<{ state: 'non
     } catch {
         return { state: 'unreadable' };
     }
+}
+
+/** R60: where an IBKR report goes: the connection's Portfolio, else the user's (first) IBKR Flex Portfolio. */
+export async function ibkrPortfolioId(userId: string): Promise<string | null> {
+    const db = await connectToDatabase();
+    const conn = await ibkrConnectionModel(db).findOne({ userId }, { portfolioId: 1 }).lean();
+    const list = await getPortfolios(userId);
+    if (conn) {
+        const id = connectionPortfolioId(conn);
+        if (list.some((p) => p.id === id)) return id;
+    }
+    return list.find((p) => p.source === 'ibkr_flex')?.id ?? null;
 }
 
 async function record(userId: string, ok: boolean, patch: { error?: string; added?: number; paused?: { action: string; count: number; example: string }[] }) {
@@ -71,6 +85,11 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
             (await actionRuleModel(db).find({ userId, action: /^ibkr:/ }).lean()).map((r) => [r.action, r.type as CashFlowType]),
         );
         const parsed = parseFlexXml(xml ?? '', rules);
+        const account = await ibkrPortfolioId(userId);
+        if (!account) {
+            await record(userId, false, { error: 'noPortfolio' });
+            return { ok: false, error: 'noPortfolio' };
+        }
         if (!parsed.ok) {
             if (parsed.reason === 'unknown-types') {
                 await record(userId, false, { error: 'unknownTypes', paused: parsed.unknown });
@@ -80,11 +99,11 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
             return { ok: false, error: 'notFlex' };
         }
         const { added, skipped } = await writeImport(userId, {
-            account: 'ibkr', source: 'ibkr_flex', fileName: upload?.fileName ?? 'Flex Web Service', text: xml ?? '',
+            account, source: 'ibkr_flex', fileName: upload?.fileName ?? 'Flex Web Service', text: xml ?? '',
             rows: parsed.rows, warnings: parsed.warnings,
         });
         if (parsed.statement && parsed.statement.cashCents !== null) {
-            await writeStatement(userId, 'ibkr', 'ibkr_flex', { ...parsed.statement, cashCents: parsed.statement.cashCents });
+            await writeStatement(userId, account, 'ibkr_flex', { ...parsed.statement, cashCents: parsed.statement.cashCents });
         }
         await record(userId, true, { added, paused: [] });
         return { ok: true, added, skipped, warnings: parsed.warnings };

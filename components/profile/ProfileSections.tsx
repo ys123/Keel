@@ -13,6 +13,8 @@ import FundingDayCard from '@/components/profile/FundingDayCard';
 import WithholdingCard from '@/components/profile/WithholdingCard';
 import MarketClosuresCard from '@/components/profile/MarketClosuresCard';
 import StockPlansCard from '@/components/profile/StockPlansCard';
+import PortfolioCard from '@/components/profile/PortfolioCard';
+import type { PortfolioRow } from '@/lib/actions/portfolio.actions';
 import type { StockPanel } from '@/lib/actions/stock-plan.actions';
 import type { ComponentProps } from 'react';
 import type { MarketDataStatus } from '@/lib/market/data-status';
@@ -29,6 +31,7 @@ export type ProfileData = {
     withholding: number;
     stockPlans: StockPanel[];
     closures: string[];
+    portfolios: PortfolioRow[];
     ledger: LedgerSummary;
     ibkr: IbkrStatus;
     apiKeys: ComponentProps<typeof ApiKeysCard>['status'];
@@ -65,6 +68,16 @@ export function PlanTab({ data }: { data: { policy: PolicyState; funding: Fundin
                 <MarketClosuresCard initial={data.closures} />
             </Panel>
         </>
+    );
+}
+
+// R60: the user's Portfolios: list on the left, the one picked on the right (edit, Cash Position, holdings)
+export function PortfolioTab({ data }: { data: { portfolios: PortfolioRow[]; open?: string } }) {
+    const t = useTranslations('Portfolio');
+    return (
+        <Panel id="portfolio" title={t('title')} info={t('sub')} guide="portfolio">
+            <PortfolioCard portfolios={data.portfolios} open={data.open} />
+        </Panel>
     );
 }
 
