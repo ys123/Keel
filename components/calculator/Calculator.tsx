@@ -548,7 +548,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <p className="text-faint">
                             {t('policyRules', { version: ruled.version })}{' '}
                             {policy!.pending.length > 0 && t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) }) + ' '}
-                            <Link href="/profile#policy" className="underline">{t('policyEdit')}</Link>
+                            <Link href="/profile?tab=plan#policy" className="underline">{t('policyEdit')}</Link>
                         </p>
                     )}
                     <div className="flex flex-col gap-1.5">

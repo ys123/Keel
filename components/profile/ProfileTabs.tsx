@@ -1,0 +1,115 @@
+'use client';
+
+import { createContext, useContext, useEffect, useOptimistic, useRef, useTransition, type ReactNode } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { CalendarClock, Database, KeyRound, Landmark, Loader2, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { cn } from '@/lib/utils';
+import { PROFILE_ANCHOR_TAB, PROFILE_TABS, type ProfileTab } from '@/lib/profile-tabs';
+
+// R59: the tab bar under the name card. Selection in ?tab=; a click selects the tab at once (useOptimistic) and dims the
+// content until the server has rendered the new tab; arrow keys move between tabs (WAI-ARIA tabs pattern, automatic
+// activation). Narrow screens scroll the bar sideways instead of wrapping.
+const ICONS: Record<ProfileTab, LucideIcon> = {
+    plan: CalendarClock, broker: Landmark, data: Database, prefs: SlidersHorizontal, security: KeyRound,
+};
+
+type Switch = { tab: ProfileTab; pending: boolean; select: (tab: ProfileTab, hash?: string) => void };
+const Ctx = createContext<Switch | null>(null);
+
+export function ProfileTabsProvider({ tab, children }: { tab: ProfileTab; children: ReactNode }) {
+    const router = useRouter();
+    const params = useSearchParams();
+    const [pending, start] = useTransition();
+    const [optimistic, setOptimistic] = useOptimistic(tab);
+    const select = (next: ProfileTab, hash?: string) => {
+        if (next === optimistic && !hash) return;
+        start(async () => {
+            setOptimistic(next);
+            const q = new URLSearchParams(params?.toString() ?? '');
+            // Filters that belong to another tab (?bars=…) don't carry over
+            for (const k of [...q.keys()]) if (k !== 'tab') q.delete(k);
+            q.set('tab', next);
+            await router.push(`/profile?${q.toString()}${hash ? `#${hash}` : ''}`, { scroll: false });
+        });
+    };
+    return <Ctx.Provider value={{ tab: optimistic, pending, select }}>{children}</Ctx.Provider>;
+}
+
+const useSwitch = (): Switch => useContext(Ctx) ?? { tab: 'plan', pending: false, select: () => {} };
+
+export function ProfileTabBar({ tabs = PROFILE_TABS }: { tabs?: readonly ProfileTab[] }) {
+    const t = useTranslations('ProfileTabs');
+    const { tab, pending, select } = useSwitch();
+    const refs = useRef<(HTMLAnchorElement | null)[]>([]);
+    const onKey = (e: React.KeyboardEvent, i: number) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'Home' ? -i : e.key === 'End' ? tabs.length - 1 - i : 0;
+        if (!step) return;
+        e.preventDefault();
+        const j = (i + step + tabs.length) % tabs.length;
+        refs.current[j]?.focus();
+        select(tabs[j]);
+    };
+    return (
+        <div role="tablist" aria-label={t('label')} className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" data-testid="profile-tabs" id="profile-tabs">
+            {tabs.map((id, i) => {
+                const Icon = ICONS[id];
+                const selected = tab === id;
+                return (
+                    <a
+                        key={id}
+                        ref={(el) => { refs.current[i] = el; }}
+                        role="tab"
+                        id={`profile-tab-${id}`}
+                        aria-selected={selected}
+                        aria-controls="profile-tabpanel"
+                        tabIndex={selected ? 0 : -1}
+                        href={`/profile?tab=${id}`}
+                        onClick={(e) => {
+                            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                            e.preventDefault();
+                            select(id);
+                        }}
+                        onKeyDown={(e) => onKey(e, i)}
+                        className={cn('pill h-9 flex-none gap-1.5 whitespace-nowrap px-3.5', selected && 'is-up')}
+                    >
+                        <Icon className="size-4" aria-hidden />
+                        {t(id)}
+                        {selected && pending && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+                    </a>
+                );
+            })}
+        </div>
+    );
+}
+
+export function ProfileTabPanel({ children }: { children: ReactNode }) {
+    const { tab, pending } = useSwitch();
+    return (
+        <div
+            role="tabpanel"
+            id="profile-tabpanel"
+            aria-labelledby={`profile-tab-${tab}`}
+            aria-busy={pending || undefined}
+            className={cn('flex w-full max-w-[960px] flex-col gap-3 transition-opacity', tab === 'data' && 'max-w-none', pending && 'pointer-events-none opacity-50')}
+        >
+            {children}
+        </div>
+    );
+}
+
+// An old link (/profile#api-keys, before the tabs) opens the tab that holds that block, then scrolls to it. `tab` is the
+// tab the server rendered, so the scroll happens once that tab's blocks exist.
+export function ProfileHashRedirect({ hasTabParam, tab }: { hasTabParam: boolean; tab: ProfileTab }) {
+    const { select } = useSwitch();
+    useEffect(() => {
+        const id = decodeURIComponent(window.location.hash.slice(1));
+        const target = id ? PROFILE_ANCHOR_TAB[id] : undefined;
+        if (!target) return;
+        if (target === tab) document.getElementById(id)?.scrollIntoView({ block: 'start' });
+        else if (!hasTabParam) select(target, id);
+        // select is a new function each render; only the rendered tab matters here
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tab, hasTabParam]);
+    return null;
+}

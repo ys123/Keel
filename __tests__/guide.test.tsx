@@ -121,7 +121,7 @@ describe('B186 every page', () => {
     });
 
     it('each Profile panel id has a section', () => {
-        const src = readFileSync('components/profile/ProfileColumns.tsx', 'utf8');
+        const src = readFileSync('components/profile/ProfileSections.tsx', 'utf8');
         const ids = [...src.matchAll(/<Panel[^>]*\bid="([a-z-]+)"/g)].map((m) => m[1]);
         expect(ids.length).toBeGreaterThanOrEqual(7);
         for (const id of ids) expect(anchors, `#profile-${id}`).toContain(`profile-${id}`);

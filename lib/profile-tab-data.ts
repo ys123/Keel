@@ -1,0 +1,53 @@
+import 'server-only';
+// R59: Profile reads only what the open tab shows (it used to read twelve things for one page).
+
+import { headers } from 'next/headers';
+import { auth } from '@/lib/better-auth/auth';
+import { getFundingState } from '@/lib/actions/funding.actions';
+import { getWithholdingRate } from '@/lib/actions/chart.actions';
+import { getSecContactEmail } from '@/lib/actions/events.actions';
+import { getPolicyState } from '@/lib/actions/policy.actions';
+import { getFocusHidesMarket, getFocusMode } from '@/lib/actions/behavior.actions';
+import { getApiKeyStatus } from '@/lib/actions/api-keys.actions';
+import { getMarketDataStatus } from '@/lib/market/data-status';
+import { getLedgerSummary } from '@/lib/actions/ledger.actions';
+import { getIbkrStatus, getSecretAudit } from '@/lib/actions/ibkr.actions';
+import type { ProfileTab } from '@/lib/profile-tabs';
+
+export async function loadPlanTab() {
+    const [policy, funding, withholding] = await Promise.all([getPolicyState(), getFundingState(), getWithholdingRate()]);
+    return { policy, funding, withholding };
+}
+export async function loadBrokerTab() {
+    const [ledger, ibkr, audit] = await Promise.all([getLedgerSummary(), getIbkrStatus(), getSecretAudit()]);
+    return { ledger, ibkr, audit };
+}
+export async function loadDataTab(userId: string) {
+    const [apiKeys, marketData] = await Promise.all([getApiKeyStatus(), getMarketDataStatus(userId)]);
+    return { apiKeys, marketData };
+}
+export async function loadPrefsTab() {
+    const [focusMode, focusHidesMarket, secEmail] = await Promise.all([getFocusMode(), getFocusHidesMarket(), getSecContactEmail()]);
+    return { focusMode, focusHidesMarket, secEmail };
+}
+export async function loadSecurityTab() {
+    const accounts = await auth.api.listUserAccounts({ headers: await headers() }).catch(() => []);
+    return { linked: [...new Set(accounts.map((a: { providerId: string }) => a.providerId))] };
+}
+
+export type ProfileTabData =
+    | ({ tab: 'plan' } & Awaited<ReturnType<typeof loadPlanTab>>)
+    | ({ tab: 'broker' } & Awaited<ReturnType<typeof loadBrokerTab>>)
+    | ({ tab: 'data' } & Awaited<ReturnType<typeof loadDataTab>>)
+    | ({ tab: 'prefs' } & Awaited<ReturnType<typeof loadPrefsTab>>)
+    | ({ tab: 'security' } & Awaited<ReturnType<typeof loadSecurityTab>>);
+
+export async function loadProfileTab(tab: ProfileTab, userId: string): Promise<ProfileTabData> {
+    switch (tab) {
+        case 'plan': return { tab, ...(await loadPlanTab()) };
+        case 'broker': return { tab, ...(await loadBrokerTab()) };
+        case 'data': return { tab, ...(await loadDataTab(userId)) };
+        case 'prefs': return { tab, ...(await loadPrefsTab()) };
+        case 'security': return { tab, ...(await loadSecurityTab()) };
+    }
+}

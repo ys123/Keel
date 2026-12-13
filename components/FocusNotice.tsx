@@ -8,7 +8,7 @@ export default async function FocusNotice() {
     return (
         <div className="mx-auto flex w-full max-w-[640px] flex-col gap-3">
             <p className="card p-4 text-[13px] text-faint">
-                {t('notice')} <Link href="/profile#focus-mode" className="underline">{t('change')}</Link>
+                {t('notice')} <Link href="/profile?tab=prefs#focus-mode" className="underline">{t('change')}</Link>
             </p>
             <Calculator compact />
         </div>

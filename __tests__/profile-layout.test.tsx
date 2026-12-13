@@ -16,11 +16,16 @@ let browser: Browser;
 let page: string;
 
 beforeAll(async () => {
-    const { default: ProfileColumns } = await import('@/components/profile/ProfileColumns');
+    const { PlanTab, BrokerTab, DataTab, PrefsTab, SecurityTab } = await import('@/components/profile/ProfileSections');
     const messages = JSON.parse(readFileSync(join(process.cwd(), 'messages/zh.json'), 'utf8'));
     const body = renderToString(
         <NextIntlClientProvider locale="zh" messages={messages} timeZone="Asia/Singapore">
-            <ProfileColumns data={profileData} />
+            {/* R59: every tab's content, one after another, each as wide as the real tab panel */}
+            {[PlanTab, BrokerTab, DataTab, PrefsTab, SecurityTab].map((Tab, i) => (
+                <div key={i} className={i === 2 ? 'flex w-full flex-col gap-3' : 'flex w-full max-w-[960px] flex-col gap-3'} id={`tab-${i}`}>
+                    <Tab data={profileData} />
+                </div>
+            ))}
         </NextIntlClientProvider>,
     );
     const from = join(process.cwd(), 'app/globals.css');
@@ -40,8 +45,8 @@ async function measure(width: number) {
     await p.setContent(page);
     const m = await p.evaluate(() => {
         const box = (id: string) => document.getElementById(id)!.getBoundingClientRect();
-        const L = box('profile-left');
-        const R = box('profile-right');
+        const L = box('api-keys');
+        const R = box('data-sources');
         const scroller = document.querySelector('.workspace') as HTMLElement;
         return {
             left: { top: L.top, bottom: L.bottom, x: L.left },
@@ -64,12 +69,13 @@ async function measure(width: number) {
     return m;
 }
 
-describe('Profile two columns (R16)', () => {
-    // B27 (column heights within 400px) was voided by README §14 (batch 10): Profile becomes horizontal tabs in R59.
-    // Until then the columns only have to stay side by side.
-    it.each([1440, 1280])('at %ipx the two columns sit side by side', async (w) => {
-        const m = await measure(w);
+describe('Profile tab layout (R16, R59)', () => {
+    // B27 (column heights within 400px) was voided by README §14 (batch 10): Profile is horizontal tabs (R59), one
+    // column each, except the data tab: API keys | data sources side by side on wide screens.
+    it('at 1440px the data tab has API keys and data sources side by side', async () => {
+        const m = await measure(1440);
         expect(m.right.x).toBeGreaterThan(m.left.x);
+        expect(m.right.top).toBe(m.left.top);
     }, 30_000);
 
     it('at 375px one column without sideways scroll (B28)', async () => {
