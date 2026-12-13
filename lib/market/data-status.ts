@@ -5,28 +5,17 @@ import 'server-only';
 // provider_events (R3). Reading it makes no requests to the sources.
 
 import { connectToDatabase } from '@/database/mongoose';
-import { fillModel } from '@/database/models/ledger.model';
 import { providerEventModel } from '@/database/models/provider-event.model';
-import { marketBarStatusModel, type BarFailureReason } from '@/database/models/market-bar-status.model';
-import { watchlistModel } from '@/database/models/watchlist.model';
-import { getStoredLatest, getStoreState, type StoreOrigin } from '@/lib/market/daily-bars';
-import { readPolicySymbols } from '@/lib/policy-store';
+import { marketBarStatusModel } from '@/database/models/market-bar-status.model';
+import { getStoreState } from '@/lib/market/daily-bars';
 import { assessFreshness } from '@/lib/market/freshness';
+import { listStoredSymbolsFor, type StoredSymbolsPage, type StoredSymbolsQuery } from '@/lib/market/stored-symbols';
 import { getProviderHealth, type DataProvider, type ProviderHealth } from '@/lib/market/provider-health';
 import { getTiingoUsage, restoreTiingoBudget } from '@/lib/market/tiingo';
 import type { TiingoPlan } from '@/lib/tiingo-plan';
 import { envApiKey, readStoredKey, tiingoCredentialsFor } from '@/lib/secrets/api-keys';
 
-// R18: the last failed request for the symbol, if it is newer than its last success; `requested` false = never asked
-// Tiingo yet (it waits for the next fill run).
-export type BarFailure = { reason: BarFailureReason; at: string };
-// R54: origin = why it is stored; storedSince = first day stored; paused = stored once, no longer updated (plan switched
-// to Starter, or off a Starter watchlist). state 'memory' = a watchlist symbol the cap left out: shown, not stored.
-type StoreFacts = { origin?: StoreOrigin; storedSince?: string; paused?: boolean };
-export type SymbolDataStatus =
-    | ({ symbol: string; state: 'ok' | 'stale'; bars: number; lastDate: string; lastClose: number; fetchedAt: string; failure?: BarFailure } & StoreFacts)
-    | ({ symbol: string; state: 'empty'; requested: boolean; failure?: BarFailure } & StoreFacts)
-    | { symbol: string; state: 'memory' };
+export type { BarFailure, SymbolDataStatus, StoredSymbolsPage } from '@/lib/market/stored-symbols';
 
 export type StorageSummary = {
     plan: TiingoPlan;
@@ -44,7 +33,8 @@ type KeySource = 'user' | 'server' | 'none';
 export type MarketDataStatus = {
     checkedAt: string;
     expected: string; // last complete session
-    symbols: SymbolDataStatus[];
+    /** R62: the stored symbols, one page (20) at a time, with the category counts; more pages via listStoredSymbols */
+    bars: StoredSymbolsPage;
     storage: StorageSummary;
     health: Record<DataProvider, ProviderHealth>;
     tiingoUsage: { hour: number; day: number; hourlyBudget: number; dailyBudget: number; plan: TiingoPlan };
@@ -68,23 +58,6 @@ async function keySource(userId: string, provider: 'tiingo' | 'alphavantage' | '
     return stored.state === 'ok' ? 'user' : envApiKey(provider) ? 'server' : 'none';
 }
 
-// The stored set is built from every account's ledger, watchlists and looks, so this card lists only the symbols that
-// are this user's own (held, watched, looked at by them) or in this user's ETF basket: another account's never show up.
-async function ownSymbols(userId: string): Promise<{ own: Set<string>; watched: Set<string> }> {
-    try {
-        const db = await connectToDatabase();
-        const [held, watched, viewed] = await Promise.all([
-            fillModel(db).distinct('symbol', { userId }) as Promise<string[]>,
-            watchlistModel(db).distinct('symbol', { userId }) as Promise<string[]>,
-            marketBarStatusModel(db).distinct('symbol', { viewedBy: userId }) as Promise<string[]>,
-        ]);
-        const up = (xs: string[]) => xs.map((s) => String(s).toUpperCase());
-        return { own: new Set([...up(held), ...up(watched), ...up(viewed)]), watched: new Set(up(watched)) };
-    } catch {
-        return { own: new Set(), watched: new Set() };
-    }
-}
-
 async function updatedToday(symbols: string[], expected: string): Promise<number> {
     if (!symbols.length) return 0;
     try {
@@ -95,62 +68,20 @@ async function updatedToday(symbols: string[], expected: string): Promise<number
     }
 }
 
-type BarStatus = { requested: boolean; failure?: BarFailure; origin?: StoreOrigin; storedSince?: string };
-async function barStatuses(symbols: string[]): Promise<Record<string, BarStatus>> {
-    const out: Record<string, BarStatus> = {};
-    try {
-        const db = await connectToDatabase();
-        const rows = await marketBarStatusModel(db).find({ symbol: { $in: symbols } }, { _id: 0 }).lean();
-        for (const r of rows) {
-            const failedAt = r.lastError && r.lastErrorAt ? new Date(r.lastErrorAt) : null;
-            const newer = failedAt && (!r.lastSuccessAt || failedAt > new Date(r.lastSuccessAt));
-            out[r.symbol] = {
-                requested: !!r.lastAttemptAt,
-                ...(newer ? { failure: { reason: r.lastError!, at: failedAt!.toISOString() } } : {}),
-                ...(r.origin ? { origin: r.origin } : {}),
-                ...(r.storedSince ? { storedSince: new Date(r.storedSince).toISOString().slice(0, 10) } : {}),
-            };
-        }
-    } catch { /* status only */ }
-    return out;
-}
-
-export async function getMarketDataStatus(userId: string): Promise<MarketDataStatus> {
-    const [state, mine, basket] = await Promise.all([getStoreState(), ownSymbols(userId), readPolicySymbols(userId)]);
-    const isMine = (s: string) => mine.own.has(s) || basket.includes(s);
-    const live = [...state.stored.keys()].filter(isMine);
-    const paused = state.paused.filter(isMine);
-    const listed = [...live, ...paused];
+export async function getMarketDataStatus(userId: string, query: StoredSymbolsQuery = {}): Promise<MarketDataStatus> {
     const now = new Date();
     const expected = assessFreshness(null, now).expected;
-    const [latest, tiingo, alphavantage, finnhub, health, , notes, plan, fresh, lastFillRunAt] = await Promise.all([
-        getStoredLatest(listed),
+    const [{ page: bars, state }, fresh, tiingo, alphavantage, finnhub, health, , plan, lastFillRunAt] = await Promise.all([
+        listStoredSymbolsFor(userId, query, now),
+        getStoreState().then((st) => updatedToday([...st.stored.keys()], expected)),
         keySource(userId, 'tiingo'),
         keySource(userId, 'alphavantage'),
         keySource(userId, 'finnhub'),
         getProviderHealth(),
         restoreTiingoBudget(),
-        barStatuses(listed),
         tiingoCredentialsFor(userId).then((c) => c.plan, () => 'starter' as const),
-        updatedToday([...state.stored.keys()], expected),
         lastFillRun(),
     ]);
-    const pausedSet = new Set(paused);
-    const symbols: SymbolDataStatus[] = listed.map((symbol): SymbolDataStatus => {
-        const l = latest[symbol];
-        const note = notes[symbol];
-        const facts: StoreFacts = {
-            origin: pausedSet.has(symbol) ? note?.origin : state.stored.get(symbol),
-            ...(note?.storedSince ? { storedSince: note.storedSince } : {}),
-            ...(pausedSet.has(symbol) ? { paused: true } : {}),
-        };
-        const failure = note?.failure && !pausedSet.has(symbol) ? { failure: note.failure } : {};
-        if (!l) return { symbol, state: 'empty', requested: !!note?.requested, ...failure, ...facts };
-        const f = assessFreshness(l.date, now);
-        return { symbol, state: f.stale ? 'stale' : 'ok', bars: l.count, lastDate: l.date, lastClose: l.close, fetchedAt: l.fetchedAt, ...failure, ...facts };
-    });
-    // This user's watchlist symbols the cap left out
-    for (const s of state.overflow) if (mine.watched.has(s) && !pausedSet.has(s)) symbols.push({ symbol: s, state: 'memory' });
     const storage: StorageSummary = {
         plan: state.plan,
         cap: state.cap,
@@ -161,7 +92,7 @@ export async function getMarketDataStatus(userId: string): Promise<MarketDataSta
     return {
         checkedAt: now.toISOString(),
         expected,
-        symbols,
+        bars,
         storage,
         health,
         tiingoUsage: getTiingoUsage(Date.now(), plan),

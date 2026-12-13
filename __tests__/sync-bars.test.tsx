@@ -180,16 +180,20 @@ describe('daily-bar fill (R18)', () => {
         // R54: the rule in force, the counts, and the stored list with origin and since when
         expect(html).toContain('Starter：持仓和篮子必存，自选的才存（合计最多 30 个），每个交易日收盘后更新');
         expect(html).toContain('已存 19 个代码，今天已更新 13 个');
-        expect(html.replace(/<!-- -->/g, '')).toContain('篮子 · 2026-12-05 起存');
+        // R62: a table row per symbol: symbol, why, since when
+        expect(html.replace(/<!-- -->/g, '')).toMatch(/data-symbol="QQQI".*?>篮子<\/td>.*?>2026-12-05<\/td>/);
         const paused = renderToString(
             <NextIntlClientProvider locale="zh" messages={messages} timeZone="Asia/Singapore">
                 <DataSourcesCard status={{
                     ...profileData.marketData,
                     storage: { plan: 'power', cap: 2000, stored: 2000, updatedToday: 1990, full: true },
-                    symbols: [
-                        { symbol: 'NVDA', state: 'stale', bars: 2500, lastDate: '2026-11-02', lastClose: 1, fetchedAt: '2026-11-03T00:00:00Z', origin: 'viewed', paused: true },
-                        { symbol: 'VOO', state: 'memory' },
-                    ],
+                    bars: {
+                        ...profileData.marketData.bars,
+                        rows: [
+                            { symbol: 'NVDA', state: 'stale', bars: 2500, lastDate: '2026-11-02', lastClose: 1, fetchedAt: '2026-11-03T00:00:00Z', origin: 'viewed', paused: true },
+                            { symbol: 'VOO', state: 'memory' },
+                        ],
+                    },
                 }} />
             </NextIntlClientProvider>,
         );

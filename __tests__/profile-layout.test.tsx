@@ -54,7 +54,8 @@ async function measure(width: number) {
             scrollWidth: Math.max(document.documentElement.scrollWidth, scroller.scrollWidth),
             clientWidth: Math.min(document.documentElement.clientWidth, scroller.clientWidth),
             openDetails: [...document.querySelectorAll('details')].filter((d) => d.open).length,
-            problems: [...document.querySelectorAll('[data-testid="bars-problems"] [data-symbol]')].map((e) => e.getAttribute('data-symbol')),
+            // R62: the stored-bars table, problems first
+            firstRows: [...document.querySelectorAll('[data-testid="stored-symbols"] tbody [data-symbol]')].slice(0, 6).map((e) => e.getAttribute('data-symbol')),
         };
     });
     const shots = process.env.PROFILE_SHOTS;
@@ -84,9 +85,9 @@ describe('Profile tab layout (R16, R59)', () => {
         expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth);
     }, 30_000);
 
-    it('opens with the IBKR setup and the per-symbol list folded; problem symbols stay visible (B42)', async () => {
+    it('opens with the IBKR setup folded; problem symbols lead the stored-bars table (B42, B235)', async () => {
         const m = await measure(1440);
         expect(m.openDetails).toBe(0);
-        expect(m.problems).toEqual(['IEF', 'QQQ', 'SCHD', 'TLT', 'VGT', 'VOO']);
+        expect(m.firstRows).toEqual(['IEF', 'QQQ', 'SCHD', 'TLT', 'VGT', 'VOO']);
     }, 30_000);
 });

@@ -1,6 +1,6 @@
 import { DEFAULT_POLICY } from '@/lib/policy';
 import type { ProfileData } from '@/components/profile/ProfileSections';
-import type { SymbolDataStatus } from '@/lib/market/data-status';
+import type { StoredSymbolsPage, SymbolDataStatus } from '@/lib/market/data-status';
 
 // A full Profile as the user had it on 2026-12-06 (R16): IBKR connected, 19 stored symbols with 6 without bars yet,
 // one saved policy version, email + password sign-in.
@@ -12,6 +12,15 @@ export const symbols: SymbolDataStatus[] = [...OK, ...EMPTY].sort().map((symbol)
         ? { symbol, state: 'empty', requested: true, failure: { reason: 'rateLimited', at: '2026-12-05T22:00:00Z' } }
         : { symbol, state: 'empty', requested: false }
     : { symbol, state: 'ok', bars: 85, lastDate: '2026-12-04', lastClose: 52.31, fetchedAt: '2026-12-05T01:00:00Z', origin: symbol === 'QQQI' ? 'basket' : 'watchlist', storedSince: '2026-12-05' });
+
+// R62: the first page as Profile gets it (problems first, then by symbol)
+const problem = (s: SymbolDataStatus) => s.state === 'empty' || s.state === 'stale' || ('failure' in s && !!s.failure);
+export const barsPage: StoredSymbolsPage = {
+    q: '', filter: 'all', page: 1, pages: 1, total: symbols.length,
+    rows: [...symbols].sort((a, b) => Number(problem(b)) - Number(problem(a)) || a.symbol.localeCompare(b.symbol)),
+    counts: { all: 19, held: 0, basket: 1, watchlist: 12, viewed: 0, paused: 0, problems: 6, memory: 0 },
+    live: 19, updated: 13,
+};
 
 const at = '2026-12-05T01:00:00.000Z';
 export const profileData: ProfileData = {
@@ -33,7 +42,7 @@ export const profileData: ProfileData = {
         canSave: true,
     },
     marketData: {
-        checkedAt: at, expected: '2026-12-04', symbols, lastFillRunAt: at,
+        checkedAt: at, expected: '2026-12-04', bars: barsPage, lastFillRunAt: at,
         storage: { plan: 'starter', cap: 30, stored: 19, updatedToday: 13, full: false },
         health: {
             tiingo: { lastSuccessAt: at, lastFailureAt: null, lastError: null },

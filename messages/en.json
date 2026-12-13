@@ -411,7 +411,6 @@
     "marketDataHow": "Last complete session {date}",
     "lastBar": "{date} · close {close} · {bars} bars",
     "noHistory": "No bars stored yet",
-    "okCount": "{ok}/{total} OK",
     "keyUser": "Your key",
     "keyServer": "Server key",
     "keyNone": "Not set",
@@ -462,7 +461,6 @@
     "storageRule_starter": "Starter: holdings and basket always, plus watchlist (up to {cap} in all), updated after each close",
     "storageCounts": "{stored, number} symbols stored, {updated, number} updated today",
     "storageFull": "Cap reached ({cap, number}): new symbols are shown, not stored",
-    "storageList": "Stored symbols ({total})",
     "storageOrigin": {
       "held": "held",
       "basket": "basket",
@@ -473,7 +471,41 @@
     "pausedTag": "paused",
     "memoryOnly_starter": "Starter stores at most {cap} symbols: this one is shown, not stored",
     "memoryOnly_power": "Cap reached ({cap, number}): this one is shown, not stored",
-    "fillRun": "Daily-bar fill"
+    "fillRun": "Daily-bar fill",
+    "bars": {
+      "updatedPill": "{updated}/{live} updated today",
+      "filters": {
+        "all": "All",
+        "held": "Held",
+        "basket": "Basket",
+        "watchlist": "Watchlist",
+        "viewed": "Looked at",
+        "paused": "Paused",
+        "problems": "Problems",
+        "memory": "Shown only"
+      },
+      "filterLabel": "Filter by category",
+      "search": "Search symbols",
+      "cols": {
+        "symbol": "Symbol",
+        "origin": "Why",
+        "since": "Since",
+        "last": "Newest bar",
+        "close": "Close",
+        "bars": "Bars",
+        "state": "Status"
+      },
+      "stateOk": "OK",
+      "stateStale": "Stale",
+      "range": "{from}–{to} of {total, number}",
+      "none": "No matching symbols",
+      "prev": "Previous",
+      "next": "Next",
+      "failed": "Could not load, try again shortly"
+    },
+    "healthOk": "OK",
+    "healthDown": "Failing",
+    "healthNever": "No answer yet"
   },
   "ProfileForm": {
     "nameLabel": "Name",
