@@ -1,17 +1,26 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Archive, ArchiveRestore, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Lock, Plus, Trash2 } from 'lucide-react';
+import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { archivePortfolio, createPortfolio, deletePortfolio, exportPortfolioCsv, updatePortfolio, type PortfolioRow } from '@/lib/actions/portfolio.actions';
 import { NAME_MAX, PORTFOLIO_ROLES, PORTFOLIO_SOURCES, type PortfolioError, type PortfolioRole, type PortfolioSource } from '@/lib/portfolio-rules';
 import { formatCents } from '@/lib/ledger/money';
 import { cn } from '@/lib/utils';
 
-const field = 'h-8 rounded-md border border-input bg-transparent px-2';
+// A locked control looks locked (dimmed, no-entry cursor), not like a dead dropdown
+const field = 'h-8 rounded-md border border-input bg-transparent px-2 disabled:cursor-not-allowed disabled:opacity-60';
+// Field name with its explanation behind an (i) at its top right (long help text stays out of the form)
+const Label = ({ htmlFor, text, tip }: { htmlFor: string; text: string; tip?: ReactNode }) => (
+    <span className="flex items-start gap-0.5 text-faint">
+        <label htmlFor={htmlFor}>{text}</label>
+        {tip && <InfoTip label={text} className="-mt-1.5 size-4">{tip}</InfoTip>}
+    </span>
+);
 type Draft = { name: string; source: PortfolioSource; role: PortfolioRole };
 const NEW = '__new__';
 
@@ -72,6 +81,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
     const fail = (e: PortfolioError | 'failed'): void => { toast.error(t(`errors.${e}`)); };
     const changed = !portfolio || draft.name !== portfolio.name || draft.source !== portfolio.source || draft.role !== portfolio.role;
     const locked = !!portfolio && portfolio.records > 0;
+    const idp = `portfolio-${portfolio?.id ?? 'new'}`;
 
     const save = () => start(async () => {
         const res = portfolio ? await updatePortfolio(portfolio.id, draft).catch(() => null) : await createPortfolio(draft).catch(() => null);
@@ -109,30 +119,29 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
     return (
         <div className="flex flex-col gap-4 p-4 text-[13px]" data-testid="portfolio-editor" data-portfolio={portfolio?.id ?? 'new'}>
             <form className="grid gap-2.5" onSubmit={(e) => { e.preventDefault(); save(); }}>
-                <label className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-                    <span className="text-faint">{t('name')}</span>
-                    <input className={cn(field, 'w-full max-w-xs')} value={draft.name} maxLength={NAME_MAX} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="portfolio-name" />
-                </label>
-                <label className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-                    <span className="text-faint">{t('source')}</span>
+                <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                    <Label htmlFor={`${idp}-name`} text={t('name')} />
+                    <input id={`${idp}-name`} className={cn(field, 'w-full max-w-xs')} value={draft.name} maxLength={NAME_MAX} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="portfolio-name" />
+                </div>
+                <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                    <Label htmlFor={`${idp}-source`} text={t('source')} tip={<><TipText>{t('sourceHelp')}</TipText>{locked && <TipText>{t('lockedWhy', { count: portfolio!.records })}</TipText>}</>} />
                     <span className="flex flex-wrap items-center gap-2">
-                        <select className={field} value={draft.source} disabled={locked} onChange={(e) => setDraft({ ...draft, source: e.target.value as PortfolioSource })} data-testid="portfolio-source">
+                        <select id={`${idp}-source`} className={field} value={draft.source} disabled={locked} aria-describedby={locked ? `${idp}-locked` : undefined} onChange={(e) => setDraft({ ...draft, source: e.target.value as PortfolioSource })} data-testid="portfolio-source">
                             {PORTFOLIO_SOURCES.map((s) => <option key={s} value={s}>{t(`sources.${s}`)}</option>)}
                         </select>
-                        <span className="text-[12px] text-faint">{t('sourceHelp')}</span>
+                        {locked && <span id={`${idp}-locked`} className="inline-flex items-center gap-1 text-[12px] text-faint" title={t('lockedWhy', { count: portfolio!.records })} data-testid="portfolio-source-locked"><Lock className="size-3" aria-hidden />{t('lockedBadge')}</span>}
                     </span>
-                </label>
-                <label className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-                    <span className="text-faint">{t('role')}</span>
-                    <select className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole })} data-testid="portfolio-role">
+                </div>
+                <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                    <Label htmlFor={`${idp}-role`} text={t('role')} tip={<TipText>{t('roleHelp')}</TipText>} />
+                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole })} data-testid="portfolio-role">
                         {PORTFOLIO_ROLES.map((r) => <option key={r} value={r}>{t(`roles.${r}`)}</option>)}
                     </select>
-                </label>
-                <p className="text-[12px] text-faint sm:ms-[7.5rem]">{t('roleHelp')}</p>
-                <label className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
-                    <span className="text-faint">{t('currency')}</span>
-                    <select className={cn(field, 'w-fit')} value="USD" disabled><option value="USD">USD</option></select>
-                </label>
+                </div>
+                <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                    <Label htmlFor={`${idp}-currency`} text={t('currency')} tip={<TipText>{t('currencyFixed')}</TipText>} />
+                    <select id={`${idp}-currency`} className={cn(field, 'w-fit')} value="USD" disabled><option value="USD">USD</option></select>
+                </div>
                 <div className="flex gap-2 sm:ms-[7.5rem]">
                     <button type="submit" className="btn btn-primary h-8" disabled={pending || !changed || !draft.name.trim()}>{t('save')}</button>
                     {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft({ name: portfolio.name, source: portfolio.source, role: portfolio.role })}>{t('cancel')}</button>}
@@ -142,8 +151,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
             {portfolio && (
                 <>
                     <div className="grid gap-1 border-t border-border pt-3 tabular-nums" data-testid="cash-position">
-                        <p className="flex items-baseline gap-2"><b>{t('cashPosition')}</b><span className="num text-[16px] font-bold">{formatCents(portfolio.cashCents)}</span></p>
-                        <p className="text-[12px] text-faint">{t('cashHow')}</p>
+                        <p className="flex items-baseline gap-2"><b className="inline-flex items-start gap-0.5">{t('cashPosition')}<InfoTip label={t('cashPosition')} className="-mt-1 size-4"><TipText>{t('cashHow')}</TipText></InfoTip></b><span className="num text-[16px] font-bold">{formatCents(portfolio.cashCents)}</span></p>
                         <p className="text-[12px]">
                             {portfolio.statementCashCents === null ? <span className="text-faint">{t('noStatement')}</span> : (
                                 <>
@@ -156,7 +164,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                         </p>
                     </div>
                     <div className="border-t border-border pt-3">
-                        <p className="mb-1 font-semibold">{t('holdings')}</p>
+                        <p className="mb-1 inline-flex items-start gap-0.5 font-semibold">{t('holdings')}<InfoTip label={t('holdings')} className="-mt-1 size-4"><TipText>{t('readOnly')}</TipText></InfoTip></p>
                         {portfolio.holdings.length === 0 ? <p className="text-faint">{t('noHoldings')}</p> : (
                             <div className="overflow-x-auto">
                                 <table className="data-table text-[12.5px] [&_td]:h-9 [&_th]:h-8">
@@ -175,7 +183,6 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                                 </table>
                             </div>
                         )}
-                        <p className="mt-2 text-[12px] text-faint">{t('readOnly')}</p>
                     </div>
                     <div className="flex flex-col gap-2 border-t border-border pt-3">
                         {portfolio.role !== 'record' && <p className="text-[12px] text-down">{t('deleteRoleWarn', { role: t(`roles.${portfolio.role}`) })}</p>}

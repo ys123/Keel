@@ -7,19 +7,10 @@ import { toast } from 'sonner';
 import { Coins, LineChart, Loader2, RefreshCw, TriangleAlert, Waypoints } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import {
-    checkTiingoConnection,
-    deleteApiKey,
-    saveApiKey,
-    setTiingoPlan,
-    testApiKey,
-    type ApiKeyActionError,
-    type ApiKeyProviderStatus,
-    type ApiKeyStatus,
-    type TiingoConnectionCheck,
-} from '@/lib/actions/api-keys.actions';
+import { deleteApiKey, saveApiKey, setTiingoPlan, testApiKey, type ApiKeyActionError, type ApiKeyProviderStatus, type ApiKeyStatus, type TiingoConnectionCheck } from '@/lib/actions/api-keys.actions';
 import { TIINGO_PLANS, tiingoLimits, type TiingoPlan } from '@/lib/tiingo-plan';
-import { pullNow, type PullProvider, type PullResult, type PullStatus } from '@/lib/actions/pull.actions';
+import type { PullProvider, PullResult, PullStatus } from '@/lib/actions/pull.actions';
+import { checkTiingoConnection, pullNow } from '@/lib/background/client';
 
 const PROVIDERS = {
     tiingo: { name: 'Tiingo', purposeKey: 'purposeTiingo', icon: Waypoints },

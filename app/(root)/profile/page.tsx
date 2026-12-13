@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import ProfileHeader from "@/components/profile/ProfileHeader";
 import { BrokerTab, DataTab, PlanTab, PortfolioTab, PrefsTab, SecurityTab } from "@/components/profile/ProfileSections";
-import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabsProvider } from "@/components/profile/ProfileTabs";
+import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabSkeleton, ProfileTabsProvider } from "@/components/profile/ProfileTabs";
 import { getSession } from "@/lib/better-auth/auth";
 import { loadProfileTab } from "@/lib/profile-tab-data";
 import { parseProfileTab, type ProfileTab } from "@/lib/profile-tabs";
@@ -14,13 +14,7 @@ export async function generateMetadata() {
     return { title: `${t('metaTitle')} | OpenStock` };
 }
 
-const TabSkeleton = () => (
-    <section className="hatch" aria-busy="true">
-        <div className="card flex flex-col gap-3 p-5">
-            {[0, 1, 2].map((i) => <span key={i} className="h-4 animate-pulse rounded-md bg-hover" style={{ width: `${80 - i * 15}%` }} />)}
-        </div>
-    </section>
-);
+const TabSkeleton = ProfileTabSkeleton;
 
 // Only the open tab's data is read (R59)
 async function TabContent({ tab, userId, bars, stock, portfolio }: { tab: ProfileTab; userId: string; bars?: string; stock?: string; portfolio?: string }) {

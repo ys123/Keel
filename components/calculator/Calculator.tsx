@@ -6,11 +6,9 @@ import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
-import { fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchReference } from '@/lib/actions/calculator.actions';
 import type { AllocationView } from '@/lib/market/allocation';
-import { getRegretPrompt, recordRegret, type RegretPrompt } from '@/lib/actions/behavior.actions';
-import { getPolicyState, type PolicyState } from '@/lib/actions/policy.actions';
-import { getFundingState } from '@/lib/actions/funding.actions';
+import { recordRegret, type RegretPrompt } from '@/lib/actions/behavior.actions';
+import type { PolicyState } from '@/lib/actions/policy.actions';
 import { useLiveQuotes } from '@/hooks/useLiveQuotes';
 import { compareLive, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM_SILENCE_MS, type LiveSource } from '@/lib/order-live';
 import type { Reference } from '@/lib/market/reference';
@@ -20,17 +18,18 @@ import { capOf, ladderFor, monthlyPlan, orderFor, orderLine, DEFAULT_MARKUP, MAR
 import { currentCycle, dayOfWeek, fundingDayFor, holidayOn, isTradingDay, nowInNewYork, ymd, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
-import { getOrderGuide, getOrderSettings, markOrderPlaced, saveOrderSettings, type OrderGuide } from '@/lib/actions/order-settings.actions';
+import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
 import { DEFAULT_ORDER_SETTINGS, hasUserInput, marketOpenAt, sanitizeOrderSettings, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
 import { buyInfoFor } from '@/lib/calendar/month';
-import { getBoundaryChoices, setBoundaryChoice } from '@/lib/actions/boundary.actions';
+import { setBoundaryChoice } from '@/lib/actions/boundary.actions';
 import { boundaryLocked, boundaryOf, orderCycle, withMerges, type BoundaryChoice as Choice, type BoundaryChoices } from '@/lib/boundary';
 import OrderNotes, { type NoteLine } from '@/components/calculator/OrderNotes';
 import CopyField from '@/components/calculator/CopyField';
 import { publishCardLimits } from '@/lib/chart/card-limits';
 import BoundaryChoice from '@/components/calculator/BoundaryChoice';
 import MonthCalendar from '@/components/calendar/MonthCalendar';
+import { fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchReference, getBoundaryChoices, getFundingState, getOrderGuide, getOrderSettings, getPolicyState, getRegretPrompt, saveOrderSettings } from '@/lib/background/client';
 
 // The weekly order card (requirements §3.6, §9 "下单卡的界面要求"). The first screen is this week's order with
 // Symbol / Quantity / Limit as copy buttons; the only number typed in is this month's amount. Everything else is

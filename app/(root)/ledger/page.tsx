@@ -13,7 +13,7 @@ import { getPendingEvents } from '@/lib/actions/events.actions';
 import { getEntryAudit } from '@/lib/market/entry-audit';
 import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
-import Link from 'next/link';
+import { AccountCard, AccountSection, AccountSwitchProvider } from '@/components/ledger/AccountSwitch';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrSyncControls from '@/components/ibkr/IbkrSyncControls';
 import CronLastRun from '@/components/CronLastRun';
@@ -93,7 +93,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     // R56: the fill quality marker on each buy (the same numbers as /performance; stored IEX averages only, no fetch)
     const [ledgers, ibkrStatus, pendingEvents, stockSymbols, quality] = await Promise.all([getLedgers(), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null)]);
     const selected = ledgers.find((v) => v.account === account) ?? null;
-    const shown = selected ? [selected] : ledgers;
+    // Every Portfolio's section is rendered; the cards on top show or hide them on the client (AccountSwitch)
+    const shown = ledgers;
     const marks: Record<string, FillMark> = Object.fromEntries((quality?.rows ?? []).map((r) => [r.id, { vsOpenPct: r.vsOpenPct, vsTypicalPct: r.vsTypicalPct, vsIexPct: r.vsIexPct, limit: r.limit, withinLimit: r.withinLimit, savingsCents: r.savingsCents }]));
     const symbolsOf = (v: LedgerView) => Object.keys(v.holdings.positions).sort();
     const allSymbols = [...new Set(ledgers.flatMap(symbolsOf))];
@@ -195,7 +196,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         );
     };
     const sections = await Promise.all(shown.map(async (v, i) => (
-        <div key={v.account} className="flex flex-col gap-3" data-portfolio={v.account}>
+        <AccountSection key={v.account} id={v.account}>
             <h2 id={`portfolio-${v.account}`} className="section-title mt-2 flex items-baseline gap-2 px-1">
                 {v.portfolio.name}<span className="text-[12px] font-normal text-faint">{t(`sources.${v.portfolio.source}`)}</span>
             </h2>
@@ -205,27 +206,27 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
             </div>
             {recordPanels(v, audits[i], stockAudits[i])}
-        </div>
+        </AccountSection>
     )));
-    const card = (href: string, on: boolean, title: string, subTitle: string, value: number | null, cash: number, ret: number | null, key: string) => (
-        <Link key={key} href={href} scroll={false} aria-current={on ? 'page' : undefined} data-account-card={key}
-            className={`card flex min-w-[180px] flex-col gap-1 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover ${on ? 'ring-1 ring-brand' : ''}`}>
+    const card = (href: string, id: string | null, title: string, subTitle: string, value: number | null, cash: number, ret: number | null) => (
+        <AccountCard key={id ?? 'all'} id={id} href={href}>
             <span className="flex items-baseline justify-between gap-2"><b className="text-[14px]">{title}</b><span className="text-[11.5px] text-faint">{subTitle}</span></span>
             <span className="num text-[18px] font-bold" data-card-value>{money(value)}</span>
             <span className="text-faint">{t('totals.cash')} <span className="num" data-card-cash>{formatCents(cash)}</span></span>
             <span className={tone(ret)}>{t('totals.totalReturn')} <span className="num">{signed(ret)}</span></span>
-        </Link>
+        </AccountCard>
     );
 
     return (
+        <AccountSwitchProvider initial={selected?.account ?? null} ids={ledgers.map((v) => v.account)}>
         <div className="flex flex-col gap-3">
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
             <section className="hatch">
-                <nav className="flex gap-2 overflow-x-auto pb-1" aria-label={t('totals.all')} data-testid="account-cards">
-                    {card('/ledger', !selected, t('totals.all'), t('totals.allSub', { count: ledgers.length }), total.accountValueCents, totalCash, total.totalReturnCents, 'all')}
+                <nav className="flex gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">
+                    {card('/ledger', null, t('totals.all'), t('totals.allSub', { count: ledgers.length }), total.accountValueCents, totalCash, total.totalReturnCents)}
                     {ledgers.map((v) => {
                         const value = values.get(v.account)!;
-                        return card(`/ledger?account=${encodeURIComponent(v.account)}`, selected?.account === v.account, v.portfolio.name, t(`sources.${v.portfolio.source}`), value.totals.accountValueCents, value.cashCents, value.totals.totalReturnCents, v.account);
+                        return card(`/ledger?account=${encodeURIComponent(v.account)}`, v.account, v.portfolio.name, t(`sources.${v.portfolio.source}`), value.totals.accountValueCents, value.cashCents, value.totals.totalReturnCents);
                     })}
                 </nav>
             </section>
@@ -242,5 +243,6 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
                 </Panel>
             </div>
         </div>
+        </AccountSwitchProvider>
     );
 }

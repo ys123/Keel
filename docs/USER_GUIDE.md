@@ -140,7 +140,7 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 ### 账本 `/ledger` {#page-ledger}
 
 - **为什么**：所有复盘数字都从账本算，账不对，什么都不对。
-- **做什么**：最上面一排卡片：“全部”加每个没归档的 [Portfolio](#portfolio) 一张（名字、数据来源、账户价值、现金、总回报）。点一张只看那一个（网址 `?account=<id>`），点“全部”看全部。下面每个 Portfolio 一部分，标题是你起的名字：持仓（市值、成本、总回报）、数据进来的方式（IBKR 自动拉取 / 上传 XML、嘉信 CSV 导入、或只手填对账单）、“与 {名字} 对账”、成交和资金流水、买点体检。最下面是手动添加（选记到哪个 Portfolio）和待确认事件。
+- **做什么**：最上面一排卡片：“全部”加每个没归档的 [Portfolio](#portfolio) 一张（名字、数据来源、账户价值、现金、总回报）。点一张只看那一个（网址 `?account=<id>`），点“全部”看全部；切换在页面里立即完成，不再等服务器（2026-12-13 起），浏览器的后退 / 前进也跟着切。选中的卡片有一圈绿色内框。下面每个 Portfolio 一部分，标题是你起的名字：持仓（市值、成本、总回报）、数据进来的方式（IBKR 自动拉取 / 上传 XML、嘉信 CSV 导入、或只手填对账单）、“与 {名字} 对账”、成交和资金流水、买点体检。最下面是手动添加（选记到哪个 Portfolio）和待确认事件。
 - **先后关系**：Profile → [Portfolio](#portfolio) 和券商连接 → 这里导入或自动拉取 → [复盘](#page-performance)读这里的数。
 - Portfolio 的增删改只在 Profile；这里只看和记录（2026-12-13 起）。
 
@@ -242,14 +242,14 @@ IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年
 
 #### 横向 tab {#profile-tabs}
 
-名片下面一排横向 tab（2026-12-13 起，代替原来的左右两栏）。选中的 tab 记在网址 `?tab=` 里，可以直接打开或收藏；默认是“定投”，写错的值也回到“定投”。点 tab 时它立刻高亮，内容区变淡，新 tab 的内容到了再恢复；只读取当前 tab 要显示的数据。键盘：Tab 键到 tab 上，左右方向键切换，Home / End 到第一个 / 最后一个。窄屏 tab 横向滚动，不换行。
+名片下面一排横向 tab（2026-12-13 起，代替原来的左右两栏）。选中的 tab 记在网址 `?tab=` 里，可以直接打开或收藏；默认是“定投”，写错的值也回到“定投”。点 tab 时它立刻高亮，内容区立即换成新 tab 的占位骨架，新 tab 的内容到了再显示；等待时页面上别的地方照常能点。只读取当前 tab 要显示的数据。键盘：Tab 键到 tab 上，左右方向键切换，Home / End 到第一个 / 最后一个。窄屏 tab 横向滚动，不换行。
 
 | tab | `?tab=` | 内容 |
 |---|---|---|
 | 定投 | `plan` | [投资政策](#profile-policy) → [定投设置](#profile-funding-day)（到账日 + 预扣率） → [股票计划](#profile-stock-plans) → [额外休市日](#profile-market-closures) |
 | Portfolio | `portfolio` | [Portfolio](#profile-portfolio)：列表、编辑、Cash Position、持仓、归档和删除 |
 | 券商连接 | `broker` | [券商连接](#profile-broker-connection) |
-| 数据源 | `data` | [API keys](#profile-api-keys) → [数据源状态](#profile-data-sources)；宽屏左右两列 |
+| 数据源 | `data` | [API keys](#profile-api-keys) 在上、[数据源状态](#profile-data-sources) 在下，都占满宽度（2026-12-13 起，不再左右两列） |
 | 偏好 | `prefs` | [专注模式](#profile-focus-mode) → [SEC 联系邮箱](#profile-sec-email) |
 | 登录与安全 | `security` | [登录方式](#profile-sign-in-methods) → [修改密码](#profile-password) |
 
@@ -273,7 +273,7 @@ IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年
 
 #### Portfolio {#profile-portfolio}
 
-见 [Portfolio](#portfolio)。左边是列表（名字、用途 · 数据来源、账户价值、现金），底部“＋ 添加 Portfolio”，归档的折叠在“已归档 N 个”里。右边是选中的那个：名字、数据来源、用途、币种（现在只有 USD），下面只读的 Cash Position、券商报表的现金和是否一致、持仓表。网址 `?tab=portfolio&portfolio=<id>` 直接打开某一个。
+见 [Portfolio](#portfolio)。左边是列表（名字、用途 · 数据来源、账户价值、现金），底部“＋ 添加 Portfolio”，归档的折叠在“已归档 N 个”里。右边是选中的那个：名字、数据来源、用途、币种（现在只有 USD），下面只读的 Cash Position、券商报表的现金和是否一致、持仓表。“数据来源”“用途”“Cash Position”“持仓”的解释在各自名字右上角的 ⓘ 里。有记录的 Portfolio，数据来源下拉框变灰、鼠标是禁止符号，旁边写“🔒 已锁定”，ⓘ 和悬停说明原因（有几条记录、要换来源就新建一个 Portfolio）。网址 `?tab=portfolio&portfolio=<id>` 直接打开某一个。
 
 #### 券商连接 {#profile-broker-connection}
 
@@ -595,6 +595,9 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 - **2026-12-13**：**Portfolio 由用户命名**，系统不写死券商（[Portfolio](#portfolio)）：名字、数据来源、用途三个字段；ETF 定投和股票各最多一个。上面 2026-12-05 的“单只股票上限按 IBKR 账户总资产的 15%”从此读作“按**股票** Portfolio 的总资产”，规则本身不变。
 - **2026-12-13**：**页面只展示，配置只在 Profile**（[只展示](#display-only)）：别的页面只显示一行摘要和“去 Profile 修改 →”；对数据的操作（导入、手动添加、标记已下单等）留在原页面。
 - **2026-12-13**：**Finnhub key 可以在 Profile 保存**，`.env` 里的作后备（[API keys](#profile-api-keys)）。
+- **2026-12-13**：Profile → 数据源：**API Key 在上、数据源状态在下**，都占满宽度，不要左右排列（上面第十批 R59 的“宽屏左右两列”作废）。
+- **2026-12-13**：表单字段的长说明（例如 Portfolio 的“用途”“数据来源”）放进**字段名右上角的 ⓘ**，不再以灰字铺在表单里；数字（例如“按成本最多投入 $X”）和挡住操作的规则（冷静期、删除前要断开连接）仍然直接显示。
+- **2026-12-13**：**点击必须立即有反应**：页面里的切换（账本 Portfolio 卡片）在浏览器里完成；页面自己发起的读取和计数不用 Server Action（见[点了没反应的原因](#nav-hang)）；等待时不锁住页面。
 
 ### 不做 {#decisions-dont}
 
@@ -606,12 +609,23 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 - **2026-12-10**：**不做** IBKR 令牌表单在 HTTP 下禁用；Profile 里现有的 HTTP 警告保持原样，不加也不删。
 - **2026-12-10**：**R48（QQQI vs QQQ 对照）不要**，编号作废，不要实现，也不要再提。
 
+### 点了没反应的原因（2026-12-13） {#nav-hang}
+
+第十批之后有时点 tab、账本卡片、个股“决策 / 看盘”没反应，或者要点第二次。用真浏览器重复点击复现：服务器其实已经回了新页面，但浏览器里的页面切换卡住，一直不显示（个股视图切换 12 次卡 5 次，账本卡片多数页面加载后的第一次点击会卡）。原因有两个：
+
+1. **页面自己发起的 Server Action**：访问计数、视图切换计数、`/plan` 下单卡打开时的十来个读取、月历、图表、Tiingo 检查和 IBKR / 各家“立即拉取”都用 Server Action。Next.js 让 Server Action 和页面跳转排同一个队：跳转时如果有一个还没回来，就丢掉它，等跳转完再把**旧地址**刷新一次，这次刷新和跳转撞上，跳转就卡死。现在这些都改走不经过页面路由的 `/api/background`（同样的函数、同样的登录和检查）和 `sendBeacon`；只有按钮触发、很快返回的保存还用 Server Action。
+2. **账本卡片走服务器跳转**：卡片只是筛选同一页上已经有的 Portfolio，现在改成在浏览器里显示 / 隐藏，网址照样写 `?account=`。
+3. **只改网址参数的切换偶尔卡住**（Profile `?tab=`、自选 `?list=`、个股 `?view=`）：即使没有 Server Action，Next.js 15.5 偶尔也会收到新页面却不显示。现在点下去先高亮，3 秒还没切过去就让页面刷新一次，6 秒还没好就直接打开目标网址（`hooks/useSwitchNavigation.ts`）。
+
+防止再出现：`__tests__/no-action-beside-navigation.test.ts` 不允许浏览器组件直接调用读取类 Server Action、不允许在 effect / 定时器里调用 Server Action、不允许切换时锁住页面；`npm run e2e:clicks` 在真浏览器里把每个 Profile tab、账本卡片、自选列表、个股视图切换、侧栏跳转各点若干次（默认 5 次，每次都是新打开的页面；修复后每项 8 次全部通过），要求 300 毫秒内有反应、8 秒内切换完成。
+
 ## 第 9 部分 | 版本记录 {#history}
 
 按批次，最新的在上面。PR 号已用 GitHub 核对（`gh api repos/ys123/OpenStock/pulls?state=closed&base=strip-marketing`）。
 
 | 批次 | 内容 | PR |
 |---|---|---|
+| 点击无反应修复（2026-12-13） | 页面自己发起的读取和计数不再用 Server Action（[原因](#nav-hang)）；账本 Portfolio 卡片在页面内切换，修卡片边框被裁；Profile tab 切换立即显示骨架、等待时不锁页面；Portfolio 数据来源锁定时显示“已锁定”和原因；“用途”“数据来源”“Cash Position”“持仓”“亏损预算”“失效条件”“总回报”的长说明收进 ⓘ；数据源 tab 改为上下排列；`npm run e2e:clicks` | #113 |
 | 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | #112 |
 | IBKR 对账修复（2026-12-13） | Flex 文件里有多个报表时只取每个账户最新的那个作期末持仓和现金（以前全加起来，对账一直“不一致”）；只读诊断脚本 `scripts/ibkr-statement-debug.mjs`（[对账](#reconcile)） | #111 |
 | 第十批 R67（2026-12-13） | 收尾：本说明按 6 个 Profile tab、Portfolio、只展示、刷新说明更新；“用户做过的决定”补上第十批的四条；第十批截图 | #110 |

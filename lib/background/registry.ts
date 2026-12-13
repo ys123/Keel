@@ -1,0 +1,34 @@
+import 'server-only';
+// Server functions the browser calls on its own (on mount, on a timer, while typing), or long ones a click starts.
+// They go over /api/background (lib/background/client.ts), never as server actions: a server action goes through the
+// App Router's queue, and a navigation started while one is pending discards it and schedules a router refresh that
+// can leave the navigation hanging. That was the "tabs and cards don't respond" bug of 2026-12-13. Each function
+// keeps its own checks (signed-in user, input shape, rate limits): these are the same functions, only the transport changed.
+import { checkTiingoConnection } from '@/lib/actions/api-keys.actions';
+import { getRegretPrompt, markWatchRecoveryAsked } from '@/lib/actions/behavior.actions';
+import { getBoundaryChoices } from '@/lib/actions/boundary.actions';
+import { fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchReference } from '@/lib/actions/calculator.actions';
+import { getCalendarExtras } from '@/lib/actions/calendar.actions';
+import { getIntraday, getWatchData } from '@/lib/actions/chart.actions';
+import { searchStocks } from '@/lib/actions/finnhub.actions';
+import { getFundingState } from '@/lib/actions/funding.actions';
+import { syncIbkrNow, testIbkrConnection } from '@/lib/actions/ibkr.actions';
+import { getOrderGuide, getOrderSettings, saveOrderSettings } from '@/lib/actions/order-settings.actions';
+import { checkPolicyEtf, getEtfPreCheck, getPolicyState } from '@/lib/actions/policy.actions';
+import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
+import { pullNow } from '@/lib/actions/pull.actions';
+
+export const BACKGROUND = {
+    getRegretPrompt, markWatchRecoveryAsked, getBoundaryChoices,
+    fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchReference,
+    getCalendarExtras, getIntraday, getWatchData, searchStocks, getFundingState,
+    getOrderGuide, getOrderSettings, saveOrderSettings,
+    checkPolicyEtf, getEtfPreCheck, getPolicyState, listStoredSymbols,
+    // Started by a button but can run for 30 s or more (Tiingo check, IBKR Flex, provider pulls): the user may well
+    // switch tabs meanwhile, which would hit the same router race
+    checkTiingoConnection, testIbkrConnection, syncIbkrNow, pullNow,
+};
+
+export type BackgroundFns = typeof BACKGROUND;
+export type BackgroundName = keyof BackgroundFns;
+export const isBackgroundName = (name: unknown): name is BackgroundName => typeof name === 'string' && Object.prototype.hasOwnProperty.call(BACKGROUND, name);

@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
-import { getEtfPreCheck } from '@/lib/actions/policy.actions';
 import type { DrawdownRows, EtfPreCheck } from '@/lib/etf-check';
+import { getEtfPreCheck } from '@/lib/background/client';
 
 const pct = (x: number | null | undefined, d = 1) => (x === null || x === undefined ? '—' : `${x.toFixed(d)}%`);
 const signed = (x: number | null | undefined, d = 1) => (x === null || x === undefined ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}%`);

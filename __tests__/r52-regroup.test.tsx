@@ -93,12 +93,12 @@ describe('no block lost (B179)', () => {
         expect(at("t('manualTitle')")).toBeLessThan(at('id="pending-events"'));
     });
 
-    it('Profile: API keys and data sources side by side in the data tab (R59)', () => {
+    it('Profile: API keys above data sources in the data tab (R59; stacked since 2026-12-13, user decision)', () => {
         const src = read('components/profile/ProfileSections.tsx');
         const data = src.slice(src.indexOf('export function DataTab'), src.indexOf('export function PrefsTab'));
         expect(data.indexOf('id="api-keys"')).toBeGreaterThan(-1);
         expect(data.indexOf('id="api-keys"')).toBeLessThan(data.indexOf('id="data-sources"'));
-        expect(data).toContain('xl:grid-cols-2');
+        expect(data).not.toContain('grid-cols-2');
     });
 });
 

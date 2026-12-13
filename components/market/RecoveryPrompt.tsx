@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { answerWatchRecovery, markWatchRecoveryAsked } from '@/lib/actions/behavior.actions';
+import { answerWatchRecovery } from '@/lib/actions/behavior.actions';
+import { markWatchRecoveryAsked } from '@/lib/background/client';
 
 // R30: shown once per trigger of the fixed rule in lib/watch.ts. "Yes" puts /market and the watch view under focus mode.
 export default function RecoveryPrompt() {

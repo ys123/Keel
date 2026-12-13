@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { getCalendarExtras } from '@/lib/actions/calendar.actions';
 import { markFor, monthCells, NO_EXTRAS, safeUrl, type BuyInfo, type CalendarExtras } from '@/lib/calendar/month';
 import { addDays, shiftMonth, ymd } from '@/lib/nyse-calendar';
 import { cn } from '@/lib/utils';
+import { getCalendarExtras } from '@/lib/background/client';
 
 // The month calendar (R8), the same component on /plan and Overview. The plan's buy days with their amounts come from
 // the caller (the order card's own functions); this adds NYSE closures, ex-dividend dates of the basket, confirmed

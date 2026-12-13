@@ -12,8 +12,8 @@ import {
 import { periodStats, type PeriodStats } from '@/lib/chart/stats';
 import type { Interval } from '@/lib/chart/series';
 import type { WatchData } from '@/lib/chart/store';
-import { getWatchData } from '@/lib/actions/chart.actions';
 import { cn } from '@/lib/utils';
+import { getWatchData } from '@/lib/background/client';
 
 export const WATCH_HEIGHT = 420;
 

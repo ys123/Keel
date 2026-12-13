@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { RefreshCw, Upload } from 'lucide-react';
-import { syncIbkrNow, uploadIbkrXml, type IbkrStatus } from '@/lib/actions/ibkr.actions';
+import { uploadIbkrXml, type IbkrStatus } from '@/lib/actions/ibkr.actions';
 import { setActionRule } from '@/lib/actions/ledger.actions';
 import { ibkrRuleKey } from '@/lib/ibkr/parse';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
+import { syncIbkrNow } from '@/lib/background/client';
 
 type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeof uploadIbkrXml>>;
 
