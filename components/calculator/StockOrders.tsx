@@ -8,7 +8,7 @@ import type { StockOrderCard } from '@/lib/actions/stock-plan.actions';
 import { orderFor } from '@/lib/order-calc';
 import { safeUrl } from '@/lib/calendar/month';
 import { marketOpenAt } from '@/lib/order-settings';
-import InfoTip from '@/components/ui/info-tip';
+import InfoTip, { TipText } from '@/components/ui/info-tip';
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -26,8 +26,7 @@ export default function StockOrders({ cards }: { cards: StockOrderCard[] }) {
         <section className="flex flex-col gap-2.5" aria-label={t('title')}>
             <div className="section-head">
                 <div className="min-w-0">
-                    <h2 className="section-title flex items-center gap-1">{t('title')}<InfoTip label={t('title')} guide="stock-rules">{t('info')}</InfoTip></h2>
-                    <p className="section-sub">{t('sub')}</p>
+                    <h2 className="section-title flex items-center gap-1">{t('title')}<InfoTip label={t('title')} guide="stock-rules"><TipText>{t('sub')}</TipText><TipText>{t('info')}</TipText></InfoTip></h2>
                 </div>
             </div>
             {cards.map((c) => <StockCardView key={c.symbol} card={c} fmt={fmt} />)}

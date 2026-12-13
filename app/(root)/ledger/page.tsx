@@ -125,7 +125,7 @@ export default async function LedgerPage() {
     // data comes in (IBKR pulls itself; Schwab is imported, with its classification rules right after the import and
     // the numbers Schwab shows), the reconciliation that checks it, the entries, and the two entry audits together.
     const holdingsPanel = (v: LedgerView, value: typeof schwabValue) => (
-        <Panel title={t('holdingsTitle')} sub={t('holdingsSub')} info={t('value.closeNote')} guide="ledger">
+        <Panel title={t('holdingsTitle')} info={<><TipText>{t('holdingsSub')}</TipText><TipText>{t('value.closeNote')}</TipText></>} guide="ledger">
             <ValueTable value={value} prices={prices} nextEx={nextExOf(v)} />
         </Panel>
     );
@@ -140,11 +140,11 @@ export default async function LedgerPage() {
                 <EntryList entries={v.entries} marks={marks} />
             </Panel>
             <div className="grid items-start gap-3 xl:grid-cols-2">
-                <Panel title={t('audit.title')} sub={t('audit.sub')} info={t('audit.note')} guide="entry-audit">
+                <Panel title={t('audit.title')} info={<><TipText>{t('audit.sub')}</TipText><TipText>{t('audit.note')}</TipText></>} guide="entry-audit">
                     <EntryAuditCard audit={audit} />
                 </Panel>
                 {stockAudit && (
-                    <Panel title={t('audit.stockTitle')} sub={t('audit.stockSub')} info={<><TipText>{t('audit.stockInfo')}</TipText><TipText>{t('audit.note')}</TipText></>} guide="entry-audit">
+                    <Panel title={t('audit.stockTitle')} info={<><TipText>{t('audit.stockSub')}</TipText><TipText>{t('audit.stockInfo')}</TipText><TipText>{t('audit.note')}</TipText></>} guide="entry-audit">
                         <EntryAuditCard audit={stockAudit} />
                     </Panel>
                 )}
@@ -209,7 +209,7 @@ export default async function LedgerPage() {
 
             {/* Low-frequency: a hand-entered row, and events waiting for a yes (the Overview status bar says when) */}
             <div className="mt-2 grid items-start gap-3 xl:grid-cols-2">
-                <Panel title={t('manualTitle')} sub={t('manualSub')}>
+                <Panel title={t('manualTitle')} info={t('manualSub')}>
                     <ManualEntryForm />
                 </Panel>
                 <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>

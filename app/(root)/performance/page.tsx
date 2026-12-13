@@ -57,7 +57,7 @@ export default async function PerformancePage() {
             <AnnualReviewPanel review={annual} />
             {/* ② what you did: behaviour records */}
             <h2 className="section-title mt-2 px-1" id="behavior">{t('groups.behavior')}</h2>
-            <Panel title={t('boundaryTitle')} sub={t('boundarySub')} info={t('boundaryInfo')} guide="boundary-week">
+            <Panel title={t('boundaryTitle')} info={<><TipText>{t('boundarySub')}</TipText><TipText>{t('boundaryInfo')}</TipText></>} guide="boundary-week">
                 {!boundary || boundary.weeks.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('boundaryNone')}</p> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[560px] text-[13px] tabular-nums">
@@ -88,7 +88,7 @@ export default async function PerformancePage() {
                         : t('boundaryFew', { n: boundary?.n ?? 0, min: MIN_BOUNDARY_WEEKS })}
                 </p>
             </Panel>
-            <Panel title={t('behaviorTitle')} sub={t('behaviorSub')} info={t('behaviorNote')} guide="focus-trial">
+            <Panel title={t('behaviorTitle')} info={<><TipText>{t('behaviorSub')}</TipText><TipText>{t('behaviorNote')}</TipText></>} guide="focus-trial">
                 {!behavior || behavior.blocks.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('behaviorNone')}</p> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[560px] text-[13px] tabular-nums">
@@ -128,7 +128,7 @@ export default async function PerformancePage() {
                     </div>
                 )}
             </Panel>
-            <Panel title={t('watchTitle')} sub={t('watchSub')} info={t('watchInfo')}>
+            <Panel title={t('watchTitle')} info={<><TipText>{t('watchSub')}</TipText><TipText>{t('watchInfo')}</TipText></>}>
                 {!behavior || behavior.watch.every((w) => w.sessions === 0) ? <p className="p-4 text-[13px] text-faint">{t('watchNone')}</p> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[520px] text-[13px] tabular-nums" data-watch-weeks>
@@ -156,7 +156,7 @@ export default async function PerformancePage() {
                     </div>
                 )}
             </Panel>
-            <Panel id="stocks" title={t('stockTitle')} sub={t('stockSub')}>
+            <Panel id="stocks" title={t('stockTitle')} info={t('stockSub')}>
                 {stocks.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('stockNone')}</p> : (
                     <div className="flex flex-col divide-y divide-border text-[13px]">
                         {stocks.map((s) => (
@@ -191,7 +191,7 @@ export default async function PerformancePage() {
             </Panel>
             {/* ③ rule changes */}
             <h2 className="section-title mt-2 px-1" id="rules">{t('groups.rules')}</h2>
-            <Panel title={t('policyTitle')} sub={t('policySub')}>
+            <Panel title={t('policyTitle')} info={t('policySub')}>
                 {policy.versions.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('policyNone')}</p> : (
                     <ul className="row-list text-[13px]">
                         {[...policy.versions].reverse().map((v) => {
@@ -216,7 +216,7 @@ export default async function PerformancePage() {
                 )}
             </Panel>
             {fundingChanges.length > 0 && (
-                <Panel title={t('fundingTitle')} sub={t('fundingSub')}>
+                <Panel title={t('fundingTitle')} info={t('fundingSub')}>
                     <ul className="row-list text-[13px]">
                         {fundingChanges.map((c) => (
                             <li key={c.at} className="flex flex-wrap items-baseline justify-between gap-2 px-3.5 py-2.5">
@@ -229,7 +229,7 @@ export default async function PerformancePage() {
             )}
             {/* ④ shadow signals (recorded, never traded) */}
             <h2 className="section-title mt-2 px-1" id="shadow">{t('groups.shadow')}</h2>
-            <Panel title={t('shadowTitle')} sub={t('shadowSub')} info={<><TipText>{t('shadowInfo', { weeks: MIN_WEEKS, edge: (MIN_EDGE * 100).toFixed(1), tests: SHADOW_TESTS })}</TipText><TipText>{t('shadowNote')}</TipText></>} guide="shadow">
+            <Panel title={t('shadowTitle')} info={<><TipText>{t('shadowSub')}</TipText><TipText>{t('shadowInfo', { weeks: MIN_WEEKS, edge: (MIN_EDGE * 100).toFixed(1), tests: SHADOW_TESTS })}</TipText><TipText>{t('shadowNote')}</TipText></>} guide="shadow">
                 {progress.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('shadowNone')}</p> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[560px] text-[13px] tabular-nums">

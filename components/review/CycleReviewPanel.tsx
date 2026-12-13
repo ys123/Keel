@@ -36,7 +36,7 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
     const groups = groupsOf(rows, review?.idle ?? []);
     const idleTotals = review?.idleTotals ?? { cycles: 0, avgIdleCents: null, waitDays: null, opportunityUsd: 0 };
     return (
-        <Panel title={t('cycleTitle')} sub={t('cycleSub')} info={<><TipText>{t('cycleInfo')}</TipText><TipText>{t('cycleHow')}</TipText><TipText>{t('cycleIdleHow', { basket: review?.basket.length ? review.basket.join(' / ') : '—' })}</TipText></>} guide="cycle-review">
+        <Panel title={t('cycleTitle')} info={<><TipText>{t('cycleSub')}</TipText><TipText>{t('cycleInfo')}</TipText><TipText>{t('cycleHow')}</TipText><TipText>{t('cycleIdleHow', { basket: review?.basket.length ? review.basket.join(' / ') : '—' })}</TipText></>} guide="cycle-review">
             {groups.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('cycleNone')}</p> : (
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[980px] text-[13px] tabular-nums" data-cycle-review>

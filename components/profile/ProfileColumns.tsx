@@ -51,14 +51,14 @@ export default function ProfileColumns({ data }: { data: ProfileData }) {
         <div className="flex flex-col items-start gap-3 lg:flex-row">
             <div id="profile-left" className="flex w-full min-w-0 flex-col gap-3 lg:flex-[3]">
                 <h2 className="section-title px-1">{t('columnPlan')}</h2>
-                <Panel id="policy" title={t('policyTitle')} sub={t('policySub')}>
+                <Panel id="policy" title={t('policyTitle')} info={t('policySub')}>
                     <PolicyCard state={data.policy} />
                 </Panel>
                 <Panel id="funding-day" title={t('fundingTitle')} guide="profile-funding-day" info={<><TipText>{tFunding('help')}</TipText><TipText>{tWithholding('help')}</TipText></>}>
                     <FundingDayCard state={data.funding} />
                     <WithholdingCard initial={data.withholding} />
                 </Panel>
-                <Panel id="broker-connection" title={t('brokerConnectionTitle')} sub={t('brokerConnectionSub')}>
+                <Panel id="broker-connection" title={t('brokerConnectionTitle')} info={t('brokerConnectionSub')}>
                     <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} />
                 </Panel>
                 <Panel title={t('detailsTitle')} sub={t('detailsSub')}>
@@ -68,10 +68,10 @@ export default function ProfileColumns({ data }: { data: ProfileData }) {
 
             <div id="profile-right" className="flex w-full min-w-0 flex-col gap-3 lg:flex-[2] lg:max-w-[460px]">
                 <h2 className="section-title px-1">{t('columnData')}</h2>
-                <Panel id="api-keys" title={t('apiKeysTitle')} sub={t('apiKeysSub')} info={t('apiKeysInfo')} guide="profile-api-keys">
+                <Panel id="api-keys" title={t('apiKeysTitle')} info={<><TipText>{t('apiKeysSub')}</TipText><TipText>{t('apiKeysInfo')}</TipText></>} guide="profile-api-keys">
                     <ApiKeysCard status={data.apiKeys} />
                 </Panel>
-                <Panel id="data-sources" title={t('dataSourcesTitle')} sub={t('dataSourcesSub')} info={t('dataSourcesInfo')} guide="data-storage">
+                <Panel id="data-sources" title={t('dataSourcesTitle')} info={<><TipText>{t('dataSourcesSub')}</TipText><TipText>{t('dataSourcesInfo')}</TipText></>} guide="data-storage">
                     <DataSourcesCard status={data.marketData} />
                 </Panel>
                 <Panel id="sec-email" title={t('secEmailTitle')} info={tSec('help')} guide="profile-sec-email">
@@ -80,7 +80,7 @@ export default function ProfileColumns({ data }: { data: ProfileData }) {
                 <Panel id="focus-mode" title={t('focusTitle')} info={tFocus('help')} guide="profile-focus-mode">
                     <FocusModeCard initial={data.focusMode} hidesMarket={data.focusHidesMarket} />
                 </Panel>
-                <Panel title={t('signInMethodsTitle')} sub={t('signInMethodsSub')}>
+                <Panel title={t('signInMethodsTitle')} info={t('signInMethodsSub')}>
                     <ul className="row-list">
                         {data.linked.map((id) => (
                             <li key={id} className="flex items-center gap-3 px-3.5 py-3">
