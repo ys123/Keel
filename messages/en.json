@@ -117,8 +117,6 @@
   },
   "ProfilePage": {
     "metaTitle": "Profile",
-    "detailsTitle": "Details",
-    "detailsSub": "Your name",
     "signInMethodsTitle": "Sign-in methods",
     "signInMethodsSub": "Ways you can get into this account",
     "methodCredential": "Email and password",
@@ -479,14 +477,14 @@
   },
   "ProfileForm": {
     "nameLabel": "Name",
-    "namePlaceholder": "Your name",
     "nameRequired": "Name is required",
     "nameMinLength": "At least 2 characters",
     "saveFailed": "Couldn’t save",
     "saved": "Profile saved",
-    "submit": "Save changes",
     "submitting": "Saving",
-    "upToDate": "Up to date"
+    "editName": "Edit name",
+    "save": "Save",
+    "cancel": "Cancel"
   },
   "PasswordForm": {
     "currentLabel": "Current password",

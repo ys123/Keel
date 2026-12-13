@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import ProfileColumns from "@/components/profile/ProfileColumns";
+import ProfileHeader from "@/components/profile/ProfileHeader";
 import { getFundingState } from "@/lib/actions/funding.actions";
 import { getWithholdingRate } from "@/lib/actions/chart.actions";
 import { getSecContactEmail } from "@/lib/actions/events.actions";
@@ -43,17 +44,7 @@ export default async function ProfilePage() {
 
     return (
         <>
-            <section className="hatch">
-                <div className="card flex items-center gap-4 p-5">
-                    <span className="grid size-14 flex-none place-items-center rounded-full bg-brand-soft text-[22px] font-bold text-brand-ink">
-                        {user.name?.[0]?.toUpperCase() ?? '?'}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                        <h1 dir="auto" className="truncate text-[22px] font-bold tracking-[-0.03em]">{user.name}</h1>
-                        <p className="truncate text-faint">{user.email}</p>
-                    </div>
-                </div>
-            </section>
+            <ProfileHeader name={user.name} email={user.email} />
 
             <ProfileColumns data={{
                 name: user.name, linked: [...linked], policy, funding, withholding, ledger: ledgerSummary, ibkr,

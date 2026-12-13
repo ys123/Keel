@@ -117,8 +117,6 @@
   },
   "ProfilePage": {
     "metaTitle": "个人资料",
-    "detailsTitle": "基本信息",
-    "detailsSub": "你的名字",
     "signInMethodsTitle": "登录方式",
     "signInMethodsSub": "可以登录此账户的方式",
     "methodCredential": "邮箱和密码",
@@ -479,14 +477,14 @@
   },
   "ProfileForm": {
     "nameLabel": "姓名",
-    "namePlaceholder": "你的名字",
     "nameRequired": "请输入姓名",
     "nameMinLength": "至少 2 个字符",
     "saveFailed": "保存失败",
     "saved": "资料已保存",
-    "submit": "保存修改",
     "submitting": "正在保存",
-    "upToDate": "已是最新"
+    "editName": "编辑名字",
+    "save": "保存",
+    "cancel": "取消"
   },
   "PasswordForm": {
     "currentLabel": "当前密码",

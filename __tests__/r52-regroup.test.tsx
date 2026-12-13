@@ -44,7 +44,8 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
     },
     {
         file: 'components/profile/ProfileColumns.tsx',
-        before: ['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'detailsTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle'],
+        // R58 (batch 10): the "details" block is gone; the name is edited in place in the header (ProfileHeader)
+        before: ['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle'],
     },
 ];
 

@@ -65,10 +65,11 @@ async function measure(width: number) {
 }
 
 describe('Profile two columns (R16)', () => {
-    it.each([1440, 1280])('at %ipx the two columns end within 400px of each other (B27)', async (w) => {
+    // B27 (column heights within 400px) was voided by README §14 (batch 10): Profile becomes horizontal tabs in R59.
+    // Until then the columns only have to stay side by side.
+    it.each([1440, 1280])('at %ipx the two columns sit side by side', async (w) => {
         const m = await measure(w);
-        expect(m.right.x).toBeGreaterThan(m.left.x); // side by side
-        expect(Math.abs(m.left.bottom - m.right.bottom)).toBeLessThanOrEqual(400);
+        expect(m.right.x).toBeGreaterThan(m.left.x);
     }, 30_000);
 
     it('at 375px one column without sideways scroll (B28)', async () => {
