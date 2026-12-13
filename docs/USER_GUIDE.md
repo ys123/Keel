@@ -610,7 +610,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
-| 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | 本 PR |
+| 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | #112 |
 | 第十批 R67（2026-12-13） | 收尾：本说明按 6 个 Profile tab、Portfolio、只展示、刷新说明更新；“用户做过的决定”补上第十批的四条；第十批截图 | #110 |
 | 第十批 R60（2026-12-13） | [Portfolio](#portfolio) 由用户命名和管理（Profile → Portfolio tab）：名字、数据来源、用途；系统按用途找账户，不再写死 IBKR / 嘉信；账本顶部改成每个 Portfolio 一张卡片，`?account=` 切换；归档、带 CSV 的删除 | #109 |
 | 第十批 R66（2026-12-13） | 页面只展示，设置只在 Profile（[只展示](#display-only)）：下单卡的下单方式 / 股数 / 额外休市日改成只读一行；额外休市日搬到 Profile → 定投；股票计划和理由卡搬到 Profile → 定投，个股页只读摘要 | #108 |

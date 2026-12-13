@@ -267,7 +267,8 @@ describe('B249 batch ten in the guide', () => {
     });
     it('every batch-ten history row has its PR number', () => {
         const rows = section('history').split('\n').filter((l) => l.startsWith('| 第十批'));
-        expect(rows.length).toBe(10);
+        // the ten R rows, plus later fixes on batch ten (the review, #112)
+        expect(rows.length).toBeGreaterThanOrEqual(10);
         for (const r of rows) expect(r).toMatch(/\| #\d+ \|$/);
     });
 });
