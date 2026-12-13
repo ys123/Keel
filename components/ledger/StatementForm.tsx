@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { saveStatement } from '@/lib/actions/ledger.actions';
 
 // Type in what Schwab's Positions page (or the monthly statement) shows; the ledger is checked against it.
-export default function StatementForm({ symbols }: { symbols: string[] }) {
+export default function StatementForm({ symbols, account }: { symbols: string[]; account?: string }) {
     const t = useTranslations('LedgerPage');
     const router = useRouter();
     const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10));
@@ -19,7 +19,7 @@ export default function StatementForm({ symbols }: { symbols: string[] }) {
     const submit = async (event: React.FormEvent) => {
         event.preventDefault();
         setBusy(true);
-        const r = await saveStatement({ asOf, cash, positions: rows.filter((p) => p.symbol.trim()) });
+        const r = await saveStatement({ asOf, cash, positions: rows.filter((p) => p.symbol.trim()), account });
         setBusy(false);
         if (!r.ok) return toast.error(t(`errors.${r.error}`));
         toast.success(t('statementSaved'));

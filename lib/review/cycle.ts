@@ -16,6 +16,7 @@ import { cycleEnd, cycleStart, FIRST_CYCLE, isTradingDay, addDays, buyDates, shi
 import type { PlanSchedule } from '@/lib/plan-dates';
 import type { LedgerAccount } from '@/lib/ledger/types';
 import type { AnnualEntry } from '@/lib/review/annual';
+import { MIGRATED_ETF_ID } from '@/lib/portfolio-rules';
 
 export type CycleFill = { account: LedgerAccount; symbol: string; date: string; qty: number; amountCents: number; feesCents: number };
 export type CycleBar = { date: string; open: number; close: number; splitFactor?: number };
@@ -41,6 +42,8 @@ export type CycleRow = {
     splitVsLumpUsd: number | null;
     /** R55: the limit markup window in force through the cycle; null when it changed inside the cycle */
     markupWindow: number | null;
+    /** R60: the row is the ETF plan's (its account is the ETF Portfolio's): only those have planned buy dates */
+    onPlan: boolean;
 };
 
 export type CycleBounds = { key: string; year: number; month: number; d1: string; next: string };
@@ -86,14 +89,15 @@ function splitFactorAfter(date: string, bars: readonly CycleBar[]): number {
 /** Gross amount of a buy in cents, without fees: the broker's amount is negative and includes them. */
 const grossCents = (f: CycleFill) => -f.amountCents - Math.abs(f.feesCents);
 
-export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: string, fills: readonly CycleFill[], bars: readonly CycleBar[], schedule: PlanSchedule, today: string): CycleRow {
+export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: string, fills: readonly CycleFill[], bars: readonly CycleBar[], schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow {
     const buys = fills.filter((f) => f.qty > 0 && f.date >= c.d1 && f.date < c.next);
     const days = cycleTradingDays(c, schedule.closed);
     const inCycle = bars.filter((b) => b.date >= c.d1 && b.date < c.next);
     const byDate = new Map(inCycle.map((b) => [b.date, b]));
-    // The plan buys at Schwab; IBKR trades are a separate account and never off-plan buys of this plan (R10, as
-    // lib/behavior-review.ts counts them)
-    const planned = account === 'schwab' && c.key >= FIRST_CYCLE ? new Set(buyDates(c.year, c.month, schedule.closed, schedule.funding)) : null;
+    // The plan buys in the ETF Portfolio (R60; Schwab before); another account's trades are never off-plan buys of
+    // this plan (R10, as lib/behavior-review.ts counts them)
+    const onPlan = planAccount !== null && account === planAccount;
+    const planned = onPlan && c.key >= FIRST_CYCLE ? new Set(buyDates(c.year, c.month, schedule.closed, schedule.funding)) : null;
 
     let qty = 0;
     let gross = 0;
@@ -107,7 +111,7 @@ export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: s
         key: c.key, d1: c.d1, next: c.next, account, symbol, status: 'done', buys: buys.length,
         offPlan: planned ? buys.filter((f) => !planned.has(f.date)).length : 0,
         qty, feesCents: fees, avgA: qty > 0 ? gross / 100 / qty : null, avgB: null, p1: null, tradingDays: days.length,
-        timingUsd: null, splitVsLumpUsd: null, markupWindow: cycleMarkupWindow(c),
+        timingUsd: null, splitVsLumpUsd: null, markupWindow: cycleMarkupWindow(c), onPlan,
     };
     if (today < c.next) return { ...base, status: 'running' };
     if (days.some((d) => !byDate.has(d))) return { ...base, status: 'incomplete' };
@@ -134,7 +138,7 @@ export function cycleMarkupWindow(c: Pick<CycleBounds, 'd1' | 'next'>): number |
  * Every cycle with at least one buy, per account and symbol, newest first. `today` is New York's date: the cycle that
  * holds it is still running and gets no verdict.
  */
-export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly<Record<string, readonly CycleBar[]>>, schedule: PlanSchedule, today: string): CycleRow[] {
+export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly<Record<string, readonly CycleBar[]>>, schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow[] {
     const groups = new Map<string, { account: LedgerAccount; symbol: string; cycles: Map<string, CycleBounds>; fills: CycleFill[] }>();
     for (const f of fills) {
         if (!(f.qty > 0)) continue;
@@ -149,7 +153,7 @@ export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly
     const rows: CycleRow[] = [];
     for (const g of groups.values()) {
         const bars = [...(barsBySymbol[g.symbol] ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-        for (const c of g.cycles.values()) rows.push(reviewOneCycle(c, g.account, g.symbol, g.fills, bars, schedule, today));
+        for (const c of g.cycles.values()) rows.push(reviewOneCycle(c, g.account, g.symbol, g.fills, bars, schedule, today, planAccount));
     }
     return rows.sort((a, b) => b.key.localeCompare(a.key) || a.account.localeCompare(b.account) || a.symbol.localeCompare(b.symbol));
 }

@@ -99,7 +99,7 @@ describe('R59 nothing lost (B223)', () => {
     it('the Panel titles of the old Profile (minus 基本信息) are the titles across the tabs', () => {
         const src = readFileSync('components/profile/ProfileSections.tsx', 'utf8');
         const titles = new Set([...src.matchAll(/<Panel[^>]*title=\{t\('([A-Za-z]+)'\)/g)].map((m) => m[1]));
-        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle']); // R66 added stock plans (market closures is titled from MarketClosures)
+        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle', 'title']); // R66 added stock plans (market closures is titled from MarketClosures); R60 'title' = Portfolio.title
     });
 });
 
@@ -123,11 +123,11 @@ describe('R59 accessibility (B225)', () => {
     it('tablist with aria-selected, arrow keys move and select', async () => {
         await render(<ProfileTabsProvider tab="plan"><ProfileTabBar /></ProfileTabsProvider>);
         expect(host.querySelector('[role="tablist"]')).not.toBeNull();
-        expect(tabs().map((a) => a.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+        expect(tabs().map((a) => a.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
         expect(tabs().every((a) => a.querySelector('svg'))).toBe(true); // lucide icons, no emoji
         await act(async () => { tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
         expect(document.activeElement).toBe(tabs()[1]);
-        expect(nav.push).toHaveBeenCalledWith('/profile?tab=broker', { scroll: false });
+        expect(nav.push).toHaveBeenCalledWith('/profile?tab=portfolio', { scroll: false });
         await act(async () => { tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
         expect(nav.push).toHaveBeenLastCalledWith('/profile?tab=security', { scroll: false });
     });

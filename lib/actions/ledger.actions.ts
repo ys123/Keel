@@ -15,10 +15,12 @@ import { nowInNewYork } from '@/lib/nyse-calendar';
 import { isCashFlowType, isLedgerAccount, type CashFlowType, type FillRow, type CashFlowRow, type LedgerAccount } from '@/lib/ledger/types';
 import { parseCents } from '@/lib/ledger/money';
 import { writeImport } from '@/lib/ledger/store';
+import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
+import { legacyImportFilter, type Portfolio } from '@/lib/portfolio-rules';
 
 // Errors are codes; the page shows them in the viewer's language (LedgerPage.errors.*).
 export type LedgerError =
-    | 'tooLarge' | 'noHeader' | 'badRows' | 'invalid' | 'notFound' | 'failed';
+    | 'tooLarge' | 'noHeader' | 'badRows' | 'invalid' | 'notFound' | 'failed' | 'noPortfolio' | 'choosePortfolio';
 
 export type LedgerEntry =
     | (Omit<FillRow, 'account'> & { id: string })
@@ -26,6 +28,8 @@ export type LedgerEntry =
 
 export type LedgerView = {
     account: LedgerAccount;
+    /** R60: the Portfolio this ledger is (name, source, role) */
+    portfolio: Portfolio;
     holdings: Holdings;
     entries: LedgerEntry[];               // newest first
     lastImport: { at: string; fileName: string; added: number; skipped: number; warnings: string[] } | null;
@@ -52,20 +56,39 @@ async function loadEntries(userId: string, account: LedgerAccount) {
     return { db, fills, flows };
 }
 
-// One account's ledger (R10): IBKR and Schwab are never mixed. Holdings, cash, value and reconciliation are worked out
-// per account; a page that shows both adds the two up.
-export async function getLedger(account: LedgerAccount = 'schwab'): Promise<LedgerView> {
-    if (!isLedgerAccount(account)) account = 'schwab';
+/** R60: the user's Portfolio by id (archived ones too, so their records can still be read), else the ETF one, else the first. */
+async function resolvePortfolio(userId: string, account?: string): Promise<Portfolio | null> {
+    const all = await getAllPortfolios(userId);
+    return (isLedgerAccount(account) ? all.find((p) => p.id === account) : undefined)
+        ?? all.find((p) => p.role === 'etf' && !p.archivedAt) ?? all.find((p) => !p.archivedAt) ?? null;
+}
+
+// One account's ledger (R10): accounts are never mixed. Holdings, cash, value and reconciliation are worked out per
+// Portfolio (R60); a page that shows several adds them up.
+export async function getLedger(account?: LedgerAccount): Promise<LedgerView> {
     const userId = await requireUserIdForRead();
+    const portfolio = await resolvePortfolio(userId, account);
+    if (!portfolio) throw new Error('No portfolio');
+    return readLedger(userId, portfolio);
+}
+
+/** R60: every Portfolio in use, each with its own ledger, in display order (the ledger page, the Overview). */
+export async function getLedgers(): Promise<LedgerView[]> {
+    const userId = await requireUserIdForRead();
+    return Promise.all((await getPortfolios(userId)).map((p) => readLedger(userId, p)));
+}
+
+async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerView> {
+    const account = portfolio.id;
     const { db, fills, flows } = await loadEntries(userId, account);
-    // Imports saved before R10 carry no account: they were all Schwab CSV files
-    const importFilter = account === 'schwab' ? { userId, account: { $ne: 'ibkr' as const } } : { userId, account };
+    // Imports saved before R10 carry no account: they were all Schwab CSV files (the migrated ETF Portfolio's)
+    const importFilter = { userId, ...legacyImportFilter(account) };
     const monthStart = new Date(`${nowInNewYork().date.slice(0, 7)}-01T00:00:00Z`);
     const [lastImport, statements, importsThisMonth, rules] = await Promise.all([
         ledgerImportModel(db).findOne(importFilter).sort({ createdAt: -1 }).lean(),
         ledgerStatementModel(db).find({ userId, account }).sort({ asOf: -1, createdAt: -1 }).limit(HISTORY_ROWS).lean(),
         ledgerImportModel(db).countDocuments({ ...importFilter, createdAt: { $gte: monthStart } }),
-        actionRuleModel(db).find({ userId, action: account === 'ibkr' ? /^ibkr:/ : { $not: /^ibkr:/ } }).sort({ action: 1 }).lean(),
+        actionRuleModel(db).find({ userId, action: portfolio.source === 'ibkr_flex' ? /^ibkr:/ : { $not: /^ibkr:/ } }).sort({ action: 1 }).lean(),
     ]);
     const entries: LedgerEntry[] = [
         ...fills.map((f) => ({
@@ -100,6 +123,7 @@ export async function getLedger(account: LedgerAccount = 'schwab'): Promise<Ledg
     }
     return {
         account,
+        portfolio,
         holdings,
         entries,
         lastImport: lastImport && {
@@ -116,10 +140,15 @@ export async function getLedger(account: LedgerAccount = 'schwab'): Promise<Ledg
 }
 
 // For the Profile card: when the last import happened and whether the ledger matched the latest statement.
-export async function getLedgerSummary(): Promise<{ lastImportAt: string | null; reconciled: boolean | null; lastReconciledAsOf: string | null }> {
+export async function getLedgerSummary(): Promise<{ lastImportAt: string | null; reconciled: boolean | null; lastReconciledAsOf: string | null; account?: string }> {
     try {
-        const view = await getLedger();
-        return { lastImportAt: view.lastImport?.at ?? null, reconciled: view.reconcile ? view.reconcile.ok : null, lastReconciledAsOf: view.statement?.asOf ?? null };
+        // R60: the CSV-imported Portfolio's (the ETF one when several)
+        const userId = await requireUserIdForRead();
+        const list = await getPortfolios(userId);
+        const csv = list.find((p) => p.source === 'schwab_csv' && p.role === 'etf') ?? list.find((p) => p.source === 'schwab_csv') ?? list[0];
+        if (!csv) return { lastImportAt: null, reconciled: null, lastReconciledAsOf: null };
+        const view = await readLedger(userId, csv);
+        return { lastImportAt: view.lastImport?.at ?? null, reconciled: view.reconcile ? view.reconcile.ok : null, lastReconciledAsOf: view.statement?.asOf ?? null, account: csv.id };
     } catch {
         return { lastImportAt: null, reconciled: null, lastReconciledAsOf: null };
     }
@@ -130,9 +159,26 @@ export type ImportResult =
     | { ok: false; error: LedgerError; problems?: { line: number; problem: string }[] }
     | { ok: false; error: 'unknownActions'; unknown: { action: string; count: number; example: string }[] };
 
-export async function importSchwabCsv(fileName: string, text: string): Promise<ImportResult> {
+/** R60: a CSV goes to the Schwab-CSV Portfolio chosen; with only one, to that one. */
+async function csvTarget(userId: string, portfolioId?: string): Promise<Portfolio | LedgerError> {
+    const list = (await getPortfolios(userId)).filter((p) => p.source === 'schwab_csv');
+    if (portfolioId) return list.find((p) => p.id === portfolioId) ?? 'noPortfolio';
+    if (list.length === 1) return list[0];
+    return list.length ? 'choosePortfolio' : 'noPortfolio';
+}
+
+/** R60: manual rows and statements go to a Portfolio of the user that is in use; default the ETF one. */
+async function writeTarget(userId: string, account?: string): Promise<Portfolio | null> {
+    const list = await getPortfolios(userId);
+    if (account !== undefined && account !== '') return list.find((p) => p.id === account) ?? null;
+    return list.find((p) => p.role === 'etf') ?? list[0] ?? null;
+}
+
+export async function importSchwabCsv(fileName: string, text: string, portfolioId?: string): Promise<ImportResult> {
     const userId = await requireUserId();
     if (typeof text !== 'string' || text.length > MAX_FILE_BYTES) return { ok: false, error: 'tooLarge' };
+    const target = await csvTarget(userId, typeof portfolioId === 'string' ? portfolioId : undefined);
+    if (typeof target === 'string') return { ok: false, error: target };
     try {
         const db = await connectToDatabase();
         const rules: ActionRules = Object.fromEntries(
@@ -144,7 +190,7 @@ export async function importSchwabCsv(fileName: string, text: string): Promise<I
             if (parsed.reason === 'bad-rows') return { ok: false, error: 'badRows', problems: parsed.problems.slice(0, 20) };
             return { ok: false, error: 'noHeader' };
         }
-        const { added, skipped } = await writeImport(userId, { account: 'schwab', source: 'schwab_csv', fileName, text, rows: parsed.rows, warnings: parsed.warnings });
+        const { added, skipped } = await writeImport(userId, { account: target.id, source: 'schwab_csv', fileName, text, rows: parsed.rows, warnings: parsed.warnings });
         revalidate();
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {
@@ -170,8 +216,8 @@ export async function deleteActionRule(action: string): Promise<{ ok: true }> {
     return { ok: true };
 }
 
-export type ManualFillInput = { date: string; symbol: string; qty: number; price: number; fees: string; note?: string };
-export type ManualCashFlowInput = { date: string; type: string; amount: string; symbol?: string; note?: string };
+export type ManualFillInput = { date: string; symbol: string; qty: number; price: number; fees: string; note?: string; account?: string };
+export type ManualCashFlowInput = { date: string; type: string; amount: string; symbol?: string; note?: string; account?: string };
 
 const manualRef = () => `manual:${createHash('sha256').update(`${Date.now()}:${Math.random()}`).digest('hex').slice(0, 24)}`;
 
@@ -188,8 +234,10 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
         return { ok: false, error: 'invalid' };
     }
     const amountCents = -Math.round(qty * price * 100) - Math.abs(feesCents);
+    const target = await writeTarget(userId, input?.account);
+    if (!target) return { ok: false, error: 'noPortfolio' };
     await fillModel(await connectToDatabase()).create({
-        userId, account: 'schwab', postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
+        userId, account: target.id, postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
         feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '',
         sourceRef: manualRef(), source: 'manual', note: note || undefined,
     });
@@ -205,8 +253,10 @@ export async function addManualCashFlow(input: ManualCashFlowInput): Promise<{ o
         || (symbol && !SYMBOL.test(symbol))) {
         return { ok: false, error: 'invalid' };
     }
+    const target = await writeTarget(userId, input?.account);
+    if (!target) return { ok: false, error: 'noPortfolio' };
     await cashFlowModel(await connectToDatabase()).create({
-        userId, account: 'schwab', postedDate: input.date, effectiveDate: input.date, type: input.type, symbol,
+        userId, account: target.id, postedDate: input.date, effectiveDate: input.date, type: input.type, symbol,
         amountCents, action: '', description: '', sourceRef: manualRef(), source: 'manual',
         note: String(input?.note ?? '').trim().slice(0, 500) || undefined,
     });
@@ -226,9 +276,9 @@ export async function deleteManualEntry(kind: 'fill' | 'cash_flow', id: string):
     return { ok: true };
 }
 
-export type StatementInput = { asOf: string; cash: string; positions: { symbol: string; qty: string }[] };
+export type StatementInput = { asOf: string; cash: string; positions: { symbol: string; qty: string }[]; account?: string };
 
-// What Schwab shows (Positions page or a monthly statement): the ledger is checked against the latest one.
+// What the broker shows (Schwab's Positions page or a monthly statement): the ledger is checked against the latest one.
 export async function saveStatement(input: StatementInput): Promise<{ ok: true } | { ok: false; error: LedgerError }> {
     const userId = await requireUserId();
     const cashCents = parseCents(input?.cash);
@@ -239,8 +289,11 @@ export async function saveStatement(input: StatementInput): Promise<{ ok: true }
         || positions.some((p) => !SYMBOL.test(p.symbol) || !Number.isFinite(p.qty) || p.qty < 0)) {
         return { ok: false, error: 'invalid' };
     }
+    // R60: a typed statement is for a Portfolio whose data is not pulled (an IBKR Flex one gets its statement from IBKR)
+    const target = await writeTarget(userId, input?.account);
+    if (!target || target.source === 'ibkr_flex') return { ok: false, error: 'noPortfolio' };
     await ledgerStatementModel(await connectToDatabase()).create({
-        userId, account: 'schwab', asOf: input.asOf, cashCents, positions: positions.filter((p) => p.qty > 0),
+        userId, account: target.id, asOf: input.asOf, cashCents, positions: positions.filter((p) => p.qty > 0),
     });
     revalidate();
     return { ok: true };

@@ -24,6 +24,20 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 - **设置都在 Profile，其他页面只看和记录**（2026-12-13，[只展示](#display-only)）。
 - **功能冻结**：股票规则（第六批）之后不加新功能，直到 2027-06-07 的预注册复盘。之后的批次只做“算对、衡量、工程卫生、呈现方式”。
 
+### Portfolio：账户由你命名 {#portfolio}
+
+（2026-12-13 起。）以前系统里写死了两个账户“IBKR”和“嘉信”。现在每个账户是一个 **Portfolio**，在 Profile → Portfolio 里管理。每个 Portfolio 有三个字段：
+
+- **名字**：你起的，1–40 字。账本、对账、复盘、总览、图表上显示的都是它。
+- **数据来源**：数据怎么进来。`IBKR Flex 自动拉取`、`嘉信 CSV 导入`、`只手动录入`。只表示导入格式，不表示“这就是某家券商”。有记录后不能改。一个 IBKR Flex 连接对应一个 Portfolio。
+- **用途**：系统怎么用它。`ETF 定投`（出 ETF 下单卡、周期复盘、成交质量）、`股票`（出股票下单卡、个股上限 15% 按它的市值算、理由卡复核）、`只记账`（只进账本和总资产、总回报合计）。ETF 定投和股票各最多一个，只记账可以多个。没有 ETF 定投 Portfolio 时下单卡不出卡，提示去 Profile 设置。
+
+第一次打开时自动建两个，原有记录一条不动：`嘉信`（嘉信 CSV 导入 · ETF 定投，id `schwab`）和 `IBKR`（IBKR Flex 自动拉取 · 股票，id `ibkr`）。用途按原来的行为定：ETF 下单卡、周期复盘、成交质量一直读嘉信，股票下单卡和 15% 上限一直读 IBKR。
+
+**Cash Position** 由账本算：入金 − 买入 + 卖出 + 分红 − 预扣 − 费用，和账本页同一个函数；旁边是最近一次券商报表的现金和是否一致（不一致时链接到账本对账）。持仓和现金都只看不改，要补记录去账本 → 手动添加。
+
+**归档**：隐藏，记录还在，不算进合计，随时可以恢复。**删除**：没有记录的直接删；有记录的要输入 Portfolio 名字确认，删除前自动下载它全部记录的 CSV，记录一起删掉。有 IBKR Flex 连接的要先在券商连接里断开。ETF 定投或股票 Portfolio 删除或归档前会提示对应的下单卡会停。所有增删改都写进操作记录。
+
 ### 设置都在 Profile，其他页面只看和记录 {#display-only}
 
 - **设置**是会改变以后的计算、下单规则或数据来源的东西：策略（篮子、下单方式、股数、冷静期、个股上限）、到账日、预扣率、额外休市日、股票计划和理由卡、API key、券商令牌、专注模式、SEC 邮箱。它们**只在 Profile 里改**。别的页面需要用到时，只显示一行摘要和“去 Profile 修改 →”，链接到对应的 tab 和那一块。
@@ -126,8 +140,9 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 ### 账本 `/ledger` {#page-ledger}
 
 - **为什么**：所有复盘数字都从账本算，账不对，什么都不对。
-- **做什么**：嘉信和 IBKR 分两部分。每部分有：持仓（市值、成本、总回报）、对账卡片、成交和资金流水、导入（嘉信 CSV 或 IBKR XML）、手动添加、Action 归类规则、待确认事件、买点体检。
-- **先后关系**：Profile 的券商连接 → 这里导入或自动拉取 → [复盘](#page-performance)读这里的数。
+- **做什么**：最上面一排卡片：“全部”加每个没归档的 [Portfolio](#portfolio) 一张（名字、数据来源、账户价值、现金、总回报）。点一张只看那一个（网址 `?account=<id>`），点“全部”看全部。下面每个 Portfolio 一部分，标题是你起的名字：持仓（市值、成本、总回报）、数据进来的方式（IBKR 自动拉取 / 上传 XML、嘉信 CSV 导入、或只手填对账单）、“与 {名字} 对账”、成交和资金流水、买点体检。最下面是手动添加（选记到哪个 Portfolio）和待确认事件。
+- **先后关系**：Profile → [Portfolio](#portfolio) 和券商连接 → 这里导入或自动拉取 → [复盘](#page-performance)读这里的数。
+- Portfolio 的增删改只在 Profile；这里只看和记录（2026-12-13 起）。
 
 #### 持仓和总回报 {#ledger}
 
@@ -230,6 +245,7 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 | tab | `?tab=` | 内容 |
 |---|---|---|
 | 定投 | `plan` | [投资政策](#profile-policy) → [定投设置](#profile-funding-day)（到账日 + 预扣率） → [股票计划](#profile-stock-plans) → [额外休市日](#profile-market-closures) |
+| Portfolio | `portfolio` | [Portfolio](#profile-portfolio)：列表、编辑、Cash Position、持仓、归档和删除 |
 | 券商连接 | `broker` | [券商连接](#profile-broker-connection) |
 | 数据源 | `data` | [API keys](#profile-api-keys) → [数据源状态](#profile-data-sources)；宽屏左右两列 |
 | 偏好 | `prefs` | [专注模式](#profile-focus-mode) → [SEC 联系邮箱](#profile-sec-email) |
@@ -252,6 +268,10 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 #### 额外休市日 {#profile-market-closures}
 
 （2026-12-13 从下单卡搬来。）节假日按 NYSE 规则自动算；临时休市在这里添加日期，那一周的买入顺延到下一个交易日。点日期上的 × 删除。存在原来的位置（`order_settings.closed`），本周下单、总览、月历、复盘算买入日都读同一份（R15）。
+
+#### Portfolio {#profile-portfolio}
+
+见 [Portfolio](#portfolio)。左边是列表（名字、用途 · 数据来源、账户价值、现金），底部“＋ 添加 Portfolio”，归档的折叠在“已归档 N 个”里。右边是选中的那个：名字、数据来源、用途、币种（现在只有 USD），下面只读的 Cash Position、券商报表的现金和是否一致、持仓表。网址 `?tab=portfolio&portfolio=<id>` 直接打开某一个。
 
 #### 券商连接 {#profile-broker-connection}
 
@@ -480,7 +500,8 @@ Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个�
 | 集合 | 存什么 | 谁写 | 谁读 |
 |---|---|---|---|
 | `user`、`session`、`account`、`verification` | 账号和登录会话（Better Auth） | 登录、注册 | 所有页面 |
-| `ledger_fills`、`ledger_cash_flows` | 成交和现金流水 | 嘉信导入、IBKR 拉取、手动添加 | 账本、复盘、下单卡 |
+| `portfolios` | 每个用户的 Portfolio（id、名字、数据来源、用途、顺序、归档时间） | Profile → Portfolio；第一次读时自动建两个 | 所有页面 |
+| `ledger_fills`、`ledger_cash_flows` | 成交和现金流水（`account` = Portfolio id） | 嘉信导入、IBKR 拉取、手动添加 | 账本、复盘、下单卡 |
 | `ledger_imports`、`ledger_statements`、`ledger_action_rules` | 导入记录、对账报表、Action 归类规则 | 账本 | 账本、下单卡（35 天检查） |
 | `market_daily_bars` | 日线（唯一索引 `symbol + date`） | `sync-bars`、打开页面时补齐 | 下单卡、图表、复盘、体检 |
 | `market_bar_status` | 每个代码的存储状态（开始存的日期、来源、最新日期、最近查看） | 日线补齐、查看记录 | Profile 数据来源、存储规则 |
@@ -585,6 +606,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
+| 第十批 R60（2026-12-13） | [Portfolio](#portfolio) 由用户命名和管理（Profile → Portfolio tab）：名字、数据来源、用途；系统按用途找账户，不再写死 IBKR / 嘉信；账本顶部改成每个 Portfolio 一张卡片，`?account=` 切换；归档、带 CSV 的删除 | 见第十批 |
 | 第十批 R66（2026-12-13） | 页面只展示，设置只在 Profile（[只展示](#display-only)）：下单卡的下单方式 / 股数 / 额外休市日改成只读一行；额外休市日搬到 Profile → 定投；股票计划和理由卡搬到 Profile → 定投，个股页只读摘要 | 见第十批 |
 | 第十批 R62（2026-12-13） | 数据源状态改版：三家各一行；已存日线分类计数、搜索、筛选、每页 20 个、有问题的在前；总览“日线过期”直接打开“有问题”（[数据来源](#profile-data-sources)） | 见第十批 |
 | 第十批 R61（2026-12-13） | Finnhub key 可以在 Profile 保存，`.env` 作后备；Tiingo、Alpha Vantage、Finnhub 各加“立即拉取”（[API keys](#profile-api-keys)） | 见第十批 |

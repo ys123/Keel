@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Calculator from '@/components/calculator/Calculator';
 import Panel from '@/components/Panel';
-import { getLedger } from '@/lib/actions/ledger.actions';
+import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
 import { basketInForce } from '@/lib/market/is-fund';
 import { formatCents } from '@/lib/ledger/money';
 import { getLedgerPrices } from '@/lib/ledger/prices';
@@ -36,21 +36,21 @@ export default async function Dashboard() {
     // A merged boundary week (R17) moves the next buy to d1
     const cycle = orderCycle(today, new Set(orderSettings?.closed ?? []), funding.schedule, choices);
 
-    // Both accounts (R10), each valued on its own and then added up
-    const [schwab, ibkr, ibkrStatus] = await Promise.all([
-        getLedger('schwab').catch(() => null),
-        getLedger('ibkr').catch(() => null),
+    // Every Portfolio in use (R10, R60), each valued on its own and then added up; archived ones are left out
+    const [ledgers, ibkrStatus] = await Promise.all([
+        getLedgers().catch(() => [] as LedgerView[]),
         getIbkrStatus().catch(() => null),
     ]);
-    const views = [schwab, ibkr].filter((v) => v !== null && v.entries.length > 0) as NonNullable<typeof schwab>[];
+    const views = ledgers.filter((v) => v.entries.length > 0);
     const symbols = [...new Set(views.flatMap((v) => Object.keys(v.holdings.positions)))].sort();
-    const schwabHeld = schwab ? Object.keys(schwab.holdings.positions).filter((s) => schwab.holdings.positions[s] !== 0) : [];
+    const etfView = ledgers.find((v) => v.portfolio.role === 'etf');
+    const schwabHeld = etfView ? Object.keys(etfView.holdings.positions).filter((s) => etfView.holdings.positions[s] !== 0) : [];
     const basket = await basketInForce();
     const [prices, latest] = await Promise.all([
         symbols.length ? getLedgerPrices(symbols) : views.length ? { prices: {} as Record<string, number | null> } : null,
         getStoredLatest([...new Set([...schwabHeld, ...basket])]),
     ]);
-    const perAccount = prices ? views.map((v) => ({ account: v.account, totals: valueLedger(v.entries, prices.prices).totals })) : [];
+    const perAccount = prices ? views.map((v) => ({ name: v.portfolio.name, totals: valueLedger(v.entries, prices.prices).totals })) : [];
     const totals = perAccount.length ? sumTotals(perAccount.map((a) => a.totals)) : null;
     const fresh = Object.entries(latest).map(([symbol, row]) => ({ symbol, ...assessFreshness(row?.date ?? null) }));
     const staleList = fresh.filter((f) => f.stale);
@@ -111,7 +111,7 @@ export default async function Dashboard() {
                                     </span>
                                     {perAccount.length > 1 && (
                                         <span className="text-faint">
-                                            {perAccount.map((a) => `${t(`accounts.${a.account}`)} ${a.totals.totalReturnCents === null ? '—' : signed(a.totals.totalReturnCents)}`).join(' · ')}
+                                            {perAccount.map((a) => `${a.name} ${a.totals.totalReturnCents === null ? '—' : signed(a.totals.totalReturnCents)}`).join(' · ')}
                                         </span>
                                     )}
                                     <Link href="/ledger" className="text-faint underline">{t('openLedger')}</Link>

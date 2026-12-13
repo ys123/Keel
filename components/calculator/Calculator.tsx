@@ -445,7 +445,12 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                     </div>
                 </div>
                 <div className="flex flex-col gap-2.5" aria-live="polite">
-                    {stale ? (
+                    {guide?.noPortfolio ? (
+                        <div className="card flex flex-col gap-1.5 p-4 text-[14px]" data-guard="no_portfolio">
+                            <p>{t('noEtfPortfolio')}</p>
+                            <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
+                        </div>
+                    ) : stale ? (
                         <div className="card p-4 text-[14px] text-down">{t('stale', { date: fetched?.freshness.lastDate ? fmt(fetched.freshness.lastDate) : '—' })}</div>
                     ) : M > 0 && P > 0 && !me && over == null ? (
                         <div className="card p-4 text-[14px]">{t('skipWeek', { amount: usd(M), k, date: next ? fmt(next) : '' })}{nextBuy ? ` ${t('nextBuy', { date: fmt(nextBuy), amount: usd(plan[nextBuy].amount) })}` : ''}</div>
@@ -465,7 +470,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 </div>
             </section>
             {compact && boundaryRow}
-            {!stale && gate?.kind !== 'import_stale' && C > 0 && P > 0 && <OrderNotes lines={notes} label={t('notesTitle')} />}
+            {!stale && !guide?.noPortfolio && gate?.kind !== 'import_stale' && C > 0 && P > 0 && <OrderNotes lines={notes} label={t('notesTitle')} />}
 
             {compact ? (<>
                 <p className="text-[13px] text-faint">

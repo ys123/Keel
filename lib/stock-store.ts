@@ -1,4 +1,5 @@
 import 'server-only';
+import { roleAccount } from '@/lib/portfolio';
 // R26: what the stock order cards, the stock page's "my plan" panel, the review card and the calendar read. Server
 // only; every read is for one user.
 
@@ -46,7 +47,8 @@ async function reasonSymbols(userId: string): Promise<string[]> {
 
 async function stockFills(userId: string, symbol: string): Promise<(PlanFill & { price: number })[]> {
     const db = await connectToDatabase();
-    const rows = await fillModel(db).find({ userId, account: 'ibkr', symbol }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1 }).lean();
+    // R60: the stock side's account is the Portfolio with role stock (IBKR before)
+    const rows = await fillModel(db).find({ userId, account: await roleAccount(userId, 'stock'), symbol }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1 }).lean();
     return rows.map((r) => ({ date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price }));
 }
 

@@ -148,12 +148,12 @@
     "holdingsTitle": "Holdings and cash",
     "holdingsSub": "Value at the latest price, average cost, and distributions after withholding",
     "cash": "Cash",
-    "reconcileTitle": "Check against Schwab",
+    "reconcileTitle": "Reconcile with {name}",
     "reconcileSub": "Latest statement: {date}",
     "reconcileNone": "No statement entered yet",
     "reconcileOk": "Matches: shares equal, cash within $0.01",
     "reconcileBad": "Doesn't match",
-    "reconcileHelp": "Enter what Schwab shows on the right to check the ledger against it.",
+    "reconcileHelp": "Type in what the broker shows to check the ledger.",
     "symbol": "Symbol",
     "ledger": "Ledger",
     "statement": "Schwab",
@@ -163,9 +163,9 @@
     "importTitle": "Import Schwab CSV",
     "lastImport": "Last import {time}: {added} added, {skipped} already there",
     "neverImported": "Nothing imported yet",
-    "statementTitle": "What Schwab shows",
+    "statementTitle": "What the broker shows",
     "manualTitle": "Add by hand",
-    "manualSub": "For anything the CSV does not have yet",
+    "manualSub": "For records no import has, or a manual-only Portfolio",
     "rulesTitle": "Your Action rules",
     "types": {
       "deposit": "Deposit",
@@ -185,7 +185,9 @@
       "badRows": "Some rows couldn't be read. Nothing was imported.",
       "invalid": "Check the fields and try again.",
       "notFound": "That entry no longer exists.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "noPortfolio": "No Portfolio to write to: add one in Profile → Portfolio.",
+      "choosePortfolio": "Several Schwab CSV Portfolios: pick which one to import into."
     },
     "statementHelp": "From the Positions page or a monthly statement. Shares exactly, cash in dollars.",
     "asOf": "As of",
@@ -257,15 +259,14 @@
     "pendingEventsSub": "{count, plural, =0 {Nothing to confirm} one {# proposal, with its source sentence} other {# proposals, each with its source sentence}}",
     "reconcileHelpIbkr": "Each IBKR pull brings the Open Positions and Cash Report the ledger is checked against.",
     "totals": {
-      "accountValue": "Total account value",
-      "cash": "Total cash",
+      "accountValue": "Account value",
+      "cash": "Cash",
       "totalReturn": "Total return",
-      "ibkr": "IBKR {value}",
-      "schwab": "Charles Schwab {value}"
+      "all": "All",
+      "allSub": "{count} Portfolios"
     },
     "ibkrPullTitle": "Automatic pull",
     "ibkrNotConnected": "Not connected: add the Flex token and Query ID in Profile → Broker connection",
-    "reconcileTitleIbkr": "Check against IBKR",
     "notReconciledThisMonth": "Not reconciled this month: nothing imported and no statement entered this month.",
     "reconcileAsOf": "The ledger is taken as of the statement's date (entries effective on or before it).",
     "markGapTitle": "Statement price more than 0.1% from the stored close:",
@@ -276,7 +277,15 @@
     "historyCash": "Cash difference",
     "historySharesOk": "Match",
     "historySharesBad": "Differ",
-    "ibkrPullInfo": "Through the IBKR Flex Web Service; no user name or password is stored."
+    "ibkrPullInfo": "Through the IBKR Flex Web Service; no user name or password is stored.",
+    "manualPortfolio": "Portfolio",
+    "importTo": "Import into",
+    "noPortfolios": "No Portfolio yet: add one in Profile → Portfolio.",
+    "sources": {
+      "ibkr_flex": "IBKR Flex pull",
+      "schwab_csv": "Schwab CSV import",
+      "manual": "Manual entries only"
+    }
   },
   "Calculator": {
     "metaTitle": "This week's order",
@@ -401,7 +410,9 @@
       "whole": "whole shares",
       "frac": "fractional (≥ 1 share)"
     },
-    "noPolicy": "No policy saved yet, so the defaults apply; save one in Profile → plan."
+    "noPolicy": "No policy saved yet, so the defaults apply; save one in Profile → plan.",
+    "noEtfPortfolio": "No ETF plan Portfolio yet: set one in Profile → Portfolio.",
+    "noEtfPortfolioLink": "Go to Profile → Portfolio →"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -445,7 +456,8 @@
       "ibkr": "IBKR token",
       "tiingo": "Tiingo key",
       "alphavantage": "Alpha Vantage key",
-      "finnhub": "Finnhub key"
+      "finnhub": "Finnhub key",
+      "portfolio": "Portfolio"
     },
     "auditOp": {
       "save": "Saved",
@@ -453,7 +465,10 @@
       "update": "Changed Query ID / expiry",
       "delete": "Removed",
       "test": "Tested",
-      "pull": "Pull now"
+      "pull": "Pull now",
+      "create": "Add",
+      "archive": "Archive",
+      "unarchive": "Unarchive"
     },
     "lastReconciled": "Last reconciled: {date}",
     "neverReconciled": "No reconciliation yet",
@@ -599,10 +614,6 @@
     "nextBuyToday": "Today, before the close",
     "nextBuyIn": "Buy {index} of {count} for {month}",
     "freshnessStale": "More than one session behind: {symbols}. The order card hides the limit for these.",
-    "accounts": {
-      "ibkr": "IBKR",
-      "schwab": "Schwab"
-    },
     "ibkrTokenExpiring": "The IBKR Flex token expires in {days, plural, one {# day} other {# days}}. Generate a new one in Client Portal and save it in Profile.",
     "ibkrTokenExpired": "The IBKR Flex token has expired: the daily pull has stopped. Save a new token in Profile.",
     "statusLabel": "Needs attention",
@@ -1007,19 +1018,13 @@
     "cycleIncomplete": "Daily bars incomplete",
     "cycleBelowNote": "In the sample about {rate}% of buys fall below their price within the following month ({symbol}); falling below is not a mistake.",
     "cycleHow": "Timing gap = (A − B) × shares, positive = paid more than buying every day; weekly vs once = (d1 open − A) × shares, positive = weekly buying saved money. Prices split-adjusted, not dividend-adjusted.",
-    "accounts": {
-      "schwab": "Schwab",
-      "ibkr": "IBKR"
-    },
     "yearTitle": "Each year",
     "yearSub": "XIRR and yearly figures · valued at {date}",
     "yearNone": "No ledger entries yet",
     "year": "Year",
     "yearXirr": "XIRR {scope}",
     "scopes": {
-      "schwab": "Schwab",
-      "ibkr": "IBKR",
-      "all": "Both"
+      "all": "All"
     },
     "yearDeposits": "Money in",
     "yearEnd": "Year-end value",
@@ -1255,7 +1260,8 @@
       "bad-token": "Enter the Flex token (10–64 letters and digits)",
       "bad-query": "The Query ID is a number",
       "bad-date": "Enter the token's expiry date",
-      "tooLarge": "File too large (max 8 MB)"
+      "tooLarge": "File too large (max 8 MB)",
+      "noPortfolio": "No IBKR Flex Portfolio: add one in Profile → Portfolio"
     }
   },
   "Calendar": {
@@ -1599,5 +1605,71 @@
     "close": "Close",
     "add": "Add stock plan",
     "addPlaceholder": "Symbol, e.g. AAPL"
+  },
+  "Portfolio": {
+    "title": "Portfolio",
+    "sub": "Each Portfolio is one account: you name it; its source says how records come in, its role how the system uses it.",
+    "listTitle": "My Portfolios",
+    "add": "Add Portfolio",
+    "archived": "{count} archived",
+    "roleSource": "{role} · {source}",
+    "value": "Value {value}",
+    "cash": "Cash {value}",
+    "name": "Name",
+    "source": "Source",
+    "role": "Role",
+    "currency": "Currency",
+    "sources": {
+      "ibkr_flex": "IBKR Flex pull",
+      "schwab_csv": "Schwab CSV import",
+      "manual": "Manual entries only"
+    },
+    "roles": {
+      "etf": "ETF plan",
+      "stock": "Stocks",
+      "record": "Record only"
+    },
+    "roleHelp": "ETF plan: the ETF order card, cycle review, fill quality. Stocks: stock order cards, the 15% single-stock limit on its value, reason-card reviews. Record only: the ledger and the totals. At most one ETF plan and one stock Portfolio.",
+    "sourceHelp": "Only the import format, not \"this is that broker\". Locked once there are records.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Saved",
+    "created": "Added",
+    "cashPosition": "Cash Position",
+    "cashHow": "From the ledger: deposits − buys + sells + distributions − withholding − fees, the same function as the ledger page.",
+    "statementCash": "Broker's statement cash {value}",
+    "statementMatch": "Matches",
+    "statementDiff": "Differs: reconcile in the ledger →",
+    "noStatement": "No broker statement yet",
+    "holdings": "Holdings",
+    "cols": {
+      "symbol": "Symbol",
+      "qty": "Shares",
+      "avg": "Avg cost",
+      "first": "First buy",
+      "value": "Value"
+    },
+    "noHoldings": "No holdings",
+    "readOnly": "Holdings and cash come from the ledger; this is read-only. To add a record, use Ledger → Add manually.",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "delete": "Delete",
+    "deleteEmpty": "This Portfolio has no records. Delete it?",
+    "deleteWithRecords": "This Portfolio has {count} records. Deleting removes them too; a CSV of them downloads first. Type its name \"{name}\" to confirm, or archive it instead.",
+    "deleteRoleWarn": "Deleting or archiving stops the {role} order card.",
+    "deleteConfirm": "Download CSV and delete",
+    "deleted": "Deleted",
+    "connectedNote": "An IBKR Flex connection pulls into this Portfolio: remove it in Broker connection first (needs your password).",
+    "errors": {
+      "invalid": "Check what you entered",
+      "name": "Name: 1–40 characters",
+      "roleTaken": "Another Portfolio already has this role",
+      "sourceLocked": "It has records: the source cannot change",
+      "notFound": "This Portfolio no longer exists",
+      "hasConnection": "Remove the IBKR Flex connection first",
+      "confirm": "The name does not match: nothing deleted",
+      "rateLimited": "Too many changes, try again shortly",
+      "failed": "Something went wrong, try again"
+    }
   }
 }

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import ProfileHeader from "@/components/profile/ProfileHeader";
-import { BrokerTab, DataTab, PlanTab, PrefsTab, SecurityTab } from "@/components/profile/ProfileSections";
+import { BrokerTab, DataTab, PlanTab, PortfolioTab, PrefsTab, SecurityTab } from "@/components/profile/ProfileSections";
 import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabsProvider } from "@/components/profile/ProfileTabs";
 import { getSession } from "@/lib/better-auth/auth";
 import { loadProfileTab } from "@/lib/profile-tab-data";
@@ -23,10 +23,11 @@ const TabSkeleton = () => (
 );
 
 // Only the open tab's data is read (R59)
-async function TabContent({ tab, userId, bars, stock }: { tab: ProfileTab; userId: string; bars?: string; stock?: string }) {
-    const data = await loadProfileTab(tab, userId, { bars, stock });
+async function TabContent({ tab, userId, bars, stock, portfolio }: { tab: ProfileTab; userId: string; bars?: string; stock?: string; portfolio?: string }) {
+    const data = await loadProfileTab(tab, userId, { bars, stock, portfolio });
     switch (data.tab) {
         case 'plan': return <PlanTab data={data} />;
+        case 'portfolio': return <PortfolioTab data={data} />;
         case 'broker': return <BrokerTab data={data} />;
         case 'data': return <DataTab data={data} />;
         case 'prefs': return <PrefsTab data={data} />;
@@ -34,7 +35,7 @@ async function TabContent({ tab, userId, bars, stock }: { tab: ProfileTab; userI
     }
 }
 
-export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string; bars?: string; stock?: string }> }) {
+export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string; bars?: string; stock?: string; portfolio?: string }> }) {
     const session = await getSession();
     if (!session?.user) redirect('/sign-in');
     const { user } = session;
@@ -50,7 +51,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
                 <ProfileTabBar />
                 <ProfileTabPanel>
                     <Suspense key={tab} fallback={<TabSkeleton />}>
-                        <TabContent tab={tab} userId={user.id} bars={params.bars} stock={params.stock} />
+                        <TabContent tab={tab} userId={user.id} bars={params.bars} stock={params.stock} portfolio={params.portfolio} />
                     </Suspense>
                 </ProfileTabPanel>
             </ProfileTabsProvider>

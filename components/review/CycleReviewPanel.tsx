@@ -82,7 +82,7 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
                                 if (!g.rows.length) return (
                                     <tr key={`${g.key}-${g.account}`} className="border-t border-line align-top" data-cycle-row={g.key} data-status="no-buys">
                                         <td className="px-3.5 py-2">{g.key}{g.idle && <div className="text-[11.5px] text-faint">{g.idle.d1} – {g.idle.next}</div>}</td>
-                                        <td className="px-3.5 py-2"><span className="text-[12px] text-faint">{t(`accounts.${g.account}`)}</span></td>
+                                        <td className="px-3.5 py-2"><span className="text-[12px] text-faint">{review?.names?.[g.account] ?? g.account}</span></td>
                                         <td className="px-3.5 py-2 text-end text-faint" colSpan={6}>{t('cycleNoBuys')}</td>
                                         {idleCells}
                                     </tr>
@@ -90,7 +90,7 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
                                 return g.rows.map((r, i) => (
                                     <tr key={`${r.key}-${r.account}-${r.symbol}`} className="border-t border-line align-top" data-cycle-row={r.key} data-status={r.status}>
                                         <td className="px-3.5 py-2">{r.key}<div className="text-[11.5px] text-faint">{r.d1} – {r.next}</div></td>
-                                        <td className="px-3.5 py-2"><b className="mono">{r.symbol}</b> <span className="text-[12px] text-faint">{t(`accounts.${r.account}`)}</span></td>
+                                        <td className="px-3.5 py-2"><b className="mono">{r.symbol}</b> <span className="text-[12px] text-faint">{review?.names?.[r.account] ?? r.account}</span></td>
                                         <td className="px-3.5 py-2 text-end">{r.buys}{r.offPlan > 0 && <div className="text-[11.5px] text-down">{t('cycleOffPlan', { count: r.offPlan })}</div>}</td>
                                         <td className="px-3.5 py-2 text-end">{price(r.avgA)}</td>
                                         {r.status === 'done' ? (

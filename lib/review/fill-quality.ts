@@ -16,7 +16,7 @@
 import { capOf, gapsFromBars, markupFromGaps, markupWindowOn, stockMarkup } from '@/lib/order-calc';
 
 export type QualityBar = { date: string; open: number; high: number; low: number; close: number };
-export type QualityFill = { id: string; account: 'schwab' | 'ibkr'; symbol: string; date: string; qty: number; price: number };
+export type QualityFill = { id: string; account: string; symbol: string; date: string; qty: number; price: number };
 
 export type Comparison = { vsOpenPct: number | null; vsClosePct: number | null; typical: number | null; vsTypicalPct: number | null; vsIexPct: number | null };
 
@@ -59,7 +59,7 @@ export function recomputedLimit(bars: readonly QualityBar[], date: string, kind:
 
 export type QualityRow = Comparison & {
     id: string;
-    account: 'schwab' | 'ibkr';
+    account: string;
     symbol: string;
     date: string;
     qty: number;

@@ -148,24 +148,24 @@
     "holdingsTitle": "持仓和现金",
     "holdingsSub": "按最新价格计的市值、平均成本，以及扣税后的分红",
     "cash": "现金",
-    "reconcileTitle": "与 Schwab 对账",
+    "reconcileTitle": "与 {name} 对账",
     "reconcileSub": "最新对账单：{date}",
     "reconcileNone": "还没有填对账单",
     "reconcileOk": "一致：股数相同，现金差在 $0.01 以内",
     "reconcileBad": "不一致",
-    "reconcileHelp": "在右侧填入 Schwab 显示的数字，用来核对账本。",
+    "reconcileHelp": "在右侧填入券商显示的数字，用来核对账本。",
     "symbol": "代码",
     "ledger": "账本",
     "statement": "Schwab",
     "diff": "差额",
     "entriesTitle": "成交和资金流水",
     "entriesSub": "共 {count, plural, other {# 条}}，最新的在前",
-    "importTitle": "导入 Schwab CSV",
+    "importTitle": "导入嘉信 CSV",
     "lastImport": "上次导入 {time}：新增 {added} 条，{skipped} 条已存在",
     "neverImported": "还没有导入过",
-    "statementTitle": "Schwab 显示的数字",
+    "statementTitle": "券商显示的数字",
     "manualTitle": "手动添加",
-    "manualSub": "用于 CSV 里还没有的记录",
+    "manualSub": "用于导入文件里没有的记录，或只手动录入的 Portfolio",
     "rulesTitle": "你的 Action 归类规则",
     "types": {
       "deposit": "入金",
@@ -185,7 +185,9 @@
       "badRows": "有些行读不出来，本次什么都没导入。",
       "invalid": "请检查填写的内容后重试。",
       "notFound": "这条记录已经不存在。",
-      "failed": "出错了，请重试。"
+      "failed": "出错了，请重试。",
+      "noPortfolio": "没有可以写入的 Portfolio：先在 Profile → Portfolio 建一个。",
+      "choosePortfolio": "有几个嘉信 CSV 的 Portfolio，请先选导入到哪一个。"
     },
     "statementHelp": "来自 Positions 页面或月度对账单。股数要精确，现金按美元填。",
     "asOf": "日期",
@@ -257,15 +259,14 @@
     "pendingEventsSub": "{count, plural, =0 {没有需要确认的} other {# 条提议，各附原文}}",
     "reconcileHelpIbkr": "每次从 IBKR 拉取都会带来 Open Positions 和 Cash Report，账本按它们核对。",
     "totals": {
-      "accountValue": "两个账户合计",
-      "cash": "现金合计",
-      "totalReturn": "总回报合计",
-      "ibkr": "IBKR {value}",
-      "schwab": "嘉信 {value}"
+      "accountValue": "账户价值",
+      "cash": "现金",
+      "totalReturn": "总回报",
+      "all": "全部",
+      "allSub": "{count} 个 Portfolio"
     },
     "ibkrPullTitle": "自动拉取",
     "ibkrNotConnected": "未连接：在 Profile → 券商连接 填入 Flex 令牌和 Query ID",
-    "reconcileTitleIbkr": "与 IBKR 对账",
     "notReconciledThisMonth": "本月还没对账：这个月还没有导入，也没有填报表数字。",
     "reconcileAsOf": "账本按报表日期截止（生效日在报表日期当天及以前的记录）计算。",
     "markGapTitle": "报表期末价与日线收盘价相差超过 0.1%：",
@@ -276,7 +277,15 @@
     "historyCash": "现金差",
     "historySharesOk": "一致",
     "historySharesBad": "不一致",
-    "ibkrPullInfo": "通过 IBKR Flex Web Service 拉取，不保存用户名和密码。"
+    "ibkrPullInfo": "通过 IBKR Flex Web Service 拉取，不保存用户名和密码。",
+    "manualPortfolio": "Portfolio",
+    "importTo": "导入到",
+    "noPortfolios": "还没有 Portfolio：在 Profile → Portfolio 添加。",
+    "sources": {
+      "ibkr_flex": "IBKR Flex 自动拉取",
+      "schwab_csv": "嘉信 CSV 导入",
+      "manual": "只手动录入"
+    }
   },
   "Calculator": {
     "metaTitle": "本周下单",
@@ -401,7 +410,9 @@
       "whole": "整股",
       "frac": "碎股（≥ 1 股）"
     },
-    "noPolicy": "还没有保存策略，用的是默认规则；去 Profile → 定投 保存。"
+    "noPolicy": "还没有保存策略，用的是默认规则；去 Profile → 定投 保存。",
+    "noEtfPortfolio": "还没有 ETF 定投 Portfolio，去 Profile → Portfolio 设置。",
+    "noEtfPortfolioLink": "去 Profile → Portfolio →"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -445,7 +456,8 @@
       "ibkr": "IBKR 令牌",
       "tiingo": "Tiingo key",
       "alphavantage": "Alpha Vantage key",
-      "finnhub": "Finnhub key"
+      "finnhub": "Finnhub key",
+      "portfolio": "Portfolio"
     },
     "auditOp": {
       "save": "保存",
@@ -453,7 +465,10 @@
       "update": "修改 Query ID / 到期日",
       "delete": "删除",
       "test": "测试",
-      "pull": "立即拉取"
+      "pull": "立即拉取",
+      "create": "添加",
+      "archive": "归档",
+      "unarchive": "取消归档"
     },
     "lastReconciled": "最近一次对账：{date}",
     "neverReconciled": "还没有对账记录",
@@ -599,10 +614,6 @@
     "nextBuyToday": "今天，收盘前",
     "nextBuyIn": "{month}第 {index}/{count} 次买入",
     "freshnessStale": "落后超过一个交易日：{symbols}。下单卡不显示这些代码的限价。",
-    "accounts": {
-      "ibkr": "IBKR",
-      "schwab": "嘉信"
-    },
     "ibkrTokenExpiring": "IBKR Flex 令牌还有 {days, plural, other {# 天}}到期。请在 Client Portal 生成新令牌，再到 Profile 保存。",
     "ibkrTokenExpired": "IBKR Flex 令牌已过期，每天的自动拉取已停止。请在 Profile 保存新令牌。",
     "statusLabel": "需要处理",
@@ -1007,18 +1018,12 @@
     "cycleIncomplete": "日线不全",
     "cycleBelowNote": "样本里约 {rate}% 的买入在之后一个月内会跌破买入价（{symbol}），跌破不等于买错。",
     "cycleHow": "择时差 = (A − B) × 股数，正数 = 比每天平均买贵了；分周 vs 一次 = (d1 开盘价 − A) × 股数，正数 = 分周买省了。价格按拆股调整，不做分红调整。",
-    "accounts": {
-      "schwab": "嘉信",
-      "ibkr": "IBKR"
-    },
     "yearTitle": "每年",
     "yearSub": "XIRR 和年度数字 · 估值日 {date}",
     "yearNone": "还没有账本记录",
     "year": "年份",
     "yearXirr": "XIRR {scope}",
     "scopes": {
-      "schwab": "嘉信",
-      "ibkr": "IBKR",
       "all": "合计"
     },
     "yearDeposits": "入金合计",
@@ -1255,7 +1260,8 @@
       "bad-token": "请填 Flex 令牌（10–64 位字母和数字）",
       "bad-query": "Query ID 是一串数字",
       "bad-date": "请填令牌到期日",
-      "tooLarge": "文件太大（最大 8 MB）"
+      "tooLarge": "文件太大（最大 8 MB）",
+      "noPortfolio": "没有 IBKR Flex 的 Portfolio：先在 Profile → Portfolio 建一个"
     }
   },
   "Calendar": {
@@ -1599,5 +1605,71 @@
     "close": "收起",
     "add": "添加股票计划",
     "addPlaceholder": "代码，如 AAPL"
+  },
+  "Portfolio": {
+    "title": "Portfolio",
+    "sub": "每个 Portfolio 是一个账户：名字由你起，“数据来源”说记录怎么进来，“用途”说系统怎么用它。",
+    "listTitle": "我的 Portfolio",
+    "add": "添加 Portfolio",
+    "archived": "已归档 {count} 个",
+    "roleSource": "{role} · {source}",
+    "value": "账户价值 {value}",
+    "cash": "现金 {value}",
+    "name": "名称",
+    "source": "数据来源",
+    "role": "用途",
+    "currency": "币种",
+    "sources": {
+      "ibkr_flex": "IBKR Flex 自动拉取",
+      "schwab_csv": "嘉信 CSV 导入",
+      "manual": "只手动录入"
+    },
+    "roles": {
+      "etf": "ETF 定投",
+      "stock": "股票",
+      "record": "只记账"
+    },
+    "roleHelp": "ETF 定投：出 ETF 下单卡、周期复盘、成交质量。股票：出股票下单卡，个股上限 15% 按它的市值算，理由卡复核。只记账：只进账本和总资产、总回报合计。ETF 定投和股票各最多一个。",
+    "sourceHelp": "只表示导入格式，不表示“这就是某家券商”。有记录后不能改。",
+    "save": "保存",
+    "cancel": "取消",
+    "saved": "已保存",
+    "created": "已添加",
+    "cashPosition": "Cash Position",
+    "cashHow": "由账本算：入金 − 买入 + 卖出 + 分红 − 预扣 − 费用，和账本页同一个函数。",
+    "statementCash": "券商报表的现金 {value}",
+    "statementMatch": "一致",
+    "statementDiff": "不一致，去账本对账 →",
+    "noStatement": "还没有券商报表",
+    "holdings": "持仓",
+    "cols": {
+      "symbol": "代码",
+      "qty": "股数",
+      "avg": "均价",
+      "first": "首次买入",
+      "value": "市值"
+    },
+    "noHoldings": "没有持仓",
+    "readOnly": "持仓和现金都来自账本，这里只看不改；要补记录去 账本 → 手动添加。",
+    "archive": "归档",
+    "unarchive": "取消归档",
+    "delete": "删除",
+    "deleteEmpty": "这个 Portfolio 没有记录，确定删除？",
+    "deleteWithRecords": "这个 Portfolio 有 {count} 条记录。删除会把它们一起删掉，删除前会先下载一份 CSV。请输入 Portfolio 名称“{name}”确认，或者只归档。",
+    "deleteRoleWarn": "删除或归档后{role}下单卡会停。",
+    "deleteConfirm": "下载 CSV 并删除",
+    "deleted": "已删除",
+    "connectedNote": "这个 Portfolio 有 IBKR Flex 连接：删除前先在 券商连接 删掉连接（要输密码）。",
+    "errors": {
+      "invalid": "请检查填写的内容",
+      "name": "名称要 1–40 个字",
+      "roleTaken": "已经有一个这个用途的 Portfolio",
+      "sourceLocked": "已有记录，数据来源不能改",
+      "notFound": "这个 Portfolio 已经不存在",
+      "hasConnection": "先在 券商连接 删掉 IBKR Flex 连接",
+      "confirm": "名称不对，没有删除",
+      "rateLimited": "操作太频繁，请稍后再试",
+      "failed": "出错了，请重试"
+    }
   }
 }

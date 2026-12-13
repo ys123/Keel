@@ -13,6 +13,8 @@ import { readBoundaryChoices } from '@/lib/boundary-store';
 import { boundaryOf, isMerged, orderCycle } from '@/lib/boundary';
 import { addDays, currentCycle, cycleOfDate, nowInNewYork } from '@/lib/nyse-calendar';
 import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type OrderSettings, type Prefill } from '@/lib/order-settings';
+import { portfolioByRole } from '@/lib/portfolio';
+import { legacyImportFilter } from '@/lib/portfolio-rules';
 
 /** The stored settings, or null when this user has none yet (the browser then migrates its old copy). */
 export async function getOrderSettings(): Promise<OrderSettings | null> {
@@ -52,7 +54,9 @@ export type OrderGuide = {
     // R39: what the card's two guards need
     lastImport: string | null; // the last Schwab CSV import, New York date
     importState: ImportState;
-    cashCents: number | null; // Schwab cash in the ledger; null with nothing in it
+    cashCents: number | null; // the ETF Portfolio's cash in the ledger; null with nothing in it
+    /** R60: the user has no ETF Portfolio: the card says to set one up in Profile → Portfolio */
+    noPortfolio?: boolean;
 };
 
 /** The three steps on /plan (R12) and the amount suggestion for a cycle with none yet. */
@@ -62,7 +66,10 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const userId = await requireUserIdForRead();
         const sym = SYMBOL_RE.test(String(symbol)) ? String(symbol) : 'QQQI';
         const db = await connectToDatabase();
-        const settings = await readOrderSettings(userId);
+        // R60: the ETF plan's account is the Portfolio with role etf (Schwab before)
+        const [settings, etf] = await Promise.all([readOrderSettings(userId), portfolioByRole(userId, 'etf')]);
+        if (!etf) return { ...empty, noPortfolio: true };
+        const account = etf.id;
         const [{ funding, closed }, choices] = await Promise.all([readPlanSchedule(userId, settings), readBoundaryChoices(userId)]);
         const today = nowInNewYork().date;
         // A merged boundary week (R17): the card's cycle and this week's order move to d1
@@ -72,7 +79,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const buyDate = b && b.last === week && isMerged(b, choices) ? b.d1 : week;
         let prefill: Prefill = null;
         if (cyc) {
-            const deposits = await cashFlowModel(db).find({ userId, account: 'schwab', type: 'deposit', effectiveDate: { $gte: `${cyc.key}-01` } }, { effectiveDate: 1, amountCents: 1 }).lean();
+            const deposits = await cashFlowModel(db).find({ userId, account, type: 'deposit', effectiveDate: { $gte: `${cyc.key}-01` } }, { effectiveDate: 1, amountCents: 1 }).lean();
             const next = currentCycle(addDays(cyc.dates.at(-1)!, 1), closed, funding);
             prefill = prefillAmount(cyc, settings.month, deposits.map((d) => ({ date: d.effectiveDate, amountCents: d.amountCents })), next?.dates[0]);
         }
@@ -82,18 +89,19 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
             const weekEnd = addDays(buyDate, 7 - ((new Date(`${buyDate}T00:00:00Z`).getUTCDay() + 6) % 7));
             const [mark, fill] = await Promise.all([
                 behaviorEventModel(db).exists({ userId, type: 'order_placed', ref: buyDate }),
-                fillModel(db).exists({ userId, account: 'schwab', symbol: sym, qty: { $gt: 0 }, effectiveDate: { $gte: buyDate, $lt: weekEnd } }),
+                fillModel(db).exists({ userId, account, symbol: sym, qty: { $gt: 0 }, effectiveDate: { $gte: buyDate, $lt: weekEnd } }),
             ]);
             filled = !!fill;
             placed = !!mark || filled;
         }
-        // R39: the card's guards. Imports saved before R10 carry no account: they were all Schwab CSV files
+        // R39: the card's guards: the ETF Portfolio's last import (a manual Portfolio has none: no import guard) and cash
         const [lastImportRow, cash] = await Promise.all([
-            ledgerImportModel(db).findOne({ userId, account: { $ne: 'ibkr' as const }, source: 'schwab_csv' }, { createdAt: 1 }).sort({ createdAt: -1 }).lean(),
-            schwabCash(db, userId),
+            etf.source === 'schwab_csv' ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source: 'schwab_csv' }, { createdAt: 1 }).sort({ createdAt: -1 }).lean() : Promise.resolve(null),
+            accountCash(db, userId, account),
         ]);
         const lastImport = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
-        return { cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: importState(lastImport, today), cashCents: cash };
+        const imports = etf.source === 'schwab_csv' ? importState(lastImport, today) : { state: 'ok' as const, days: null };
+        return { cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false };
     } catch {
         return empty;
     }
@@ -116,12 +124,12 @@ export async function markOrderPlaced(buyDate: string, symbol: string): Promise<
     return { ok: true };
 }
 
-/** Schwab cash in the ledger: every fill and cash flow summed (lib/ledger/derive), or null with nothing in it. */
-async function schwabCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string): Promise<number | null> {
+/** The ETF Portfolio's cash in the ledger: every fill and cash flow summed (lib/ledger/derive), or null with nothing in it. */
+async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string): Promise<number | null> {
     const sum = (rows: { _id: null; total: number; n: number }[]) => rows[0] ?? { total: 0, n: 0 };
     const [f, c] = await Promise.all([
-        fillModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account: 'schwab' } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
-        cashFlowModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account: 'schwab' } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
+        fillModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
+        cashFlowModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
     ]);
     const a = sum(f);
     const b = sum(c);

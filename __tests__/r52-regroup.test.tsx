@@ -76,19 +76,21 @@ describe('no block lost (B179)', () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
 
-    it('/ledger: per account holdings → data in → reconcile → entries → audits; manual and pending events last', () => {
+    it('/ledger: per Portfolio holdings → data in → reconcile → entries → audits; manual and pending events last (R60)', () => {
         const src = read('app/(root)/ledger/page.tsx');
-        const body = src.slice(src.indexOf('<h2 id="ibkr"'));
-        const at = (s: string, from = 0) => { const i = body.indexOf(s, from); expect(i, s).toBeGreaterThan(-1); return i; };
-        const schwab = at('<h2 id="schwab"');
-        expect(at('{holdingsPanel(schwab')).toBeLessThan(at("t('importTitle')"));
+        const at = (s: string, from = 0) => { const i = src.indexOf(s, from); expect(i, s).toBeGreaterThan(-1); return i; };
+        const sec = at('<h2 id={`portfolio-${v.account}`}');
+        expect(sec).toBeLessThan(at('{holdingsPanel(v)}', sec));
+        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{await dataIn(v)}', sec));
+        expect(at('{await dataIn(v)}', sec)).toBeLessThan(at('{reconcilePanel(v', sec));
+        expect(at('{reconcilePanel(v', sec)).toBeLessThan(at('{recordPanels(v', sec));
+        // data in for a CSV Portfolio: import → rules → statement
         expect(at("t('importTitle')")).toBeLessThan(at("t('rulesTitle')"));
-        expect(at("t('rulesTitle')")).toBeLessThan(at("t('statementTitle')"));
-        expect(at("t('statementTitle')")).toBeLessThan(at('{reconcilePanel(schwab'));
-        expect(at('{reconcilePanel(schwab')).toBeLessThan(at('{recordPanels(schwab'));
-        expect(at('{recordPanels(schwab')).toBeLessThan(at("t('manualTitle')"));
+        expect(at("t('rulesTitle')")).toBeLessThan(at('{statement}'));
+        // the cards first, then the sections, then manual entry and pending events
+        expect(at('data-testid="account-cards"')).toBeLessThan(at('{sections}'));
+        expect(at('{sections}')).toBeLessThan(at("t('manualTitle')"));
         expect(at("t('manualTitle')")).toBeLessThan(at('id="pending-events"'));
-        expect(at("t('ibkrPullTitle')")).toBeLessThan(schwab);
     });
 
     it('Profile: API keys and data sources side by side in the data tab (R59)', () => {

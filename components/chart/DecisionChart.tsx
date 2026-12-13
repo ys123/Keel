@@ -56,7 +56,7 @@ export default function DecisionChart({ data, stockLimit, rates }: { data: Chart
         const out: Record<string, string[]> = {};
         for (const f of data.fills) {
             const key = snap(f.date);
-            if (key) (out[key] ??= []).push(t('buyDetail', { date: f.date, qty: +f.qty.toFixed(4), price: f.price.toFixed(2), account: f.account === 'ibkr' ? 'IBKR' : 'Schwab' }));
+            if (key) (out[key] ??= []).push(t('buyDetail', { date: f.date, qty: +f.qty.toFixed(4), price: f.price.toFixed(2), account: f.account }));
         }
         return out;
     }, [spec, data.fills, t]);

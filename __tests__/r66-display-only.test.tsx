@@ -17,6 +17,7 @@ const SETTING_WRITERS = [
     'saveIbkrConnection', 'deleteIbkrConnection', 'testIbkrConnection',
     'setFocusMode', 'setFocusHidesMarket', 'setSecContactEmail',
     'updateProfile', 'changePassword',
+    'createPortfolio', 'updatePortfolio', 'archivePortfolio', 'deletePortfolio', // R60: Portfolios are managed in Profile only
 ];
 /** Allowed outside Profile, with why. */
 const ALLOWED: Record<string, string> = {

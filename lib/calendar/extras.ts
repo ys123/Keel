@@ -11,6 +11,7 @@ import { cycleOfDate } from '@/lib/nyse-calendar';
 import { boundaryOf } from '@/lib/boundary';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { readStockBuyDates } from '@/lib/stock-store';
+import { roleAccount } from '@/lib/portfolio';
 
 /**
  * Everything the month calendar shows besides the plan (R8), for dates from..to:
@@ -29,7 +30,7 @@ export async function readCalendarExtras(userId: string, from: string, to: strin
         marketDailyBarModel(db).find({ symbol: { $in: basket }, date: { $gte: from, $lte: to }, divCash: { $gt: 0 } }, { symbol: 1, date: 1 }).lean(),
         calendarEventModel(db).find({ userId, date: { $gte: from, $lte: to } }, { type: 1, symbol: 1, date: 1, quote: 1, url: 1 }).lean(),
         past.length
-            ? fillModel(db).find({ userId, account: 'schwab', qty: { $gt: 0 }, effectiveDate: { $gte: past[0], $lt: buyWeekEnd(past.at(-1)!) } }, { effectiveDate: 1 }).lean()
+            ? fillModel(db).find({ userId, account: await roleAccount(userId, 'etf'), qty: { $gt: 0 }, effectiveDate: { $gte: past[0], $lt: buyWeekEnd(past.at(-1)!) } }, { effectiveDate: 1 }).lean()
             : Promise.resolve([]),
     ]);
     const out: CalendarExtras = { ex: {}, events: {}, filled: {}, stocks: {} };

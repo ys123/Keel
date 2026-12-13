@@ -2,9 +2,13 @@ export const CASH_FLOW_TYPES = ['deposit', 'distribution', 'other'] as const;
 export type CashFlowType = (typeof CASH_FLOW_TYPES)[number];
 export const isCashFlowType = (v: unknown): v is CashFlowType => CASH_FLOW_TYPES.includes(v as CashFlowType);
 
-export const LEDGER_ACCOUNTS = ['schwab', 'ibkr'] as const;
-export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number];
-export const isLedgerAccount = (v: unknown): v is LedgerAccount => LEDGER_ACCOUNTS.includes(v as LedgerAccount);
+// R60: a ledger row's account is the id of one of the user's Portfolios (lib/portfolio.ts); the two accounts every
+// ledger had before keep their ids, so no row changed. Whether the id exists for the user is checked where rows are
+// written (manual entries, imports, statements).
+export type LedgerAccount = string;
+export { PORTFOLIO_ID_RE } from '@/lib/portfolio-rules';
+import { PORTFOLIO_ID_RE } from '@/lib/portfolio-rules';
+export const isLedgerAccount = (v: unknown): v is LedgerAccount => typeof v === 'string' && PORTFOLIO_ID_RE.test(v);
 
 export type EntrySource = 'schwab_csv' | 'ibkr_flex' | 'manual';
 

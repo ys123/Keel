@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useOptimistic, useRef, useTransition, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarClock, Database, KeyRound, Landmark, Loader2, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import { Briefcase, CalendarClock, Database, KeyRound, Landmark, Loader2, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { PROFILE_ANCHOR_TAB, PROFILE_TABS, type ProfileTab } from '@/lib/profile-tabs';
@@ -11,7 +11,7 @@ import { PROFILE_ANCHOR_TAB, PROFILE_TABS, type ProfileTab } from '@/lib/profile
 // content until the server has rendered the new tab; arrow keys move between tabs (WAI-ARIA tabs pattern, automatic
 // activation). Narrow screens scroll the bar sideways instead of wrapping.
 const ICONS: Record<ProfileTab, LucideIcon> = {
-    plan: CalendarClock, broker: Landmark, data: Database, prefs: SlidersHorizontal, security: KeyRound,
+    plan: CalendarClock, portfolio: Briefcase, broker: Landmark, data: Database, prefs: SlidersHorizontal, security: KeyRound,
 };
 
 type Switch = { tab: ProfileTab; pending: boolean; select: (tab: ProfileTab, hash?: string) => void };

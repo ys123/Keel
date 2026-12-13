@@ -27,6 +27,7 @@ import { readPolicyVersions } from '@/lib/policy-store';
 import { keepByExDate, keptPayments, type WithholdingFlow } from '@/lib/review/withholding';
 import type { LedgerAccount } from '@/lib/ledger/types';
 import { annualReview, type AnnualEntry, type AnnualReview, type CloseLookup } from '@/lib/review/annual';
+import { getPortfolios, portfolioByRole, portfolioNames } from '@/lib/portfolio';
 
 export type CycleReview = {
     rows: CycleRow[];
@@ -39,6 +40,8 @@ export type CycleReview = {
     idle: IdleRow[];
     idleTotals: IdleTotals;
     basket: string[];
+    /** R60: Portfolio id → name, for the account column */
+    names?: Record<string, string>;
 };
 
 /** Stored daily bars only: the review never asks Tiingo for anything (the order card and the daily fill do that). */
@@ -69,7 +72,8 @@ export async function getCycleReview(): Promise<CycleReview> {
     const from = buys.reduce((m, f) => (f.date < m ? f.date : m), today);
     // slack before the first fill: its cycle's d1 can be up to a month earlier
     const bars = await readStoredBars(symbols, addDays(from, -40));
-    const rows = reviewCycles(fills, bars, schedule, today);
+    const etf = await portfolioByRole(userId, 'etf');
+    const rows = reviewCycles(fills, bars, schedule, today, etf?.id ?? null);
 
     let touch21: CycleReview['touch21'] = null;
     for (const s of [...new Set([...(rows[0] ? [rows[0].symbol] : []), REFERENCE_SYMBOL])]) {
@@ -78,19 +82,19 @@ export async function getCycleReview(): Promise<CycleReview> {
     }
     const cash = cashEntries(entries);
     const firstCash = cash.reduce((m, e) => (e.date < m ? e.date : m), today);
-    const basket = await basketOf(userId, buys);
+    const basket = await basketOf(userId, buys, etf?.id ?? null);
     const returns = basket.length ? await basketReturns(userId, basket, addDays(firstCash, -40)) : new Map<string, number>();
     const idle = idleCash(cash, schedule, today, returns);
-    return { rows, totals: cycleTotals(rows), byWindow: cycleTotalsByWindow(rows), touch21, idle, idleTotals: idleTotals(idle), basket: basket.map((b) => b.symbol) };
+    return { rows, totals: cycleTotals(rows), byWindow: cycleTotalsByWindow(rows), touch21, idle, idleTotals: idleTotals(idle), basket: basket.map((b) => b.symbol), names: await portfolioNames(userId) };
 }
 
 /** The ETF basket in force now (R7 weights); without a policy, the symbol bought most. */
-async function basketOf(userId: string, buys: readonly CycleFill[]): Promise<EtfTarget[]> {
+async function basketOf(userId: string, buys: readonly CycleFill[], etfId: string | null): Promise<EtfTarget[]> {
     const versions = await readPolicyVersions(userId).catch(() => []);
     const targets = policyAt(versions, new Date()).current?.settings.etfTargets.filter((x) => x.weight > 0) ?? [];
     if (targets.length) return targets;
     const counts = new Map<string, number>();
-    for (const f of buys) if (f.account === 'schwab') counts.set(f.symbol, (counts.get(f.symbol) ?? 0) + 1);
+    for (const f of buys) if (f.account === etfId) counts.set(f.symbol, (counts.get(f.symbol) ?? 0) + 1);
     const top = [...counts].sort((a, b) => b[1] - a[1])[0];
     return top ? [{ symbol: top[0], weight: 10_000 }] : [];
 }
@@ -163,13 +167,17 @@ export function closeLookup(bars: Readonly<Record<string, readonly CycleBar[]>>)
 /** /performance → "Each year" (R37). */
 export async function getAnnualReview(): Promise<AnnualReview> {
     const userId = await requireUserIdForRead();
-    const [entries, schedule] = await Promise.all([readAnnualEntries(userId), readPlanSchedule(userId)]);
+    const [all, schedule, portfolios, names] = await Promise.all([readAnnualEntries(userId), readPlanSchedule(userId), getPortfolios(userId), portfolioNames(userId)]);
+    // R60: archived Portfolios are left out of the review and its totals (their records stay)
+    const ids = portfolios.map((p) => p.id);
+    const entries = all.filter((e) => ids.includes(e.account));
     const first = entries.reduce((m, e) => (e.date < m ? e.date : m), '9999-12-31');
     const symbols = [...new Set(entries.filter((e) => e.kind === 'fill' && e.symbol).map((e) => e.symbol!))];
     const bars = await readStoredBars(symbols, addDays(first, -10));
-    return annualReview({
-        entries, close: closeLookup(bars), today: nowInNewYork().date, closed: schedule.closed,
-    });
+    return {
+        ...annualReview({ entries, close: closeLookup(bars), today: nowInNewYork().date, closed: schedule.closed, accounts: ids.filter((id) => entries.some((e) => e.account === id)) }),
+        names,
+    };
 }
 
 // ---- R56: fill quality ----
@@ -183,6 +191,8 @@ export type FillQualityView = {
     iex: boolean;
     /** cycle key of every fill and missed date */
     cycleOf: Record<string, string>;
+    /** R60: Portfolio id → name */
+    names?: Record<string, string>;
 };
 
 /** Most IEX days fetched per page load (one request each; the rest wait for the next load). */
@@ -245,7 +255,9 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     ]);
     const today = nowInNewYork().date;
     const fills: QualityFill[] = raw.map((f) => ({ id: String(f._id), account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, price: f.price }));
-    const schwab = fills.filter((f) => f.account === 'schwab');
+    // R60: the plan's buys are the ETF Portfolio's (Schwab before)
+    const etfId = (await portfolioByRole(userId, 'etf'))?.id ?? null;
+    const schwab = fills.filter((f) => f.account === etfId);
     const baskets = new Set(versions.flatMap((v) => v.settings.etfTargets.map((x) => x.symbol.toUpperCase())));
     const plannedSymbol = (date: string) => {
         const s = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings;
@@ -278,5 +290,5 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         return k;
     };
     const { cycles, total } = qualityByCycle(rows, missed, plannedDates, cycleKey);
-    return { rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf) };
+    return { rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
 });

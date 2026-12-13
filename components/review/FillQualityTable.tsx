@@ -55,7 +55,7 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                                 ...lines.map((l) => l.fill ? (
                                     <tr key={`f-${l.fill.id}`} className="border-t border-line" data-quality-fill={l.fill.id}>
                                         <td className="px-3.5 py-2">{l.fill.date}</td>
-                                        <td className="px-3.5 py-2 font-semibold">{l.fill.symbol}<span className="ms-1.5 text-[11px] font-normal text-faint">{l.fill.account === 'schwab' ? 'Schwab' : 'IBKR'}</span></td>
+                                        <td className="px-3.5 py-2 font-semibold">{l.fill.symbol}<span className="ms-1.5 text-[11px] font-normal text-faint">{view?.names?.[l.fill.account] ?? l.fill.account}</span></td>
                                         <td className="px-3.5 py-2 text-end">{l.fill.price.toFixed(2)}</td>
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsOpenPct)}</td>
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsTypicalPct)}</td>

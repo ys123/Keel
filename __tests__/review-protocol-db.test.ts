@@ -39,7 +39,7 @@ describe('protocol snapshots (B163)', () => {
     it('the panel view: six questions (R56 adds limitNet), the ledger withholding rate against the setting', async () => {
         const view = await getReviewProtocol({
             cycles: null, behavior: null,
-            annual: { valuationDate: '2026-12-09', sinceOpen: { schwab: null, ibkr: null, all: null }, years: [
+            annual: { valuationDate: '2026-12-09', scopes: ['schwab', 'ibkr', 'all'], names: {}, sinceOpen: { schwab: null, ibkr: null, all: null }, years: [
                 { distributionsGrossCents: 10_000, withheldCents: 0 }, { distributionsGrossCents: 10_000, withheldCents: 0 },
             ] as never },
         });

@@ -29,8 +29,9 @@ export async function writeImport(userId: string, input: {
     });
     const importId = String(record._id);
     const strip = <T extends { kind: string }>(row: T) => { const { kind, ...rest } = row; void kind; return rest; };
-    const fills = fresh.filter((r) => r.kind === 'fill').map((r) => ({ ...strip(r), userId, importId }));
-    const flows = fresh.filter((r) => r.kind === 'cash_flow').map((r) => ({ ...strip(r), userId, importId }));
+    // R60: every row goes to the Portfolio the import is for (the parsers don't know the user's Portfolios)
+    const fills = fresh.filter((r) => r.kind === 'fill').map((r) => ({ ...strip(r), account: input.account, userId, importId }));
+    const flows = fresh.filter((r) => r.kind === 'cash_flow').map((r) => ({ ...strip(r), account: input.account, userId, importId }));
     // ordered:false + the unique index: a concurrent import of the same rows can't double one. What actually went in
     // is counted from the insert, so the import record and the reply don't claim rows another import wrote first.
     const insert = async (m: typeof Fill | typeof CashFlow, docs: object[]): Promise<number> => {

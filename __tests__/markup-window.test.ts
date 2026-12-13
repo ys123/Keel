@@ -152,7 +152,7 @@ describe('protocol v2 (B195)', () => {
         expect(cycleMarkupWindow({ d1: '2026-12-01', next: '2027-01-02' })).toBeNull();
         expect(cycleMarkupWindow({ d1: '2027-01-04', next: '2027-02-02' })).toBe(MARKUP_WINDOW);
         const r = (key: string, d1: string, next: string, timingUsd: number): CycleRow => ({
-            key, d1, next, account: 'schwab', symbol: 'QQQI', status: 'done', buys: 4, offPlan: 0, qty: 10, feesCents: 0, avgA: 50, avgB: 50,
+            key, d1, next, account: 'schwab', onPlan: true, symbol: 'QQQI', status: 'done', buys: 4, offPlan: 0, qty: 10, feesCents: 0, avgA: 50, avgB: 50,
             p1: 50, tradingDays: 20, timingUsd, splitVsLumpUsd: 1, markupWindow: cycleMarkupWindow({ d1, next }),
         });
         const groups = cycleTotalsByWindow([

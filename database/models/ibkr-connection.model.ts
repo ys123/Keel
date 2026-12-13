@@ -19,6 +19,8 @@ export interface IIbkrConnection {
     lastAdded?: number;
     // Cash Transactions types the last pull didn't know: the batch waits until each is classified
     paused: { action: string; count: number; example: string }[];
+    /** R60: the ibkr_flex Portfolio the pulls go to; missing = the migrated 'ibkr' one (connectionPortfolioId) */
+    portfolioId?: string;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -38,6 +40,7 @@ const IbkrConnectionSchema = new Schema<IIbkrConnection>(
         lastError: { type: String },
         lastAdded: { type: Number },
         paused: { type: [{ _id: false, action: String, count: Number, example: String }], default: [] },
+        portfolioId: { type: String },
     },
     { timestamps: true, collection: 'ibkr_connections' }
 );

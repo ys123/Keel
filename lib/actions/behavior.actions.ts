@@ -7,6 +7,7 @@ import { userPrefModel } from '@/database/models/user-pref.model';
 import { fillModel } from '@/database/models/ledger.model';
 import { requireUserId, requireUserIdForRead } from '@/lib/better-auth/auth';
 import { defaultCompare, readMarketState, type MarketState } from '@/lib/watch-store';
+import { roleAccount } from '@/lib/portfolio';
 
 const PATH = /^\/[A-Za-z0-9/_.-]{0,100}$/;
 const PROMPT_DAYS = 14;
@@ -72,7 +73,7 @@ export async function getRegretPrompt(): Promise<RegretPrompt | null> {
         const userId = await requireUserIdForRead();
         const db = await connectToDatabase();
         const since = new Date(Date.now() - PROMPT_DAYS * 24 * 3600_000).toISOString().slice(0, 10);
-        const fills = await fillModel(db).find({ userId, account: 'schwab', qty: { $gt: 0 }, effectiveDate: { $gte: since } }).sort({ effectiveDate: -1 }).limit(10).lean();
+        const fills = await fillModel(db).find({ userId, account: await roleAccount(userId, 'etf'), qty: { $gt: 0 }, effectiveDate: { $gte: since } }).sort({ effectiveDate: -1 }).limit(10).lean();
         if (!fills.length) return null;
         const answered = new Set((await behaviorEventModel(db).find({ userId, type: 'regret_score', ref: { $in: fills.map((f) => String(f._id)) } }, { ref: 1 }).lean()).map((e) => e.ref));
         const f = fills.find((x) => !answered.has(String(x._id)));
