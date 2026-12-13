@@ -411,7 +411,6 @@
     "marketDataHow": "最近完整交易日 {date}",
     "lastBar": "{date} · 收盘 {close} · {bars} 根日线",
     "noHistory": "还没有存储日线",
-    "okCount": "{ok}/{total} 正常",
     "keyUser": "你的 key",
     "keyServer": "服务器 key",
     "keyNone": "未设置",
@@ -462,7 +461,6 @@
     "storageRule_starter": "Starter：持仓和篮子必存，自选的才存（合计最多 {cap} 个），每个交易日收盘后更新",
     "storageCounts": "已存 {stored, number} 个代码，今天已更新 {updated, number} 个",
     "storageFull": "已达上限（{cap, number} 个）：新代码照常显示，不入库",
-    "storageList": "已存代码（{total} 个）",
     "storageOrigin": {
       "held": "持仓",
       "basket": "篮子",
@@ -473,7 +471,41 @@
     "pausedTag": "停更",
     "memoryOnly_starter": "Starter 最多存 {cap} 个代码，这个只临时显示、不入库",
     "memoryOnly_power": "已达上限（{cap, number} 个），这个只临时显示、不入库",
-    "fillRun": "日线补齐"
+    "fillRun": "日线补齐",
+    "bars": {
+      "updatedPill": "{updated}/{live} 今天已更新",
+      "filters": {
+        "all": "全部",
+        "held": "持仓",
+        "basket": "篮子",
+        "watchlist": "自选",
+        "viewed": "查过",
+        "paused": "停更",
+        "problems": "有问题",
+        "memory": "只临时显示"
+      },
+      "filterLabel": "按类别筛选",
+      "search": "搜索代码",
+      "cols": {
+        "symbol": "代码",
+        "origin": "来源",
+        "since": "开始存",
+        "last": "最新一根",
+        "close": "收盘",
+        "bars": "根数",
+        "state": "状态"
+      },
+      "stateOk": "正常",
+      "stateStale": "过期",
+      "range": "第 {from}–{to} 个，共 {total, number} 个",
+      "none": "没有符合的代码",
+      "prev": "上一页",
+      "next": "下一页",
+      "failed": "读取失败，稍后再试"
+    },
+    "healthOk": "正常",
+    "healthDown": "异常",
+    "healthNever": "还没响应过"
   },
   "ProfileForm": {
     "nameLabel": "姓名",

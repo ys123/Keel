@@ -1,3 +1,5 @@
+import { profileHref } from '@/lib/profile-tabs';
+
 // R52: the Overview status bar. One line per thing that needs handling, each linking to where it is handled; none when
 // all is well. Pure, so the three conditions can be tested without the page.
 
@@ -21,7 +23,7 @@ export function overviewStatus(input: StatusInput): StatusLine[] {
             ? { key: 'tokenExpired', href: broker }
             : { key: 'tokenExpiring', href: broker, days: input.ibkr.token.daysLeft });
     }
-    if (input.staleSymbols.length > 0) out.push({ key: 'stale', href: '/profile?tab=data#data-sources', symbols: [...input.staleSymbols] });
+    if (input.staleSymbols.length > 0) out.push({ key: 'stale', href: profileHref('daily-bars', { bars: 'problems' }), symbols: [...input.staleSymbols] });
     if (input.pendingEvents > 0) out.push({ key: 'events', href: '/ledger#pending-events', count: input.pendingEvents });
     return out;
 }

@@ -23,8 +23,8 @@ const TabSkeleton = () => (
 );
 
 // Only the open tab's data is read (R59)
-async function TabContent({ tab, userId }: { tab: ProfileTab; userId: string }) {
-    const data = await loadProfileTab(tab, userId);
+async function TabContent({ tab, userId, bars }: { tab: ProfileTab; userId: string; bars?: string }) {
+    const data = await loadProfileTab(tab, userId, { bars });
     switch (data.tab) {
         case 'plan': return <PlanTab data={data} />;
         case 'broker': return <BrokerTab data={data} />;
@@ -34,7 +34,7 @@ async function TabContent({ tab, userId }: { tab: ProfileTab; userId: string }) 
     }
 }
 
-export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string; bars?: string }> }) {
     const session = await getSession();
     if (!session?.user) redirect('/sign-in');
     const { user } = session;
@@ -50,7 +50,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
                 <ProfileTabBar />
                 <ProfileTabPanel>
                     <Suspense key={tab} fallback={<TabSkeleton />}>
-                        <TabContent tab={tab} userId={user.id} />
+                        <TabContent tab={tab} userId={user.id} bars={params.bars} />
                     </Suspense>
                 </ProfileTabPanel>
             </ProfileTabsProvider>

@@ -113,7 +113,7 @@ describe('R59 reads only the open tab (B224)', () => {
     });
     it('data reads API keys and market data only', async () => {
         await loadProfileTab('data', 'u1');
-        expect(spies.getMarketDataStatus).toHaveBeenCalledWith('u1');
+        expect(spies.getMarketDataStatus).toHaveBeenCalledWith('u1', { filter: undefined });
         expect(spies.getPolicyState).not.toHaveBeenCalled();
         expect(spies.listUserAccounts).not.toHaveBeenCalled();
     });

@@ -23,8 +23,9 @@ export async function loadBrokerTab() {
     const [ledger, ibkr, audit] = await Promise.all([getLedgerSummary(), getIbkrStatus(), getSecretAudit()]);
     return { ledger, ibkr, audit };
 }
-export async function loadDataTab(userId: string) {
-    const [apiKeys, marketData, pull] = await Promise.all([getApiKeyStatus(), getMarketDataStatus(userId), getPullStatus()]);
+// R62: `bars` opens the stored-bars table on a filter (the Overview's "stale" link opens it on problems)
+export async function loadDataTab(userId: string, bars?: string) {
+    const [apiKeys, marketData, pull] = await Promise.all([getApiKeyStatus(), getMarketDataStatus(userId, { filter: bars }), getPullStatus()]);
     return { apiKeys, marketData, pull };
 }
 export async function loadPrefsTab() {
@@ -43,11 +44,11 @@ export type ProfileTabData =
     | ({ tab: 'prefs' } & Awaited<ReturnType<typeof loadPrefsTab>>)
     | ({ tab: 'security' } & Awaited<ReturnType<typeof loadSecurityTab>>);
 
-export async function loadProfileTab(tab: ProfileTab, userId: string): Promise<ProfileTabData> {
+export async function loadProfileTab(tab: ProfileTab, userId: string, opts: { bars?: string } = {}): Promise<ProfileTabData> {
     switch (tab) {
         case 'plan': return { tab, ...(await loadPlanTab()) };
         case 'broker': return { tab, ...(await loadBrokerTab()) };
-        case 'data': return { tab, ...(await loadDataTab(userId)) };
+        case 'data': return { tab, ...(await loadDataTab(userId, opts.bars)) };
         case 'prefs': return { tab, ...(await loadPrefsTab()) };
         case 'security': return { tab, ...(await loadSecurityTab()) };
     }

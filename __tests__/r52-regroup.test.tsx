@@ -115,7 +115,7 @@ describe('Overview status bar (B180)', () => {
         const lines = overviewStatus({ ibkr: { connected: false }, staleSymbols: ['QQQI'], pendingEvents: 2 });
         expect(lines.map((l) => [l.key, l.href])).toEqual([
             ['brokerNotConnected', '/profile?tab=broker#broker-connection'],
-            ['stale', '/profile?tab=data#data-sources'],
+            ['stale', '/profile?tab=data&bars=problems#daily-bars'],
             ['events', '/ledger#pending-events'],
         ]);
         const html = render(lines);
