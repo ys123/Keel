@@ -34,7 +34,7 @@ export const profileData: ProfileData = {
         finnhub: 'server', canSave: true,
     },
     marketData: {
-        checkedAt: at, expected: '2026-12-04', symbols,
+        checkedAt: at, expected: '2026-12-04', symbols, lastFillRunAt: at,
         storage: { plan: 'starter', cap: 30, stored: 19, updatedToday: 13, full: false },
         health: {
             tiingo: { lastSuccessAt: at, lastFailureAt: null, lastError: null },

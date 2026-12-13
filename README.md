@@ -86,7 +86,8 @@
 # IBKR Flex 每日拉取（美股收盘后）
 0 9 * * * /mnt/nvme0n1p1/openstock/scripts/ibkr-sync.sh >> /mnt/nvme0n1p1/openstock/backups/ibkr-sync.log 2>&1
 # 日线补齐：所有已存代码（规则见 docs/USER_GUIDE.md#data-storage）
-0 6 * * * /mnt/nvme0n1p1/openstock/scripts/sync-bars.sh >> /mnt/nvme0n1p1/openstock/backups/sync-bars.log 2>&1
+# 09:30 新加坡时间 = 美东 20:30（冬令时）/ 21:30（夏令时）：Tiingo 文档说大多数日线 17:30 EST 可用，交易所的更正最晚到 20:00 EST
+30 9 * * * /mnt/nvme0n1p1/openstock/scripts/sync-bars.sh >> /mnt/nvme0n1p1/openstock/backups/sync-bars.log 2>&1
 ```
 
 - **IBKR**：在 Client Portal 建一个 Activity Flex Query，格式 XML，包含 Trades、Cash Transactions、Open Positions、Cash Report、Corporate Actions 五部分，区间选 Last 30 Calendar Days。然后开启 Flex Web Service，拿到令牌。在 Profile → 券商连接 → IBKR 填入令牌、Query ID 和到期日，保存时要输密码。

@@ -15,6 +15,7 @@ import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
 import { getLedger, type LedgerView } from '@/lib/actions/ledger.actions';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrSyncControls from '@/components/ibkr/IbkrSyncControls';
+import CronLastRun from '@/components/CronLastRun';
 import { basketInForce } from '@/lib/market/is-fund';
 import { formatCents } from '@/lib/ledger/money';
 import { getLedgerPrices } from '@/lib/ledger/prices';
@@ -83,6 +84,7 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
 export default async function LedgerPage() {
     const t = await getTranslations('LedgerPage');
     const tIbkr = await getTranslations('Ibkr');
+    const tCron = await getTranslations('CronLastRun');
     const locale = await getLocale();
     // R56: the fill quality marker on each buy (the same numbers as /performance; stored IEX averages only, no fetch)
     const [schwab, ibkr, ibkrStatus, pendingEvents, stockSymbols, quality] = await Promise.all([getLedger('schwab'), getLedger('ibkr'), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null)]);
@@ -167,7 +169,7 @@ export default async function LedgerPage() {
             <h2 id="ibkr" className="section-title mt-2 px-1">IBKR</h2>
             {holdingsPanel(ibkr, ibkrValue)}
             <div className="grid items-start gap-3 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
-                <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? t('ibkrPullSub') : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
+                <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? <CronLastRun at={ibkrStatus.lastSyncAt} usual={tCron('ibkrTime')} /> : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
                     <div className="p-4">
                         <IbkrSyncControls status={ibkrStatus} upload />
                     </div>

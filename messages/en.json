@@ -263,7 +263,6 @@
       "schwab": "Charles Schwab {value}"
     },
     "ibkrPullTitle": "Automatic pull",
-    "ibkrPullSub": "Pulled daily at 09:00 Singapore time",
     "ibkrNotConnected": "Not connected: add the Flex token and Query ID in Profile → Broker connection",
     "reconcileTitleIbkr": "Check against IBKR",
     "notReconciledThisMonth": "Not reconciled this month: nothing imported and no statement entered this month.",
@@ -430,7 +429,7 @@
     "lastFailure": "failed {time} ({error})",
     "tiingoUsage": "Requests: {hour}/{hourly} this hour · {day}/{daily} in 24 h",
     "ibkr": "Interactive Brokers",
-    "ibkrHow": "Flex Web Service: pulled every day at 09:00 Singapore time; no username or password stored",
+    "ibkrHow": "Flex Web Service: pulled daily by the router's scheduled job (usually 09:00 Singapore time); no username or password stored",
     "ibkrOk": "Last pull OK",
     "ibkrFailed": "Last pull failed",
     "waitingFill": "Waiting for the next fill",
@@ -473,7 +472,8 @@
     "storedSince": "stored since {date}",
     "pausedTag": "paused",
     "memoryOnly_starter": "Starter stores at most {cap} symbols: this one is shown, not stored",
-    "memoryOnly_power": "Cap reached ({cap, number}): this one is shown, not stored"
+    "memoryOnly_power": "Cap reached ({cap, number}): this one is shown, not stored",
+    "fillRun": "Daily-bar fill"
   },
   "ProfileForm": {
     "nameLabel": "Name",
@@ -573,8 +573,14 @@
   },
   "DataFreshness": {
     "live": "Live · 15s",
-    "asOf": "As of {time} · refreshed hourly",
-    "delayed": "Delayed · refreshed hourly"
+    "stream": "Live · Tiingo IEX",
+    "finnhub": "As of {time} · Finnhub, cached up to 1 hour",
+    "finnhubNoTime": "Finnhub quote, cached up to 1 hour",
+    "close": "{date} close",
+    "closeNoDate": "After the close",
+    "infoLabel": "Where prices come from",
+    "infoStream": "During US regular hours, with a Tiingo key and the stream connected, prices are Tiingo's IEX last trades. IEX is a single exchange, so it can differ by a few cents from your broker's consolidated price. When the stream drops, Finnhub quotes take over.",
+    "infoFinnhub": "Finnhub quotes are cached on the server for up to an hour: the first view after that shows the old value and fetches a new one in the background, so a page nobody opened for a while can show a price older than an hour. After the close and at weekends the last session's close is shown."
   },
   "Errors": {
     "signUpFailed": "Sign up failed",
@@ -1509,5 +1515,13 @@
     "toc": "Contents",
     "enNote": "This guide is written in Chinese; an English edition would live in docs/USER_GUIDE.en.md.",
     "back": "Back to Overview"
+  },
+  "CronLastRun": {
+    "usual": "Usually daily at {time}, run by the router's scheduled job",
+    "never": "Not run yet (usually daily at {time}, run by the router's scheduled job)",
+    "last": "Last {when} (usually daily at {time}, run by the router's scheduled job)",
+    "late": "Not run for over a day: check the router's crontab",
+    "ibkrTime": "09:00 Singapore time",
+    "barsTime": "09:30 Singapore time"
   }
 }

@@ -400,6 +400,20 @@ SEC 要求每个自动访问 EDGAR 的程序注明联系人。事件采集会把
 
 Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个股利润表），用途和额度见[数据来源和额度](#formula-sources)。2026-12-05 去掉了 Yahoo、Twelve Data、Business Quant、Adanos、AlphAI；2026-12-09 去掉 TradingView 嵌入组件。
 
+### 价格旁边的刷新说明 {#data-freshness}
+
+自选页标题下、个股页价格旁的小字，按价格**实际**从哪来显示（2026-12-13 起，之前写死“每小时刷新”，不准确）：
+
+| 情况 | 显示 | 说明 |
+|---|---|---|
+| 美股盘中，有 Tiingo key，推送连上 | 实时 · Tiingo IEX（绿点） | IEX 是单一交易所的成交价，和券商显示的综合价可能差几美分；推送断开时自动退回下一种 |
+| 盘中，只有 Finnhub 报价 | 截至 {时间} · Finnhub，最多缓存 1 小时 | 服务器缓存 1 小时，过期后第一次打开先显示旧值、后台再取，所以很久没人打开时可能比 1 小时还旧 |
+| 收盘后、周末、休市日 | {日期} 收盘价 | 没有任何报价时不显示日期 |
+
+部署时设 `NEXT_PUBLIC_OPENSTOCK_DATA_MODE=realtime` 才会出现“实时 · 15 秒”（每 15 秒轮询），默认 `cached` 不会。
+
+定时任务（[定时任务](#cron)）的“上次运行时间”显示在账本 → 自动拉取的副标题和 Profile → 数据源状态 → 日线补齐：App 自己不知道路由器 crontab 有没有按时跑，所以只显示上次运行的时间；超过 26 小时没跑时红字提示“检查路由器 crontab”。
+
 ### MongoDB 集合 {#collections}
 
 | 集合 | 存什么 | 谁写 | 谁读 |
@@ -424,7 +438,7 @@ Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个�
 路由器 crontab 两条（新加坡时间），都用 `.env` 里的 `CRON_SECRET` 调用接口：
 
 - `ibkr-sync.sh`：每天 09:00，`POST /api/ledger/ibkr-sync`，拉 IBKR Flex 最近 30 天。
-- `sync-bars.sh`：每天 06:00，`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码（Starter 每次最多 20 个请求，Power 每次最多 2,000 个）。
+- `sync-bars.sh`：每天 09:30（2026-12-13 从 06:00 改来：Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST；06:00 新加坡时间在冬令时只是美东 17:00，太早。09:30 = 美东 20:30 / 夏令时 21:30），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码（Starter 每次最多 20 个请求，Power 每次最多 2,000 个）。
 - 另外 `backup-mongo.sh` 每天 03:00 备份 MongoDB，`restore-check.sh` 做恢复演练（见 README）。
 
 ### 密钥怎么存 {#secrets}
@@ -510,6 +524,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
+| 第十批 R64（2026-12-13） | 刷新说明按实际来源显示（[刷新说明](#data-freshness)）；定时任务显示上次运行时间，超过 26 小时警告；日线补齐 crontab 改到 09:30 | 见第十批 |
 | 提示框文字修复（2026-12-13） | 所有 ⓘ 弹出框的字原来几乎看不见（用了背景色当字色），改成亮白字、加深边框；测试防止再用背景色当字色 | #100 |
 | 第九批审查（2026-12-11） | 查过但没有日线的代码移出存储名单；IEX 均价请求失败不再记死；账本页不等 Tiingo；不入库代码取够限价窗口的日线；复盘页、账本页并行读取 | #98 |
 | 限价窗口路由器复核（2026-12-11） | 用路由器日线重跑 QQQ 回测，结论仍是 500（[回测](#formula-markup-window)）；QQQI 也选 500；修回测脚本漏读第一个代码的错 | #99 |

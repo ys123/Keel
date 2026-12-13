@@ -13,7 +13,7 @@ import NamedListTabs from '@/components/watchlist/NamedListTabs';
 import NamedListTable from '@/components/watchlist/NamedListTable';
 import AddToListButton from '@/components/watchlist/AddToListButton';
 import Panel from '@/components/Panel';
-import { LocalizedDataFreshness } from '@/components/DataFreshness';
+import { FreshnessProvider, ReportedDataFreshness } from '@/components/DataFreshness';
 import { SearchButton } from '@/components/SearchCommand';
 import FocusNotice from '@/components/FocusNotice';
 import { getFocusMode } from '@/lib/actions/behavior.actions';
@@ -67,12 +67,12 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
     const listOptions = lists.map(({ id, name }) => ({ id, name }));
 
     return (
-        <>
+        <FreshnessProvider>
             <header className="page-head">
                 <div>
                     <h1 className="page-title">{t('title')}</h1>
                     <p className="page-sub num flex flex-wrap items-center gap-x-2">
-                        {t('symbolCount', { count: symbols.length })} <span aria-hidden>·</span> <LocalizedDataFreshness />
+                        {t('symbolCount', { count: symbols.length })} <span aria-hidden>·</span> <ReportedDataFreshness />
                     </p>
                 </div>
                 <SearchButton className="btn btn-primary"><Plus /> {t('addSymbol')}</SearchButton>
@@ -103,6 +103,6 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
                     <AlertsPanel alerts={alerts} />
                 </Panel>
             </div>
-        </>
+        </FreshnessProvider>
     );
 }

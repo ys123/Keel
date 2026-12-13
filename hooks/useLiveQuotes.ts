@@ -36,9 +36,16 @@ export function mergeQuotes(previous: Quotes, next: Quotes): Quotes {
 // Live prices for the symbols on screen, from two sources laid over the server-rendered quote:
 // - Tiingo's IEX WebSocket through /api/quotes/stream (Server-Sent Events), when a Tiingo key is set, in any mode;
 // - realtime mode only: polling the shared /api/quotes cache every 15 seconds while the tab is visible.
-// In cached mode without a Tiingo key prices come from the server render and refresh hourly for everyone.
+// In cached mode without a Tiingo key prices come from the server render (Finnhub, cached up to an hour, stale-while-revalidate).
 export function useLiveQuotes(symbols: string[], intervalMs = 15_000) {
+    return useLiveQuoteFeed(symbols, intervalMs).quotes;
+}
+
+// The same, plus whether the Tiingo stream is up right now (R64: the freshness label says "live" only then)
+export function useLiveQuoteFeed(symbols: string[], intervalMs = 15_000): { quotes: Quotes; streaming: boolean } {
     const [quotes, setQuotes] = useState<Quotes>({});
+    // The symbol set whose stream is up now: a new set starts as not streaming until its own stream says so
+    const [streamingKey, setStreamingKey] = useState<string | null>(null);
     const key = symbols.join(",");
 
     useEffect(() => {
@@ -54,15 +61,24 @@ export function useLiveQuotes(symbols: string[], intervalMs = 15_000) {
                 retry = null;
                 if (cancelled) return;
                 source = new EventSource(`/api/quotes/stream?symbols=${encodeURIComponent(key)}`);
-                source.addEventListener("status", () => { failures = 0; });
+                source.addEventListener("status", (ev) => {
+                    failures = 0;
+                    let up = true;
+                    try { up = JSON.parse((ev as MessageEvent<string>).data) !== "down"; } catch { /* a bare status counts as up */ }
+                    if (!cancelled) setStreamingKey(up ? key : null);
+                });
                 source.addEventListener("quotes", (ev) => {
                     try {
                         const next = JSON.parse((ev as MessageEvent<string>).data) as Quotes;
                         for (const q of Object.values(next)) if (q) q.src = 'tiingo';
-                        if (!cancelled) setQuotes((previous) => mergeQuotes(previous, next));
+                        if (!cancelled) {
+                            setQuotes((previous) => mergeQuotes(previous, next));
+                            setStreamingKey(key);
+                        }
                     } catch { /* ignore a malformed event */ }
                 });
                 source.onerror = () => {
+                    if (!cancelled) setStreamingKey(null);
                     // CLOSED: the server said no (204, 401, 429); CONNECTING: the browser is already retrying
                     if (source?.readyState !== EventSource.CLOSED || cancelled || retry) return;
                     if (++failures < STREAM_MAX_FAILURES) retry = setTimeout(open, STREAM_RETRY_MS);
@@ -101,5 +117,5 @@ export function useLiveQuotes(symbols: string[], intervalMs = 15_000) {
         };
     }, [key, intervalMs]);
 
-    return quotes;
+    return { quotes, streaming: !!key && streamingKey === key };
 }

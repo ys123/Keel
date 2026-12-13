@@ -6,6 +6,7 @@ import 'server-only';
 
 import { connectToDatabase } from '@/database/mongoose';
 import { fillModel } from '@/database/models/ledger.model';
+import { providerEventModel } from '@/database/models/provider-event.model';
 import { marketBarStatusModel, type BarFailureReason } from '@/database/models/market-bar-status.model';
 import { watchlistModel } from '@/database/models/watchlist.model';
 import { getStoredLatest, getStoreState, type StoreOrigin } from '@/lib/market/daily-bars';
@@ -48,7 +49,19 @@ export type MarketDataStatus = {
     health: Record<DataProvider, ProviderHealth>;
     tiingoUsage: { hour: number; day: number; hourlyBudget: number; dailyBudget: number; plan: TiingoPlan };
     keys: { tiingo: KeySource; alphavantage: KeySource; finnhub: 'server' | 'none' };
+    /** R64: when the daily-bar fill (router crontab → /api/market/sync-bars) last ran; null = never in the last 30 days. */
+    lastFillRunAt: string | null;
 };
+
+async function lastFillRun(): Promise<string | null> {
+    try {
+        const db = await connectToDatabase();
+        const row = await providerEventModel(db).findOne({ provider: 'tiingo', job: 'sync-bars' }, { at: 1, _id: 0 }).sort({ at: -1 }).lean();
+        return row ? new Date(row.at).toISOString() : null;
+    } catch {
+        return null;
+    }
+}
 
 async function keySource(userId: string, provider: 'tiingo' | 'alphavantage'): Promise<KeySource> {
     const stored = await readStoredKey(userId, provider).catch(() => ({ state: 'none' as const }));
@@ -110,7 +123,7 @@ export async function getMarketDataStatus(userId: string): Promise<MarketDataSta
     const listed = [...live, ...paused];
     const now = new Date();
     const expected = assessFreshness(null, now).expected;
-    const [latest, tiingo, alphavantage, health, , notes, plan, fresh] = await Promise.all([
+    const [latest, tiingo, alphavantage, health, , notes, plan, fresh, lastFillRunAt] = await Promise.all([
         getStoredLatest(listed),
         keySource(userId, 'tiingo'),
         keySource(userId, 'alphavantage'),
@@ -119,6 +132,7 @@ export async function getMarketDataStatus(userId: string): Promise<MarketDataSta
         barStatuses(listed),
         tiingoCredentialsFor(userId).then((c) => c.plan, () => 'starter' as const),
         updatedToday([...state.stored.keys()], expected),
+        lastFillRun(),
     ]);
     const pausedSet = new Set(paused);
     const symbols: SymbolDataStatus[] = listed.map((symbol): SymbolDataStatus => {
@@ -152,5 +166,6 @@ export async function getMarketDataStatus(userId: string): Promise<MarketDataSta
         health,
         tiingoUsage: getTiingoUsage(Date.now(), plan),
         keys: { tiingo, alphavantage, finnhub },
+        lastFillRunAt,
     };
 }

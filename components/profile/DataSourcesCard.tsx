@@ -1,5 +1,6 @@
 import { useLocale, useTranslations } from 'next-intl';
 import InfoTip from '@/components/ui/info-tip';
+import CronLastRun from '@/components/CronLastRun';
 import { CandlestickChart, Coins, LineChart, Waypoints } from 'lucide-react';
 import type { MarketDataStatus, SymbolDataStatus } from '@/lib/market/data-status';
 
@@ -9,6 +10,7 @@ import type { MarketDataStatus, SymbolDataStatus } from '@/lib/market/data-statu
 // always show under the summary.
 export default function DataSourcesCard({ status }: { status: MarketDataStatus }) {
     const t = useTranslations('BrokerConnectionCard');
+    const tCron = useTranslations('CronLastRun');
     const locale = useLocale();
     const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     // Kept up to date (not paused, not shown from memory only)
@@ -75,6 +77,7 @@ export default function DataSourcesCard({ status }: { status: MarketDataStatus }
                 <div className="min-w-0 flex-1">
                     <p className="font-semibold" data-testid="storage-rule">{t(`storageRule_${st.plan}`, { cap: st.cap })}</p>
                     <p className="text-[12px] text-faint tabular-nums">{t('storageCounts', { stored: st.stored, updated: st.updatedToday })} · {t('marketDataHow', { date: status.expected })}</p>
+                    <p className="text-[12px] text-faint" data-testid="fill-run">{t('fillRun')} · <CronLastRun at={status.lastFillRunAt} usual={tCron('barsTime')} /></p>
                     {st.full && <p className="text-[12px] text-down" data-testid="storage-full">{t('storageFull', { cap: st.cap })}</p>}
                     {problems.length > 0 && <ul className="mt-1.5 grid gap-0.5 text-[12px] tabular-nums" data-testid="bars-problems">{problems.map(line)}</ul>}
                     {status.symbols.length > 0 && (

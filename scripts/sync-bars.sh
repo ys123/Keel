@@ -2,7 +2,7 @@
 # Daily-bar fill for the self-hosted router (R18). POSIX sh, so it runs under OpenWrt's BusyBox ash. Standalone: it
 # needs no other file from scripts/, and works from any directory (cron starts in /).
 #
-#   0 6 * * * /mnt/nvme0n1p1/openstock/scripts/sync-bars.sh >> /mnt/nvme0n1p1/openstock/backups/sync-bars.log 2>&1
+#   30 9 * * * /mnt/nvme0n1p1/openstock/scripts/sync-bars.sh >> /mnt/nvme0n1p1/openstock/backups/sync-bars.log 2>&1
 #
 # Calls POST /api/market/sync-bars with CRON_SECRET, so every stored symbol (R54: Starter = holdings, basket and
 # watchlists, 30 in all; Power = every symbol looked at, up to 2,000) has its daily bars updated even if no page has

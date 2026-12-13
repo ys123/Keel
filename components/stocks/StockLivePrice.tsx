@@ -3,11 +3,11 @@
 import ChangePill from "@/components/ChangePill";
 import { LocalizedDataFreshness } from "@/components/DataFreshness";
 import PriceFlash from "@/components/PriceFlash";
-import { useLiveQuotes, type LiveQuote } from "@/hooks/useLiveQuotes";
+import { useLiveQuoteFeed, type LiveQuote } from "@/hooks/useLiveQuotes";
 import { formatPrice } from "@/lib/utils";
 
 const StockLivePrice = ({ symbol, initial, currency }: { symbol: string; initial: LiveQuote | null; currency: string }) => {
-    const live = useLiveQuotes([symbol]);
+    const { quotes: live, streaming } = useLiveQuoteFeed([symbol]);
     const quote = live[symbol] ?? initial;
 
     return (
@@ -22,7 +22,7 @@ const StockLivePrice = ({ symbol, initial, currency }: { symbol: string; initial
                         {quote?.d != null ? `${quote.d > 0 ? '+' : ''}${quote.d.toFixed(2)}` : ''}
                     </span>
                 </span>
-                <LocalizedDataFreshness tradeTime={quote?.t} />
+                <LocalizedDataFreshness streaming={streaming} quoteTime={quote?.t} />
             </div>
         </div>
     );
