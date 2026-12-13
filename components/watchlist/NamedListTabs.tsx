@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Plus, Star, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { createWatchlistList, deleteWatchlistList, type WatchlistListSummary } from '@/lib/actions/watchlist-lists.actions';
 import { cn } from '@/lib/utils';
+import { useListSwitch } from './ListSwitch';
 
 // Tabs across the starred list and the named ones. The selection lives in the URL (?list=…), so the
 // panel below can stay a server component and fetch quotes for the one list being looked at.
@@ -24,7 +25,16 @@ export default function NamedListTabs({
     const t = useTranslations('NamedLists');
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
+    const sw = useListSwitch(activeId);
+    const selected = sw.activeId;
     const active = lists.find((l) => l.id === activeId) ?? null;
+    // A plain click switches inside a transition; a modified click (new tab) keeps the link's own behaviour
+    const onTab = (id: string | null) => (e: React.MouseEvent) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        sw.select(id);
+    };
+    const spinner = (id: string | null) => sw.pending && selected === id ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null;
 
     const create = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -67,13 +77,13 @@ export default function NamedListTabs({
 
     return (
         <div className="flex flex-wrap items-center gap-1.5 px-1 pb-1">
-            <Link href="/watchlist" className={cn('pill h-8', !activeId && 'is-up')}>
-                <Star className="size-3.5" /> {t('starred')} <span className="num">· {starredCount}</span>
+            <Link href="/watchlist" onClick={onTab(null)} aria-current={!selected ? 'page' : undefined} className={cn('pill h-8', !selected && 'is-up')}>
+                <Star className="size-3.5" /> {t('starred')} <span className="num">· {starredCount}</span>{spinner(null)}
             </Link>
 
             {lists.map((list) => (
-                <Link key={list.id} href={`/watchlist?list=${list.id}`} className={cn('pill h-8 max-w-full', activeId === list.id && 'is-up')}>
-                    <span dir="auto" className="truncate">{list.name}</span> <span className="num">· {list.count}</span>
+                <Link key={list.id} href={`/watchlist?list=${list.id}`} onClick={onTab(list.id)} aria-current={selected === list.id ? 'page' : undefined} className={cn('pill h-8 max-w-full', selected === list.id && 'is-up')}>
+                    <span dir="auto" className="truncate">{list.name}</span> <span className="num">· {list.count}</span>{spinner(list.id)}
                 </Link>
             ))}
 

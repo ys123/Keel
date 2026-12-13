@@ -4,13 +4,14 @@ import { getTranslations } from 'next-intl/server';
 import { getUserWatchlist } from '@/lib/actions/watchlist.actions';
 import { getUserAlerts } from '@/lib/actions/alert.actions';
 import { alertsEnabled } from '@/lib/market-data';
-import { getWatchlistData } from '@/lib/actions/finnhub.actions';
+import { getStoredWatchlistRows } from '@/lib/watchlist-rows';
 import { getWatchlistLists } from '@/lib/actions/watchlist-lists.actions';
 import { getDividendSnapshots } from '@/lib/actions/dividends.actions';
 import WatchlistTable from '@/components/watchlist/WatchlistTable';
 import AlertsPanel from '@/components/watchlist/AlertsPanel';
 import NamedListTabs from '@/components/watchlist/NamedListTabs';
 import NamedListTable from '@/components/watchlist/NamedListTable';
+import { ListSwitchBody, ListSwitchProvider } from '@/components/watchlist/ListSwitch';
 import AddToListButton from '@/components/watchlist/AddToListButton';
 import Panel from '@/components/Panel';
 import { FreshnessProvider, ReportedDataFreshness } from '@/components/DataFreshness';
@@ -31,17 +32,32 @@ const RowsSkeleton = ({ rows = 4 }: { rows?: number }) => (
     </div>
 );
 
-async function Symbols({ symbols, lists, notes }: { symbols: string[]; lists: { id: string; name: string }[]; notes: Record<string, string> }) {
+async function Symbols({ items, lists, notes }: { items: { symbol: string; company: string }[]; lists: { id: string; name: string }[]; notes: Record<string, string> }) {
+    const started = Date.now();
+    const symbols = items.map((i) => i.symbol);
+    // R65: database only; quotes, logos and market caps arrive in the browser
     const [rows, dividends, storage, tb] = await Promise.all([
-        getWatchlistData(symbols), getDividendSnapshots(symbols), getStoreState().catch(() => null), getTranslations('BrokerConnectionCard'),
+        getStoredWatchlistRows(items), getDividendSnapshots(symbols), getStoreState().catch(() => null), getTranslations('BrokerConnectionCard'),
     ]);
+    console.log(`[watchlist] list=starred rows=${rows.length} ms=${Date.now() - started}`);
     // R54: watchlist symbols past the plan's cap are shown but not stored; say so on their row
     const memoryOnly: Record<string, string> = {};
     if (storage) for (const s of storage.overflow) if (symbols.includes(s)) memoryOnly[s] = tb(`memoryOnly_${storage.plan}`, { cap: storage.cap });
     return <WatchlistTable initialRows={rows} lists={lists} dividends={dividends} notes={notes} memoryOnly={memoryOnly} />;
 }
 
-// DB reads render first; everything from Finnhub streams in behind skeletons.
+// Alerts (paused) read on their own, so they never hold up the table
+async function Alerts() {
+    const [alerts, t] = await Promise.all([getUserAlerts(), getTranslations('WatchlistPage')]);
+    const activeAlerts = alerts.filter((a: { triggered?: boolean }) => !a.triggered).length;
+    return (
+        <Panel title={t('alertsTitle')} sub={alertsEnabled ? t('alertsSubActive', { count: activeAlerts }) : t('alertsSubPaused')} className="self-start">
+            <AlertsPanel alerts={alerts} />
+        </Panel>
+    );
+}
+
+// Database reads only on the server (R65); quotes from Finnhub and the Tiingo stream arrive in the browser.
 export default async function WatchlistPage({ searchParams }: { searchParams: Promise<{ list?: string }> }) {
     if (await getFocusMode()) {
         const tw = await getTranslations('WatchlistPage');
@@ -52,16 +68,14 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
             </>
         );
     }
-    const [params, items, alerts, lists, t] = await Promise.all([
+    const [params, items, lists, t] = await Promise.all([
         searchParams,
         getUserWatchlist(),
-        getUserAlerts(),
         getWatchlistLists(),
         getTranslations('WatchlistPage'),
     ]);
     const symbols: string[] = items.map((item: { symbol: string }) => item.symbol);
     const notes: Record<string, string> = Object.fromEntries(items.filter((i: { note?: string }) => i.note).map((i: { symbol: string; note: string }) => [i.symbol, i.note]));
-    const activeAlerts = alerts.filter((a: { triggered?: boolean }) => !a.triggered).length;
     // The selection lives in the URL, so a list is linkable and the table below can be a server component.
     const active = lists.find((list) => list.id === params.list) ?? null;
     const listOptions = lists.map(({ id, name }) => ({ id, name }));
@@ -86,22 +100,26 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
                         sub={t('symbolsSub')}
                         action={active ? <AddToListButton listId={active.id} listName={active.name} /> : undefined}
                     >
-                        <NamedListTabs lists={lists} activeId={active?.id ?? null} starredCount={symbols.length} />
-                        {active ? (
-                            <Suspense fallback={<RowsSkeleton rows={Math.max(1, Math.min(active.count, 6))} />}>
-                                <NamedListTable listId={active.id} listName={active.name} symbols={active.symbols} />
-                            </Suspense>
-                        ) : (
-                            <Suspense fallback={<RowsSkeleton rows={Math.max(1, Math.min(symbols.length, 6))} />}>
-                                <Symbols symbols={symbols} lists={listOptions} notes={notes} />
-                            </Suspense>
-                        )}
+                        <ListSwitchProvider activeId={active?.id ?? null}>
+                            <NamedListTabs lists={lists} activeId={active?.id ?? null} starredCount={symbols.length} />
+                            <ListSwitchBody>
+                                {active ? (
+                                    <Suspense key={active.id} fallback={<RowsSkeleton rows={Math.max(1, Math.min(active.count, 6))} />}>
+                                        <NamedListTable listId={active.id} listName={active.name} symbols={active.symbols} />
+                                    </Suspense>
+                                ) : (
+                                    <Suspense key="starred" fallback={<RowsSkeleton rows={Math.max(1, Math.min(symbols.length, 6))} />}>
+                                        <Symbols items={items.map((i: { symbol: string; company?: string }) => ({ symbol: i.symbol, company: i.company ?? i.symbol }))} lists={listOptions} notes={notes} />
+                                    </Suspense>
+                                )}
+                            </ListSwitchBody>
+                        </ListSwitchProvider>
                     </Panel>
                 </div>
 
-                <Panel title={t('alertsTitle')} sub={alertsEnabled ? t('alertsSubActive', { count: activeAlerts }) : t('alertsSubPaused')} className="self-start">
-                    <AlertsPanel alerts={alerts} />
-                </Panel>
+                <Suspense fallback={<Panel title={t('alertsTitle')} className="self-start"><RowsSkeleton rows={2} /></Panel>}>
+                    <Alerts />
+                </Suspense>
             </div>
         </FreshnessProvider>
     );

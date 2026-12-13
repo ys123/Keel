@@ -27,7 +27,9 @@
       "dividendYield": "股息率",
       "nextExDate": "下次除息日"
     },
-    "estimatedHint": "估计值，尚未公布"
+    "estimatedHint": "估计值，尚未公布",
+    "storedClose": "{date} 收盘",
+    "storedCloseHint": "已存的最近收盘价，报价到了会替换"
   },
   "AuthLayout": {
     "testimonialQuote": "“对我来说，OpenStock 不只是又一个股票 App。它让人们在市场中看得清、拿得住主意，没有门槛，也不用订阅。”",
@@ -580,7 +582,8 @@
     "closeNoDate": "收盘后",
     "infoLabel": "价格从哪来",
     "infoStream": "美股盘中、有 Tiingo key 并且推送连上时，价格是 Tiingo 的 IEX 实时成交价。IEX 是单一交易所，和券商显示的综合价可能差几美分。推送断开时自动退回 Finnhub 报价。",
-    "infoFinnhub": "Finnhub 报价在服务器上最多缓存 1 小时：过期后第一次打开先显示旧值，后台再取新的，所以很久没人打开时，显示的价格可能比 1 小时还旧。收盘后和周末显示最近一个交易日的收盘价。"
+    "infoFinnhub": "Finnhub 报价在服务器上最多缓存 1 小时：过期后第一次打开先显示旧值，后台再取新的，所以很久没人打开时，显示的价格可能比 1 小时还旧。收盘后和周末显示最近一个交易日的收盘价。",
+    "infoLists": "星标列表和命名列表用同一套：先显示数据库里的名字和已存收盘价，报价随后补上，盘中都接 Tiingo 推送。"
   },
   "Errors": {
     "signUpFailed": "注册失败",
