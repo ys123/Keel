@@ -27,7 +27,9 @@
       "dividendYield": "Yield",
       "nextExDate": "Next ex-div"
     },
-    "estimatedHint": "Estimated, not declared yet"
+    "estimatedHint": "Estimated, not declared yet",
+    "storedClose": "{date} close",
+    "storedCloseHint": "Newest stored close; replaced when a quote arrives"
   },
   "AuthLayout": {
     "testimonialQuote": "“For me, OpenStock isn’t just another stock app. It’s about giving people clarity and control in the market, without barriers or subscriptions.”",
@@ -580,7 +582,8 @@
     "closeNoDate": "After the close",
     "infoLabel": "Where prices come from",
     "infoStream": "During US regular hours, with a Tiingo key and the stream connected, prices are Tiingo's IEX last trades. IEX is a single exchange, so it can differ by a few cents from your broker's consolidated price. When the stream drops, Finnhub quotes take over.",
-    "infoFinnhub": "Finnhub quotes are cached on the server for up to an hour: the first view after that shows the old value and fetches a new one in the background, so a page nobody opened for a while can show a price older than an hour. After the close and at weekends the last session's close is shown."
+    "infoFinnhub": "Finnhub quotes are cached on the server for up to an hour: the first view after that shows the old value and fetches a new one in the background, so a page nobody opened for a while can show a price older than an hour. After the close and at weekends the last session's close is shown.",
+    "infoLists": "Starred and named lists work the same way: names and stored closes show first, quotes follow, and both take the Tiingo stream during market hours."
   },
   "Errors": {
     "signUpFailed": "Sign up failed",

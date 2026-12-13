@@ -48,7 +48,7 @@ function useLabels(): Labels {
         finnhubNoTime: t('finnhubNoTime'),
         close: (date) => t('close', { date }),
         closeNoDate: t('closeNoDate'),
-        info: [t('infoStream'), t('infoFinnhub')],
+        info: [t('infoStream'), t('infoFinnhub'), t('infoLists')],
         infoLabel: t('infoLabel'),
     };
 }
