@@ -11,6 +11,9 @@ import PolicyCard from '@/components/profile/PolicyCard';
 import SecEmailCard from '@/components/profile/SecEmailCard';
 import FundingDayCard from '@/components/profile/FundingDayCard';
 import WithholdingCard from '@/components/profile/WithholdingCard';
+import MarketClosuresCard from '@/components/profile/MarketClosuresCard';
+import StockPlansCard from '@/components/profile/StockPlansCard';
+import type { StockPanel } from '@/lib/actions/stock-plan.actions';
 import type { ComponentProps } from 'react';
 import type { MarketDataStatus } from '@/lib/market/data-status';
 import type { IbkrStatus } from '@/lib/actions/ibkr.actions';
@@ -24,6 +27,8 @@ export type ProfileData = {
     policy: PolicyState;
     funding: FundingState;
     withholding: number;
+    stockPlans: StockPanel[];
+    closures: string[];
     ledger: LedgerSummary;
     ibkr: IbkrStatus;
     apiKeys: ComponentProps<typeof ApiKeysCard>['status'];
@@ -37,10 +42,13 @@ export type ProfileData = {
 // R59: Profile's content, one component per horizontal tab (the two columns of R11/R16/R52 are gone). Every Panel keeps
 // its id, so old anchors still find their block.
 
-export function PlanTab({ data }: { data: { policy: PolicyState; funding: FundingState; withholding: number } }) {
+// R66: every setting is changed here; other pages show a read-only line with a link back (stock plans and extra
+// closed days moved here from the stock page and the order card)
+export function PlanTab({ data }: { data: { policy: PolicyState; funding: FundingState; withholding: number; stockPlans: StockPanel[]; closures: string[]; openStock?: string } }) {
     const t = useTranslations('ProfilePage');
     const tFunding = useTranslations('FundingDay');
     const tWithholding = useTranslations('Withholding');
+    const tClosures = useTranslations('MarketClosures');
     return (
         <>
             <Panel id="policy" title={t('policyTitle')} info={t('policySub')}>
@@ -49,6 +57,12 @@ export function PlanTab({ data }: { data: { policy: PolicyState; funding: Fundin
             <Panel id="funding-day" title={t('fundingTitle')} guide="profile-funding-day" info={<><TipText>{tFunding('help')}</TipText><TipText>{tWithholding('help')}</TipText></>}>
                 <FundingDayCard state={data.funding} />
                 <WithholdingCard initial={data.withholding} />
+            </Panel>
+            <Panel id="stock-plans" title={t('stockPlansTitle')} info={t('stockPlansSub')} guide="profile-stock-plans">
+                <StockPlansCard panels={data.stockPlans} open={data.openStock} />
+            </Panel>
+            <Panel id="market-closures" title={tClosures('title')} info={t('marketClosuresSub')} guide="profile-market-closures">
+                <MarketClosuresCard initial={data.closures} />
             </Panel>
         </>
     );

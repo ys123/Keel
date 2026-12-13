@@ -7,6 +7,8 @@ import { getFundingState } from '@/lib/actions/funding.actions';
 import { getWithholdingRate } from '@/lib/actions/chart.actions';
 import { getSecContactEmail } from '@/lib/actions/events.actions';
 import { getPolicyState } from '@/lib/actions/policy.actions';
+import { getStockPlanPanels } from '@/lib/actions/stock-plan.actions';
+import { getMarketClosures } from '@/lib/actions/market-closures.actions';
 import { getFocusHidesMarket, getFocusMode } from '@/lib/actions/behavior.actions';
 import { getApiKeyStatus } from '@/lib/actions/api-keys.actions';
 import { getPullStatus } from '@/lib/actions/pull.actions';
@@ -15,9 +17,11 @@ import { getLedgerSummary } from '@/lib/actions/ledger.actions';
 import { getIbkrStatus, getSecretAudit } from '@/lib/actions/ibkr.actions';
 import type { ProfileTab } from '@/lib/profile-tabs';
 
-export async function loadPlanTab() {
-    const [policy, funding, withholding] = await Promise.all([getPolicyState(), getFundingState(), getWithholdingRate()]);
-    return { policy, funding, withholding };
+export async function loadPlanTab(openStock?: string) {
+    const [policy, funding, withholding, stockPlans, closures] = await Promise.all([
+        getPolicyState(), getFundingState(), getWithholdingRate(), getStockPlanPanels(), getMarketClosures(),
+    ]);
+    return { policy, funding, withholding, stockPlans, closures, ...(openStock ? { openStock: openStock.toUpperCase().slice(0, 10) } : {}) };
 }
 export async function loadBrokerTab() {
     const [ledger, ibkr, audit] = await Promise.all([getLedgerSummary(), getIbkrStatus(), getSecretAudit()]);
@@ -44,9 +48,9 @@ export type ProfileTabData =
     | ({ tab: 'prefs' } & Awaited<ReturnType<typeof loadPrefsTab>>)
     | ({ tab: 'security' } & Awaited<ReturnType<typeof loadSecurityTab>>);
 
-export async function loadProfileTab(tab: ProfileTab, userId: string, opts: { bars?: string } = {}): Promise<ProfileTabData> {
+export async function loadProfileTab(tab: ProfileTab, userId: string, opts: { bars?: string; stock?: string } = {}): Promise<ProfileTabData> {
     switch (tab) {
-        case 'plan': return { tab, ...(await loadPlanTab()) };
+        case 'plan': return { tab, ...(await loadPlanTab(opts.stock)) };
         case 'broker': return { tab, ...(await loadBrokerTab()) };
         case 'data': return { tab, ...(await loadDataTab(userId, opts.bars)) };
         case 'prefs': return { tab, ...(await loadPrefsTab()) };
