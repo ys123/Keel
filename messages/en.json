@@ -138,7 +138,10 @@
     "basedOn": "Based on OpenStock",
     "sourceCode": "Source code",
     "apiKeysInfo": "Saved encrypted and never shown again.",
-    "dataSourcesInfo": "Tiingo daily bars are stored by two rules. Power: every symbol looked at (stock page, /market compare, picked in search) plus watchlists, holdings and basket; ten years on first sight, then each close, for good; safety cap 2,000. Starter: holdings and basket always (even past 30); watchlist symbols, first added first, up to 30 in all; everything else is shown from memory for six hours. Switching plans deletes nothing; after Power → Starter the extra symbols are marked paused."
+    "dataSourcesInfo": "Tiingo daily bars are stored by two rules. Power: every symbol looked at (stock page, /market compare, picked in search) plus watchlists, holdings and basket; ten years on first sight, then each close, for good; safety cap 2,000. Starter: holdings and basket always (even past 30); watchlist symbols, first added first, up to 30 in all; everything else is shown from memory for six hours. Switching plans deletes nothing; after Power → Starter the extra symbols are marked paused.",
+    "stockPlansTitle": "Stock plans",
+    "stockPlansSub": "Each stock's loss budget, number of buys and reason card. Plan changes wait out the cooling-off period; each reason card save is a new version. Stock pages show a summary only.",
+    "marketClosuresSub": "Holidays are worked out by NYSE rules. Add a one-off closure here and that week moves to the next trading day."
   },
   "LedgerPage": {
     "metaTitle": "Ledger",
@@ -337,19 +340,6 @@
       "thanksgiving": "Thanksgiving",
       "christmas": "Christmas"
     },
-    "settings": "Settings",
-    "orderType": "Order type",
-    "orderTypeHelp": "Single: one limit order a week (default). Floor ladder: the same buy split into 3 prices; about 0.07% dearer on average, only makes weekly prices more even.",
-    "single": "Single (default)",
-    "ladder": "Floor ladder 50/30/20",
-    "shares": "Shares",
-    "sharesHelp": "Whole: whole shares only, change stays in the account. Fractional: switch once Schwab confirms limit orders for fractional quantities over 1 share.",
-    "whole": "Whole",
-    "frac": "Fractional (≥ 1 share)",
-    "extraClosures": "Extra closures",
-    "extraClosuresHelp": "Holidays are worked out by NYSE rules. Add a one-off closure here and that week moves to the next trading day.",
-    "remove": "Remove",
-    "add": "Add",
     "rules": "How it works",
     "rule1": "Limit = At Close × (1 + markup), rounded down to the cent. The markup is the 95th percentile of the opening gaps over the last 500 sessions (60 before 2026-12-14), rounded up to 0.1%, between 0.3% and 1.5% (0.5% with under 20 days of data). It is a ceiling: the order fills at the market price, usually at the open. With whole shares, if the markup costs a share, the limit tightens to amount ÷ shares, never below +0.2%.",
     "rule2": "Not filled: place it again the next day at the new At Close. Money doesn't wait for the next week.",
@@ -371,9 +361,9 @@
     "regretSkip": "Skip",
     "regretSaved": "Noted",
     "regretFailed": "Could not save the answer",
-    "policyRules": "Order type and shares come from investment policy v{version}.",
+    "policyRules": "From investment policy v{version}.",
     "policyPending": "v{version} takes effect {date}.",
-    "policyEdit": "Change in Profile",
+    "policyEdit": "Change in Profile →",
     "underweight": "Furthest under its target weight: {symbol} ({current}% now, target {target}%).",
     "baseRatesEstimated": "Estimate (QQQ converted by volatility, k = {k}): {symbol} has only {sessions, plural, one {# session} other {# sessions}} of history, so this reads {reference}'s last {years, plural, one {# year} other {# years}} scaled by k. A buy at the close went below its price within a month about {touch21} of the time, with a median worst dip of about {mae21}. Going below is not a wrong buy.",
     "saveFailed": "Couldn't save to the server; kept in this browser for now",
@@ -401,7 +391,17 @@
     "importStale": "The ledger is more than 35 days old ({days} days since the last import). Import the Schwab CSV first, then the limit and quantity show.",
     "importStaleLink": "Import on /ledger",
     "importNever": "No Schwab CSV imported yet: cash and fills can't be checked; the amount is the one typed above.",
-    "cashShort": "Frozen {reserved} is more than the account cash {cash}"
+    "cashShort": "Frozen {reserved} is more than the account cash {cash}",
+    "rulesLine": "Rules: {symbols} · {orderType} · {shares} · {closed} extra closed days.",
+    "ruleOrder": {
+      "single": "single limit",
+      "ladder": "floor ladder 50/30/20"
+    },
+    "ruleShares": {
+      "whole": "whole shares",
+      "frac": "fractional (≥ 1 share)"
+    },
+    "noPolicy": "No policy saved yet, so the defaults apply; save one in Profile → plan."
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -1367,7 +1367,9 @@
       "checklist": "Keep at least one question (at most 6)"
     },
     "collapsedTitle": "Adding it to the plan takes a {days}-day cooling-off period",
-    "info": "The loss budget, number of buys and reason card are yours to fill in; this page has no view on the stock."
+    "info": "The loss budget, number of buys and reason card are yours to fill in; this page has no view on the stock.",
+    "summaryBought": "{n} of {total} buys made.",
+    "editInProfile": "Change in Profile →"
   },
   "StockReview": {
     "title": "{symbol} review",
@@ -1571,5 +1573,31 @@
     "data": "Data sources",
     "prefs": "Preferences",
     "security": "Sign-in and security"
+  },
+  "MarketClosures": {
+    "title": "Extra closures",
+    "help": "Holidays are worked out by NYSE rules. Add a one-off closure here and that week moves to the next trading day.",
+    "none": "No extra closed days.",
+    "add": "Add",
+    "remove": "Remove",
+    "saved": "Saved",
+    "failed": "Could not save",
+    "rateLimited": "Too many saves, try again shortly"
+  },
+  "StockPlans": {
+    "none": "No stock plans yet.",
+    "cols": {
+      "symbol": "Symbol",
+      "budget": "Loss budget",
+      "buys": "Buys",
+      "reason": "Reason card",
+      "cooling": "Cooling off"
+    },
+    "reasonMissing": "Missing",
+    "coolingUntil": "v{version} from {date}",
+    "edit": "Edit",
+    "close": "Close",
+    "add": "Add stock plan",
+    "addPlaceholder": "Symbol, e.g. AAPL"
   }
 }

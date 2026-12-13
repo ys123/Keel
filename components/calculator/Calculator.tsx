@@ -99,7 +99,6 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const [ready, setReady] = useState(false);
     const [ref, setRef] = useState<Record<string, Reference | null | 'loading'>>({});
     const [symInput, setSymInput] = useState('');
-    const [closedInput, setClosedInput] = useState('');
     const [today, setToday] = useState<string | null>(null);
 
     // The browser copy first (instant, offline), then the server's. With nothing on the server yet, the browser copy
@@ -145,8 +144,9 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         if (picked.current) return;
         setSt((s) => ({ ...s, sym: defaultSymbol(inForce, allocation?.rows ?? []) }));
     }, [policy, allocation, inForce]);
-    const planType = ruled?.settings.orderType ?? st.plan;
-    const shareMode = ruled?.settings.shares ?? st.mode;
+    // R66: without a saved policy the defaults apply (order_settings.plan / mode are no longer read)
+    const planType = inForce.orderType;
+    const shareMode = inForce.shares;
     const closed = useMemo(() => new Set(st.closed), [st.closed]);
     // The funding day (R9) from Profile, the same schedule the server uses; no dates until it has loaded
     const [funding, setFunding] = useState<FundingSchedule | null>(null);
@@ -541,42 +541,20 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 </div>
             </details>
 
-            <details className="card p-4 text-[13px]">
-                <summary className="cursor-pointer font-semibold">{t('settings')}</summary>
-                <div className="mt-3 flex flex-col gap-4">
-                    {ruled && (
-                        <p className="text-faint">
-                            {t('policyRules', { version: ruled.version })}{' '}
-                            {policy!.pending.length > 0 && t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) }) + ' '}
-                            <Link href="/profile?tab=plan#policy" className="underline">{t('policyEdit')}</Link>
-                        </p>
-                    )}
-                    <div className="flex flex-col gap-1.5">
-                        <b className="flex items-center gap-1">{t('orderType')}<InfoTip label={t('orderType')}>{t('orderTypeHelp')}</InfoTip></b>
-                        <div className="flex flex-wrap gap-1.5">
-                            <button type="button" className={cn('btn btn-ghost h-8', planType === 'single' && 'is-on')} disabled={!!ruled} onClick={() => update({ plan: 'single' })}>{t('single')}</button>
-                            <button type="button" className={cn('btn btn-ghost h-8', planType === 'ladder' && 'is-on')} disabled={!!ruled} onClick={() => update({ plan: 'ladder' })}>{t('ladder')}</button>
-                        </div>
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                        <b className="flex items-center gap-1">{t('shares')}<InfoTip label={t('shares')}>{t('sharesHelp')}</InfoTip></b>
-                        <div className="flex flex-wrap gap-1.5">
-                            <button type="button" className={cn('btn btn-ghost h-8', shareMode === 'whole' && 'is-on')} disabled={!!ruled} onClick={() => update({ mode: 'whole' })}>{t('whole')}</button>
-                            <button type="button" className={cn('btn btn-ghost h-8', shareMode === 'frac' && 'is-on')} disabled={!!ruled} onClick={() => update({ mode: 'frac' })}>{t('frac')}</button>
-                        </div>
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                        <b className="flex items-center gap-1">{t('extraClosures')}<InfoTip label={t('extraClosures')}>{t('extraClosuresHelp')}</InfoTip></b>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            {st.closed.map((d) => (
-                                <button key={d} type="button" className="pill" onClick={() => update({ closed: st.closed.filter((x) => x !== d) })} title={t('remove')}>{d} ×</button>
-                            ))}
-                            <input type="date" className="h-8 rounded-md border border-input bg-transparent px-2" value={closedInput} onChange={(e) => setClosedInput(e.target.value)} />
-                            <button type="button" className="btn btn-ghost h-8" disabled={!closedInput} onClick={() => { update({ closed: [...new Set([...st.closed, closedInput])].sort() }); setClosedInput(''); }}>{t('add')}</button>
-                        </div>
-                    </div>
-                </div>
-            </details>
+            {/* R66: settings are changed only in Profile; the card shows the rules in force in one line */}
+            <p className="card flex flex-wrap items-center gap-x-2 gap-y-1 p-4 text-[13px] text-faint" data-testid="rules-line">
+                <span>
+                    {t('rulesLine', {
+                        symbols: basket.join(' / '),
+                        orderType: t(planType === 'ladder' ? 'ruleOrder.ladder' : 'ruleOrder.single'),
+                        shares: t(shareMode === 'frac' ? 'ruleShares.frac' : 'ruleShares.whole'),
+                        closed: st.closed.length,
+                    })}
+                    {ruled ? ` ${t('policyRules', { version: ruled.version })}` : ` ${t('noPolicy')}`}
+                    {ruled && policy!.pending.length > 0 ? ` ${t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) })}` : ''}
+                </span>
+                <Link href="/profile?tab=plan#policy" className="underline">{t('policyEdit')}</Link>
+            </p>
 
             <details className="card p-4 text-[13px] leading-relaxed">
                 <summary className="cursor-pointer font-semibold">{t('rules')}</summary>

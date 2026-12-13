@@ -30,7 +30,16 @@ export async function saveOrderSettings(raw: unknown): Promise<{ ok: boolean }> 
     const userId = await requireUserId();
     const settings = sanitizeOrderSettings(raw);
     const db = await connectToDatabase();
-    await orderSettingsModel(db).updateOne({ userId }, { $set: { settings } }, { upsert: true });
+    // R66: the order card saves only what it records (amounts, cash typed, closes typed, the symbol picked). Extra
+    // closed days are a setting, changed in Profile (saveMarketClosures): a card open in another tab must not write
+    // its old copy back. They are written here only once, when the first save brings the browser's old copy up.
+    // plan / mode are retired: the investment policy (or DEFAULT_POLICY) decides the order type and shares.
+    const { month, over, sym, manual, recent, closed } = settings;
+    await orderSettingsModel(db).updateOne(
+        { userId },
+        { $set: { 'settings.month': month, 'settings.over': over, 'settings.sym': sym, 'settings.manual': manual, 'settings.recent': recent }, $setOnInsert: { 'settings.closed': closed } },
+        { upsert: true },
+    );
     return { ok: true };
 }
 

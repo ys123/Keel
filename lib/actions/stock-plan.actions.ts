@@ -47,6 +47,17 @@ export async function getStockCards(): Promise<StockOrderCard[]> {
     }
 }
 
+/** R66: Profile → plan → stock plans: every stock with a plan (in force or cooling off) or a reason card. */
+export async function getStockPlanPanels(): Promise<StockPanel[]> {
+    try {
+        const userId = await requireUserIdForRead();
+        const cards = await readStockCards(userId, new Date(), false);
+        return await Promise.all(cards.map(async (c) => ({ ...c, reasons: await readReasons(userId, c.symbol), isFund: false })));
+    } catch {
+        return [];
+    }
+}
+
 export type StockPlanInput = { lossBudget: string; totalBuys: number; startWeek: string } | null;
 export type StockPlanResult =
     | { ok: true; version: number; effectiveAt: string }

@@ -76,6 +76,16 @@ export type StockStatus =
     | { kind: 'eventWeek'; week: string; events: HoldingEvent[]; next: { buyDate: string; index: number; count: number; amountCents: number } | null }
     | { kind: 'order'; buyDate: string; index: number; count: number; amountCents: number; capCents: number; investedCents: number };
 
+/** Buys already made under the plan, when the status says. */
+export function boughtCount(status: StockStatus): number | null {
+    switch (status.kind) {
+        case 'done': return status.count;
+        case 'order': return status.index - 1;
+        case 'eventWeek': return status.next ? status.next.index - 1 : null;
+        default: return null;
+    }
+}
+
 /** Cost still invested: buys add their cost, sells take back theirs at the average cost. */
 export function investedCost(fills: readonly PlanFill[]): number {
     let shares = 0;

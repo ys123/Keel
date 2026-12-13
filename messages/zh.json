@@ -138,7 +138,10 @@
     "basedOn": "基于 OpenStock",
     "sourceCode": "源代码",
     "apiKeysInfo": "加密保存，保存后不再显示。",
-    "dataSourcesInfo": "Tiingo 日线存储只有两条规则。Power：查过的都存（个股页、/market 对比、搜索里选中过的代码，加上自选、持仓、篮子），第一次回补 10 年，之后每个交易日收盘后更新，一直更新，安全上限 2,000 个。Starter：持仓和篮子必存（即使超过 30 个）；自选的才存，与持仓和篮子合计最多 30 个，先加入的先存；其他代码只临时显示 6 小时。切换计划不删已存的日线，降到 Starter 时多出来的标“停更”。"
+    "dataSourcesInfo": "Tiingo 日线存储只有两条规则。Power：查过的都存（个股页、/market 对比、搜索里选中过的代码，加上自选、持仓、篮子），第一次回补 10 年，之后每个交易日收盘后更新，一直更新，安全上限 2,000 个。Starter：持仓和篮子必存（即使超过 30 个）；自选的才存，与持仓和篮子合计最多 30 个，先加入的先存；其他代码只临时显示 6 小时。切换计划不删已存的日线，降到 Starter 时多出来的标“停更”。",
+    "stockPlansTitle": "股票计划",
+    "stockPlansSub": "每只股票的亏损预算、分几笔买和理由卡。计划改动按冷静期生效，理由卡每次保存为新版本。个股页只显示摘要。",
+    "marketClosuresSub": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。"
   },
   "LedgerPage": {
     "metaTitle": "账本",
@@ -337,19 +340,6 @@
       "thanksgiving": "感恩节",
       "christmas": "圣诞节"
     },
-    "settings": "设置",
-    "orderType": "下单方式",
-    "orderTypeHelp": "单笔：每周一张限价单（默认）。地板阶梯：同一笔钱分 3 个价位；平均贵约 0.07%，只是让每周的买入价更平均。",
-    "single": "单笔（默认）",
-    "ladder": "地板阶梯 50/30/20",
-    "shares": "股数",
-    "sharesHelp": "整股：只买整股，零头留在账户。碎股：等 Schwab 确认超过 1 股的碎股可以下限价单后再切换。",
-    "whole": "整股",
-    "frac": "碎股（≥ 1 股）",
-    "extraClosures": "额外休市日",
-    "extraClosuresHelp": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。",
-    "remove": "删除",
-    "add": "添加",
     "rules": "规则说明",
     "rule1": "限价 = 收盘价 × (1 + 加价)，向下取整到美分。加价取最近 500 个交易日开盘跳空的第 95 百分位（2026-12-14 之前是 60 个），向上取整到 0.1%，范围 0.3%–1.5%（数据不足 20 天时用 0.5%）。它只是上限：订单按市价成交，通常在开盘时。整股模式下，如果加价导致少买 1 股，限价收紧为 金额 ÷ 股数，但不低于 +0.2%。",
     "rule2": "没成交：第二天按新的收盘价再下一次。钱不等到下一周。",
@@ -371,9 +361,9 @@
     "regretSkip": "跳过",
     "regretSaved": "已记录",
     "regretFailed": "答案保存失败",
-    "policyRules": "下单方式和股数来自投资政策 v{version}。",
+    "policyRules": "来自投资政策 v{version}。",
     "policyPending": "v{version} 于 {date} 生效。",
-    "policyEdit": "在 Profile 修改",
+    "policyEdit": "去 Profile 修改 →",
     "underweight": "离目标权重最远：{symbol}（现在 {current}%，目标 {target}%）。",
     "baseRatesEstimated": "估计（按波动率换算 QQQ，k = {k}）：{symbol} 只有 {sessions, plural, other {# 个交易日}}的历史，所以用 {reference} 最近 {years, plural, other {# 年}}的数据按 k 换算。收盘买入后一个月内跌破买价的比例约 {touch21}，最大浮亏中位数约 {mae21}。跌破买价不等于买错了。",
     "saveFailed": "无法保存到服务器，暂时保存在这个浏览器里",
@@ -401,7 +391,17 @@
     "importStale": "账本超过 35 天没更新（距上次导入 {days} 天），先导入嘉信 CSV，再看限价和股数。",
     "importStaleLink": "去 /ledger 导入",
     "importNever": "还没导入过嘉信 CSV：现金和成交没法核对，金额按上面手动填的算。",
-    "cashShort": "冻结 {reserved} 超过账户现金 {cash}"
+    "cashShort": "冻结 {reserved} 超过账户现金 {cash}",
+    "rulesLine": "规则：{symbols} · {orderType} · {shares} · 额外休市 {closed} 天。",
+    "ruleOrder": {
+      "single": "单笔限价",
+      "ladder": "地板阶梯 50/30/20"
+    },
+    "ruleShares": {
+      "whole": "整股",
+      "frac": "碎股（≥ 1 股）"
+    },
+    "noPolicy": "还没有保存策略，用的是默认规则；去 Profile → 定投 保存。"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -1367,7 +1367,9 @@
       "checklist": "请至少保留一条问题（最多 6 条）"
     },
     "collapsedTitle": "加入计划需经过 {days} 天冷静期",
-    "info": "亏损预算、分批次数和理由卡都由你自己填写；这里不给任何看法。"
+    "info": "亏损预算、分批次数和理由卡都由你自己填写；这里不给任何看法。",
+    "summaryBought": "已买 {n}/{total} 笔。",
+    "editInProfile": "去 Profile 修改 →"
   },
   "StockReview": {
     "title": "{symbol} 复核",
@@ -1571,5 +1573,31 @@
     "data": "数据源",
     "prefs": "偏好",
     "security": "登录与安全"
+  },
+  "MarketClosures": {
+    "title": "额外休市日",
+    "help": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。",
+    "none": "没有额外休市日。",
+    "add": "添加",
+    "remove": "删除",
+    "saved": "已保存",
+    "failed": "无法保存",
+    "rateLimited": "保存太频繁，请稍后再试"
+  },
+  "StockPlans": {
+    "none": "还没有股票计划。",
+    "cols": {
+      "symbol": "代码",
+      "budget": "亏损预算",
+      "buys": "已买 / 笔数",
+      "reason": "理由卡",
+      "cooling": "冷静期"
+    },
+    "reasonMissing": "未填",
+    "coolingUntil": "v{version} {date} 生效",
+    "edit": "编辑",
+    "close": "收起",
+    "add": "添加股票计划",
+    "addPlaceholder": "代码，如 AAPL"
   }
 }

@@ -99,7 +99,7 @@ describe('R59 nothing lost (B223)', () => {
     it('the Panel titles of the old Profile (minus 基本信息) are the titles across the tabs', () => {
         const src = readFileSync('components/profile/ProfileSections.tsx', 'utf8');
         const titles = new Set([...src.matchAll(/<Panel[^>]*title=\{t\('([A-Za-z]+)'\)/g)].map((m) => m[1]));
-        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle']);
+        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle']); // R66 added stock plans (market closures is titled from MarketClosures)
     });
 });
 
