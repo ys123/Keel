@@ -152,6 +152,8 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 
 上传或手填券商报表的期末现金和持仓，和账本推算出的数对比，记录最近 12 次对账结果。报表期末价和日线收盘价相差超过 0.1% 时标出（可能是报表日期或拆股问题）。
 
+IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年的历史 XML、或几个账户）。只取**每个账户最新的那一个**作期末持仓和现金，几个账户相加（2026-12-13 修：以前把每天的持仓都加起来，持有 131 天的 12 股读成 1,572 股，现金取的是第一天的）。修好后对账还不一致，多半是账本缺了历史成交：用 `node scripts/ibkr-statement-debug.mjs <文件.xml>` 看 XML 里每个报表的持仓、现金和每只代码的成交（账户号打码，只读），再上传缺的那几年的历史 XML。
+
 #### IBKR 自动拉取 {#ibkr}
 
 在 Client Portal 建一个 Activity Flex Query（XML，含 Trades、Cash Transactions、Open Positions、Cash Report、Corporate Actions，区间 Last 30 Calendar Days），开启 Flex Web Service 拿到令牌，在 Profile → 券商连接里填令牌、Query ID 和到期日（保存时要输密码）。路由器的 crontab 每天调用一次 `ibkr-sync`；已入账的记录跳过。遇到账本没见过的 Cash Transactions 类型时这一批先停，等你在这里归类。历史数据按年导出 XML 上传。令牌到期前 14 天总览会提示。
@@ -610,6 +612,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
+| IBKR 对账修复（2026-12-13） | Flex 文件里有多个报表时只取每个账户最新的那个作期末持仓和现金（以前全加起来，对账一直“不一致”）；只读诊断脚本 `scripts/ibkr-statement-debug.mjs`（[对账](#reconcile)） | #111 |
 | 第十批 R67（2026-12-13） | 收尾：本说明按 6 个 Profile tab、Portfolio、只展示、刷新说明更新；“用户做过的决定”补上第十批的四条；第十批截图 | #110 |
 | 第十批 R60（2026-12-13） | [Portfolio](#portfolio) 由用户命名和管理（Profile → Portfolio tab）：名字、数据来源、用途；系统按用途找账户，不再写死 IBKR / 嘉信；账本顶部改成每个 Portfolio 一张卡片，`?account=` 切换；归档、带 CSV 的删除 | #109 |
 | 第十批 R66（2026-12-13） | 页面只展示，设置只在 Profile（[只展示](#display-only)）：下单卡的下单方式 / 股数 / 额外休市日改成只读一行；额外休市日搬到 Profile → 定投；股票计划和理由卡搬到 Profile → 定投，个股页只读摘要 | #108 |
