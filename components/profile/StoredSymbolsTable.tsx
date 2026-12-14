@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight, Loader2, Search } from 'lucide-react';
-import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
 import type { BarFilter, StoredSymbolsPage, SymbolDataStatus } from '@/lib/market/stored-symbols';
 import type { StoreOrigin } from '@/database/models/market-bar-status.model';
+import { listStoredSymbols } from '@/lib/background/client';
 
 // R62: Profile → data sources → stored daily bars. Category counts (each one a filter), a search box, filter pills and a
 // table of 20 rows a page, problems first. The first page comes with the page; the rest through listStoredSymbols.

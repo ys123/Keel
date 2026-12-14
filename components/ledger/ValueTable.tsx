@@ -1,4 +1,5 @@
 import { getLocale, getTranslations } from 'next-intl/server';
+import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { formatCents } from '@/lib/ledger/money';
 import type { LedgerValue, PositionValue } from '@/lib/ledger/value';
 import type { LedgerPrices } from '@/lib/ledger/prices';
@@ -40,13 +41,12 @@ export default async function ValueTable({ value, prices, nextEx = {} }: {
 
     return (
         <div className="text-[14px] tabular-nums">
-            <p className="px-3.5 pt-3 text-[12.5px] text-faint">{t('value.totalReturnNote')}</p>
             <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px]">
                     <thead className="text-[12.5px] text-faint">
                         <tr>
                             <th className={`${th} text-start`}>{t('symbol')}</th>
-                            <th className={`${th} text-end`}>{t('value.totalReturn')}</th>
+                            <th className={`${th} text-end`}><span className="inline-flex items-start gap-0.5">{t('value.totalReturn')}<InfoTip label={t('value.totalReturn')} className="-mt-1 size-4" align="end"><TipText>{t('value.totalReturnNote')}</TipText></InfoTip></span></th>
                             <th className={`${th} text-end`}>{t('shares')}</th>
                             <th className={`${th} text-end`}>{t('value.price')}</th>
                             <th className={`${th} text-end`}>{t('value.marketValue')}</th>

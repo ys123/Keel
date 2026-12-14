@@ -8,6 +8,7 @@ import { proposeStockPlan, saveReasonCard, type StockPanel } from '@/lib/actions
 import { DEFAULT_CHECKLIST_KEYS, DEFAULT_TOTAL_BUYS, MAX_TOTAL_BUYS, MIN_TOTAL_BUYS, mentionsPrice, weekStart } from '@/lib/stock-plan';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { cn } from '@/lib/utils';
+import InfoTip, { TipText } from '@/components/ui/info-tip';
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const input = 'h-8 rounded-md border border-input bg-transparent px-2';
@@ -55,11 +56,12 @@ export function PlanForm({ panel }: { panel: StockPlanTarget }) {
                 <p key={p.version} className="text-down">{p.plan ? t('planPending', { version: p.version, date: when(p.effectiveAt), budget: usd(p.plan.lossBudgetCents), buys: p.plan.totalBuys }) : t('planPendingRemove', { version: p.version, date: when(p.effectiveAt) })}</p>
             ))}
             <label className="flex flex-wrap items-center gap-1.5">
-                <span className="w-40 text-faint">{t('lossBudget')}</span>
+                <span className="inline-flex w-40 items-start gap-0.5 text-faint">{t('lossBudget')}<InfoTip label={t('lossBudget')} className="-mt-1 size-4"><TipText>{t('lossBudgetHelp')}</TipText></InfoTip></span>
                 <span className="text-faint">$</span>
-                <input className={cn(input, 'num w-28')} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} required aria-describedby="loss-budget-help" />
+                <input className={cn(input, 'num w-28')} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} required aria-describedby="loss-budget-help" aria-label={t('lossBudget')} />
             </label>
-            <p id="loss-budget-help" className="text-[12px] text-faint">{t('lossBudgetHelp')}{cents > 0 ? ` ${t('capIs', { cap: usd(cents * 2) })}` : ''}</p>
+            {/* The figure stays on the page; the explanation is behind the (i) */}
+            {cents > 0 && <p id="loss-budget-help" className="text-[12px] text-faint">{t('capIs', { cap: usd(cents * 2) })}</p>}
             <label className="flex flex-wrap items-center gap-1.5">
                 <span className="w-40 text-faint">{t('totalBuys')}</span>
                 <input type="number" className={cn(input, 'num w-20')} min={MIN_TOTAL_BUYS} max={MAX_TOTAL_BUYS} step={1} value={buys} onChange={(e) => setBuys(Math.floor(Number(e.target.value) || DEFAULT_TOTAL_BUYS))} />
@@ -119,8 +121,7 @@ export function ReasonForm({ panel }: { panel: StockPlanTarget }) {
                 <textarea required minLength={3} maxLength={1000} rows={2} className="rounded-md border border-input bg-transparent px-3 py-2" value={why} onChange={(e) => setWhy(e.target.value)} />
             </label>
             <fieldset className="flex flex-col gap-1.5">
-                <legend className="text-faint">{t('invalidators')}</legend>
-                <p className="text-[12px] text-faint">{t('invalidatorsHelp')}</p>
+                <legend className="inline-flex items-start gap-0.5 text-faint">{t('invalidators')}<InfoTip label={t('invalidators')} className="-mt-1 size-4"><TipText>{t('invalidatorsHelp')}</TipText></InfoTip></legend>
                 {inv.map((v, i) => {
                     const pricey = mentionsPrice(v);
                     return (

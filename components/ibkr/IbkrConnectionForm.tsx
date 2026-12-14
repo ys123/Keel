@@ -4,8 +4,9 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { deleteIbkrConnection, saveIbkrConnection, testIbkrConnection, type IbkrStatus } from '@/lib/actions/ibkr.actions';
+import { deleteIbkrConnection, saveIbkrConnection, type IbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrSyncControls from '@/components/ibkr/IbkrSyncControls';
+import { testIbkrConnection } from '@/lib/background/client';
 
 // Profile → Broker connection → IBKR (R10). The token is sent once, saved encrypted, and never shown again (only its
 // last four characters). Saving or removing needs the account password, like the API keys.

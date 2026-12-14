@@ -55,7 +55,7 @@ describe('B248 ledger cards', () => {
     const src = readFileSync('app/(root)/ledger/page.tsx', 'utf8');
     it('one card per Portfolio plus 全部, kept in ?account=; no hard-coded broker lines', () => {
         expect(src).toContain('data-testid="account-cards"');
-        expect(src).toContain("card('/ledger', !selected");
+        expect(src).toContain("card('/ledger', null");
         expect(src).toContain('`/ledger?account=${encodeURIComponent(v.account)}`');
         expect(src).not.toMatch(/Charles Schwab|reconcileTitleIbkr/);
     });

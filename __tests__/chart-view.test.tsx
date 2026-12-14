@@ -5,7 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-chart-canvas /> }));
-vi.mock('@/lib/actions/chart.actions', () => ({ recordViewSwitch: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {}, replace() {} }) }));
 
 import WatchChart from '@/components/chart/WatchChart';
 import ViewToggle from '@/components/chart/ViewToggle';

@@ -1,0 +1,72 @@
+'use client';
+
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+
+// /ledger Portfolio cards (R60, fixed 2026-12-13): every Portfolio's section is already on the page (the "All" view
+// shows them all), so a card only shows or hides sections on the client and writes ?account= with history.pushState
+// (Next keeps useSearchParams in step; no server render). A click therefore answers at once and can't be lost to a
+// navigation that never commits. Back/forward follow ?account= too.
+type Switch = { selected: string | null; select: (id: string | null) => void };
+const Ctx = createContext<Switch | null>(null);
+
+const urlFor = (id: string | null) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set('account', id);
+    else url.searchParams.delete('account');
+    url.hash = '';
+    return `${url.pathname}${url.search}`;
+};
+
+export function AccountSwitchProvider({ initial, ids, children }: { initial: string | null; ids: string[]; children: ReactNode }) {
+    const [selected, setSelected] = useState<string | null>(initial);
+    useEffect(() => {
+        const onPop = () => {
+            const id = new URL(window.location.href).searchParams.get('account');
+            setSelected(id && ids.includes(id) ? id : null);
+        };
+        window.addEventListener('popstate', onPop);
+        return () => window.removeEventListener('popstate', onPop);
+    }, [ids]);
+    const select = (id: string | null) => {
+        if (id === selected) return;
+        setSelected(id);
+        window.history.pushState(null, '', urlFor(id));
+    };
+    return <Ctx.Provider value={{ selected, select }}>{children}</Ctx.Provider>;
+}
+
+const useSwitch = (): Switch => useContext(Ctx) ?? { selected: null, select: () => {} };
+
+/** One card on top: "all" (id null) or a Portfolio. A real link (opens in a new tab with ⌘/Ctrl), handled in place on a plain click. */
+export function AccountCard({ id, href, children }: { id: string | null; href: string; children: ReactNode }) {
+    const { selected, select } = useSwitch();
+    const on = selected === id;
+    return (
+        <a
+            href={href}
+            aria-current={on ? 'page' : undefined}
+            data-account-card={id ?? 'all'}
+            onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                select(id);
+            }}
+            // inset ring: the row scrolls sideways (overflow-x-auto), which clipped an outer ring
+            className={cn('card flex min-w-[180px] flex-col gap-1 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover', on && 'ring-1 ring-inset ring-brand')}
+        >
+            {children}
+        </a>
+    );
+}
+
+/** A Portfolio's section: shown under "All" and under its own card. */
+export function AccountSection({ id, children }: { id: string; children: ReactNode }) {
+    const { selected } = useSwitch();
+    return (
+        <div className={cn('flex flex-col gap-3', selected !== null && selected !== id && 'hidden')} data-portfolio={id} hidden={selected !== null && selected !== id}>
+            {children}
+        </div>
+    );
+}
+

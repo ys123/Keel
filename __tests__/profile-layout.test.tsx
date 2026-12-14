@@ -72,11 +72,11 @@ async function measure(width: number) {
 
 describe('Profile tab layout (R16, R59)', () => {
     // B27 (column heights within 400px) was voided by README §14 (batch 10): Profile is horizontal tabs (R59), one
-    // column each, except the data tab: API keys | data sources side by side on wide screens.
-    it('at 1440px the data tab has API keys and data sources side by side', async () => {
+    // column each; the data tab too since 2026-12-13 (user: API keys above data sources, not side by side).
+    it('at 1440px the data tab has API keys above data sources, both full width', async () => {
         const m = await measure(1440);
-        expect(m.right.x).toBeGreaterThan(m.left.x);
-        expect(m.right.top).toBe(m.left.top);
+        expect(m.right.x).toBe(m.left.x);
+        expect(m.right.top).toBeGreaterThanOrEqual(m.left.bottom);
     }, 30_000);
 
     it('at 375px one column without sideways scroll (B28)', async () => {

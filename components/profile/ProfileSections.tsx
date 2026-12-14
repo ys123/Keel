@@ -93,8 +93,9 @@ export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrS
 // API keys | data sources side by side on wide screens (the Tiingo plan decides which symbols are stored)
 export function DataTab({ data }: { data: { apiKeys: ComponentProps<typeof ApiKeysCard>['status']; marketData: MarketDataStatus; pull?: ComponentProps<typeof ApiKeysCard>['pull'] } }) {
     const t = useTranslations('ProfilePage');
+    // API keys above data sources, both full width (user decision 2026-12-13: not side by side)
     return (
-        <div className="grid items-start gap-3 xl:grid-cols-2" data-testid="data-tab">
+        <div className="flex flex-col gap-3" data-testid="data-tab">
             <Panel id="api-keys" title={t('apiKeysTitle')} info={<><TipText>{t('apiKeysSub')}</TipText><TipText>{t('apiKeysInfo')}</TipText></>} guide="profile-api-keys">
                 <ApiKeysCard status={data.apiKeys} pull={data.pull} />
             </Panel>

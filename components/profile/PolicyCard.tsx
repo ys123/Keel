@@ -4,10 +4,11 @@ import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { checkPolicyEtf, proposePolicy, type PolicyState } from '@/lib/actions/policy.actions';
+import { proposePolicy, type PolicyState } from '@/lib/actions/policy.actions';
 import { DEFAULT_POLICY, FULL_WEIGHT, MAX_COOLING_DAYS, MAX_ETFS, MAX_SINGLE_STOCK_LIMIT, MIN_SINGLE_STOCK_LIMIT, basketOf, basketOnly, isLegacyPlaceholder, samePolicy, type PolicySettings } from '@/lib/policy';
 import { cn } from '@/lib/utils';
 import EtfPreCheckCard from '@/components/etf/EtfPreCheckCard';
+import { checkPolicyEtf } from '@/lib/background/client';
 
 // Investment policy (T11): the plan's settings as numbered versions. A change needs a reason and takes effect after
 // the cooling-off period of the version in force; the old rules apply until then. The ETF basket is the list of

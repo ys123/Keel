@@ -5,12 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
 import ChartBoundary from '@/components/chart/ChartBoundary';
-import { getIntraday, type IntradayData } from '@/lib/actions/chart.actions';
+import type { IntradayData } from '@/lib/actions/chart.actions';
 import { CLOSE_MINUTES, intradaySpec, mergeLive, type IntradayBar } from '@/lib/chart/intraday';
 import { INTRADAY_TTL_MS } from '@/lib/tiingo-plan';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { ChartPoint } from '@/lib/chart/series';
 import { useLiveQuotes } from '@/hooks/useLiveQuotes';
+import { getIntraday } from '@/lib/background/client';
 
 const HEIGHT = 380;
 const PriceChart = dynamic(() => import('@/components/chart/PriceChart'), {
