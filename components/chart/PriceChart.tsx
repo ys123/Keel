@@ -77,7 +77,7 @@ const fmtCompact = (v: number) => {
     return a >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : a >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : v.toFixed(0);
 };
 const paneFormat = (f: LayerOut['format']) => (v: number) =>
-    f === 'pct' ? `${v.toFixed(1)}%` : f === 'vol' ? fmtCompact(v) : f === 'ratio' ? v.toFixed(3) : v.toFixed(2);
+    f === 'pct' ? `${v.toFixed(1)}%` : f === 'vol' ? fmtCompact(v) : f === 'money' ? `$${fmtCompact(v)}` : f === 'ratio' ? v.toFixed(3) : v.toFixed(2);
 const styleOf = (s: LayerLine['style']) => (s === 'dashed' ? LineStyle.Dashed : s === 'dotted' ? LineStyle.Dotted : LineStyle.Solid);
 
 const toTime = (t: string, intraday: boolean): Time => (intraday ? (Math.floor(Date.parse(`${t}:00Z`) / 1000) as Time) : (t as Time));
