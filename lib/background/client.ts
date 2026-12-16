@@ -72,3 +72,4 @@ export const deleteWatchDrawing = bind('deleteWatchDrawing');
 export const clearWatchDrawings = bind('clearWatchDrawings');
 export const saveWatchTemplate = bind('saveWatchTemplate');
 export const deleteWatchTemplate = bind('deleteWatchTemplate');
+export const getFundamentalSeries = bind('getFundamentalSeries');
