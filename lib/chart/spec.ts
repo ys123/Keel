@@ -245,3 +245,24 @@ export function newHighLows(points: readonly { date: string; price: number }[], 
     }
     return { highs, lows };
 }
+
+/** R74: A ÷ B for exactly two compared symbols, on their common days, after-tax total return (the compare line),
+ *  started at 1.00. A reading of relative strength only: nothing from it goes into any review statistic. */
+export function ratioSpec(series: readonly CompareSeries[], opts: { range: WatchRange; interval: Interval; label: string }): ChartSpec | null {
+    if (series.length !== 2) return null;
+    const w = compareWindows(series, opts.range);
+    if (w.length !== 2) return null;
+    const b = new Map(w[1].window.map((p) => [p.date, p.trPost]));
+    const daily = w[0].window.filter((p) => (b.get(p.date) ?? 0) > 0).map((p) => ({ ...p, ratio: p.trPost / b.get(p.date)! }));
+    if (daily.length < 2) return null;
+    const base = daily[0].ratio;
+    const byDate = new Map(daily.map((p) => [p.date, p.ratio / base]));
+    const pts = resample(daily, opts.interval);
+    if (pts[0].date !== daily[0].date) pts.unshift(daily[0]);
+    const data = pts.map((p) => ({ time: p.date, value: byDate.get(p.date)! }));
+    return {
+        interval: opts.interval, logScale: false, percent: false, candles: null, markers: [], band: null,
+        lines: [{ id: 'ratio', kind: 'compare', label: opts.label, main: true, data }],
+        priceLines: [{ kind: 'prevClose', price: 1, label: '1.00' }],
+    };
+}

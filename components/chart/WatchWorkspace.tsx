@@ -21,7 +21,7 @@ import { PANE_HEIGHT, compareLayers, drawsPane, paramsOf, watchLayers, type Laye
 import { hasVolume, valuesOf } from '@/lib/chart/indicators';
 import WatchSessionBeacon from '@/components/chart/WatchSessionBeacon';
 import {
-    INTERVALS, MAX_COMPARE, compareSpec, compareWindows, defaultInterval, watchSpec, type Basis, type WatchRange,
+    INTERVALS, MAX_COMPARE, compareSpec, ratioSpec, compareWindows, defaultInterval, watchSpec, type Basis, type WatchRange,
 } from '@/lib/chart/spec';
 import { periodStats, type PeriodStats } from '@/lib/chart/stats';
 import { resample, type Interval } from '@/lib/chart/series';
@@ -237,6 +237,11 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                     </>
                 )}
                 {showLayers && <LayersMenu layers={layout.layers} onChange={setLayers} compare={mode === 'compare'} pays={pays} volume={volume} onRef={loadRef} templates={mode === 'single' ? templateProps : undefined} />}
+                {mode === 'compare' && (
+                    <button type="button" onClick={() => update({ ratio: !layout.ratio })} aria-pressed={layout.ratio && compare.length === 1} disabled={compare.length !== 1}
+                        title={compare.length !== 1 ? tw('ratio.twoOnly') : tw('ratio.hint')} data-ratio-button
+                        className={cn('btn h-7 px-2', layout.ratio && compare.length === 1 ? 'btn-primary' : 'btn-ghost')}>{tw('ratio.button')}</button>
+                )}
                 {mode === 'single' && !intraday && (
                     <button type="button" onClick={() => update({ dataWindow: !layout.dataWindow })} aria-pressed={layout.dataWindow} data-data-window-button
                         className={cn('btn h-7 gap-1 border border-line px-2', layout.dataWindow ? 'btn-primary' : 'btn-ghost')} title={`${tw('dataWindow.button')} (D)`}>
@@ -261,7 +266,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     );
 
     let body: ReactNode;
-    if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} />;
+    if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} ratio={layout.ratio} />;
     else if (mode === 'grid') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-grid-pending>{tw('gridSoon')}</p>;
     else if (mode === 'gallery') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-gallery-pending>{tw('gallerySoon')}</p>;
     else body = (
@@ -435,15 +440,19 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
 
 type CompareProps = {
     main: WatchData; compare: WatchData[]; setCompare: (f: (c: WatchData[]) => WatchData[]) => void; range: WatchRange; interval: Interval; height: number; full: boolean; locale: string;
-    onSymbols: (symbols: string[]) => void; layers: LayerSetting[];
+    onSymbols: (symbols: string[]) => void; layers: LayerSetting[]; ratio: boolean;
 };
 
 /** R30/R68: up to four symbols as after-tax total return from 0% on the same day, with the period table. */
-function CompareView({ main, compare, setCompare, range, interval, height, full, locale, onSymbols, layers }: CompareProps) {
+function CompareView({ main, compare, setCompare, range, interval, height, full, locale, onSymbols, layers, ratio }: CompareProps) {
     const t = useTranslations('Chart');
+    const tw = useTranslations('Watch');
     const [note, setNote] = useState<string | null>(null);
     const all = useMemo(() => [main, ...compare], [main, compare]);
     const spec = useMemo(() => compareSpec(all, { range, interval }), [all, range, interval]);
+    // R74: A ÷ B when exactly two are compared and the switch is on
+    const ratioLabel = all.length === 2 ? `${all[0].symbol} ÷ ${all[1].symbol}` : '';
+    const ratioChart = useMemo(() => (ratio && all.length === 2 ? ratioSpec(all, { range, interval, label: ratioLabel }) : null), [ratio, all, range, interval, ratioLabel]);
     const stats = useMemo(() => compareWindows(all, range)
         .map(({ symbol, window }) => {
             const d = all.find((x) => x.symbol === symbol)!;
@@ -479,10 +488,11 @@ function CompareView({ main, compare, setCompare, range, interval, height, full,
                 <span className="ms-auto"><SymbolInput onPick={add} label={t('compare.add')} placeholder={t('compare.placeholder')} /></span>
             </div>
             {note && <p className="text-[12px] text-warn">{note}</p>}
-            <p className="text-[12px] text-faint">{t('compare.note', { w })}</p>
+            {ratioChart ? <p className="text-[12px] font-semibold" data-ratio-title>{ratioLabel} <span className="font-normal text-faint">{tw('ratio.note')}</span></p>
+                : <p className="text-[12px] text-faint">{t('compare.note', { w })}</p>}
             <LayerLegend outs={outs} settings={layers} />
             <ChartBoundary fallback={empty}>
-                <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} />
+                <PriceChart spec={ratioChart ?? spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} />
             </ChartBoundary>
             <StatsTable rows={stats} w={w} />
         </>

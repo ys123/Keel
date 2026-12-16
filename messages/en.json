@@ -1853,6 +1853,12 @@
         "note": "Your notes"
       },
       "info": "Each kind on or off, remembered in your account. A 52-week high / low = a close at a new 252-session high / low; off at first."
+    },
+    "ratio": {
+      "button": "Ratio",
+      "hint": "One line A ÷ B (after-tax total return) from 1.00; rising = the first is ahead",
+      "twoOnly": "Ratio needs exactly 2 symbols",
+      "note": "Ratio of after-tax total returns from 1.00; a relative-strength reading only, not in any review figure"
     }
   },
   "WatchLayers": {
