@@ -7,6 +7,7 @@ import 'server-only';
 import { connectToDatabase } from '@/database/mongoose';
 import { providerEventModel } from '@/database/models/provider-event.model';
 import { marketBarStatusModel } from '@/database/models/market-bar-status.model';
+import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
 import { getStoreState } from '@/lib/market/daily-bars';
 import { assessFreshness } from '@/lib/market/freshness';
 import { listStoredSymbolsFor, type StoredSymbolsPage, type StoredSymbolsQuery } from '@/lib/market/stored-symbols';
@@ -28,6 +29,37 @@ export type StorageSummary = {
     full: boolean;
 };
 
+/** R72: how much room the stored bars take: market_daily_bars' rows, and the database's storage and index sizes
+ *  (db.stats()). Read-only, cached an hour. */
+export type StorageUsage = { docs: number; storageBytes: number; indexBytes: number; warn: boolean; at: string };
+
+/** R72: above this the data-sources table asks to check the router's free disk space. */
+export const STORAGE_WARN_BYTES = 3 * 1024 ** 3;
+const USAGE_TTL_MS = 3600_000;
+let usageCache: { value: StorageUsage | null; until: number } | null = null;
+
+export async function getStorageUsage(now = Date.now()): Promise<StorageUsage | null> {
+    if (usageCache && usageCache.until > now) return usageCache.value;
+    let value: StorageUsage | null = null;
+    try {
+        const db = await connectToDatabase();
+        const [docs, stats] = await Promise.all([
+            marketDailyBarModel(db).estimatedDocumentCount(),
+            db.connection.db!.stats() as Promise<{ storageSize?: number; indexSize?: number }>,
+        ]);
+        const storageBytes = Number(stats.storageSize) || 0;
+        const indexBytes = Number(stats.indexSize) || 0;
+        value = { docs, storageBytes, indexBytes, warn: storageBytes + indexBytes > STORAGE_WARN_BYTES, at: new Date(now).toISOString() };
+    } catch {
+        value = null;
+    }
+    usageCache = { value, until: now + (value ? USAGE_TTL_MS : 5 * 60_000) };
+    return value;
+}
+
+/** Tests only */
+export function resetStorageUsage() { usageCache = null; }
+
 type KeySource = 'user' | 'server' | 'none';
 
 export type MarketDataStatus = {
@@ -41,6 +73,8 @@ export type MarketDataStatus = {
     keys: { tiingo: KeySource; alphavantage: KeySource; finnhub: KeySource };
     /** R64: when the daily-bar fill (router crontab → /api/market/sync-bars) last ran; null = never in the last 30 days. A "Pull now" run doesn't count. */
     lastFillRunAt: string | null;
+    /** R72: storage taken by the stored bars; null when the database didn't say. */
+    usage: StorageUsage | null;
 };
 
 async function lastFillRun(): Promise<string | null> {
@@ -82,6 +116,7 @@ export async function getMarketDataStatus(userId: string, query: StoredSymbolsQu
         tiingoCredentialsFor(userId).then((c) => c.plan, () => 'starter' as const),
         lastFillRun(),
     ]);
+    const usage = await getStorageUsage();
     const storage: StorageSummary = {
         plan: state.plan,
         cap: state.cap,
@@ -98,5 +133,6 @@ export async function getMarketDataStatus(userId: string, query: StoredSymbolsQu
         tiingoUsage: getTiingoUsage(Date.now(), plan),
         keys: { tiingo, alphavantage, finnhub },
         lastFillRunAt,
+        usage,
     };
 }

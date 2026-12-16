@@ -9,6 +9,9 @@ import type { ProviderHealth } from '@/lib/market/provider-health';
 // System status (R16, R62), in Profile → data sources: one line per data source (name, whose key, when it last answered,
 // OK / failing), then the stored daily bars (R54): the storage rule with "N/N updated today", category counts, a search
 // box, filter pills and a 20-row table (StoredSymbolsTable), problems first.
+// R72: bytes as MB / GB, one decimal
+export const bytes = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
+
 export default function DataSourcesCard({ status }: { status: MarketDataStatus }) {
     const t = useTranslations('BrokerConnectionCard');
     const tCron = useTranslations('CronLastRun');
@@ -56,6 +59,12 @@ export default function DataSourcesCard({ status }: { status: MarketDataStatus }
                     </div>
                     <p className="text-[12px] text-faint tabular-nums">{t('storageCounts', { stored: st.stored, updated: st.updatedToday })} · {t('marketDataHow', { date: status.expected })}</p>
                     <p className="text-[12px] text-faint" data-testid="fill-run">{t('fillRun')} · <CronLastRun at={status.lastFillRunAt} usual={tCron('barsTime')} /></p>
+                    {status.usage && (
+                        <p className={`text-[12px] tabular-nums ${status.usage.warn ? 'text-warn' : 'text-faint'}`} data-testid="storage-usage">
+                            {t('storageUsage', { docs: status.usage.docs.toLocaleString(locale), size: bytes(status.usage.storageBytes), index: bytes(status.usage.indexBytes) })}
+                            {status.usage.warn && <> · <span data-testid="storage-usage-warn">{t('storageUsageWarn')}</span></>}
+                        </p>
+                    )}
                     {st.full && <p className="text-[12px] text-down" data-testid="storage-full">{t('storageFull', { cap: st.cap })}</p>}
                     <StoredSymbolsTable initial={bars} plan={st.plan} cap={st.cap} />
                 </div>

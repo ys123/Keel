@@ -211,7 +211,7 @@ describe('B191 data storage table', () => {
         const rows = text.split('\n').filter((l) => l.startsWith('|')).slice(2);
         expect(rows).toHaveLength(7);
         expect(text).toContain(`合计最多 ${STARTER_MAX_STORED} 个`);
-        expect(text).toContain(`安全上限 ${POWER_MAX_STORED.toLocaleString('en-US')} 个`);
+        expect(text).toContain(`安全上限默认 ${POWER_MAX_STORED.toLocaleString("en-US")} 个`);
         expect(text).toContain(`即使超过 ${STARTER_MAX_STORED} 个也存`);
         expect(text).toContain(`自选超出 ${STARTER_MAX_STORED} 个的部分`);
     });

@@ -45,7 +45,7 @@ export const profileData: ProfileData = {
         canSave: true,
     },
     marketData: {
-        checkedAt: at, expected: '2026-12-04', bars: barsPage, lastFillRunAt: at,
+        checkedAt: at, expected: '2026-12-04', bars: barsPage, lastFillRunAt: at, usage: null,
         storage: { plan: 'starter', cap: 30, stored: 19, updatedToday: 13, full: false },
         health: {
             tiingo: { lastSuccessAt: at, lastFailureAt: null, lastError: null },

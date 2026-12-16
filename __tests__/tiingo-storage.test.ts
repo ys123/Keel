@@ -236,13 +236,13 @@ describe('B173 the rule reads the same everywhere', () => {
     it('code comments, Profile and the caps state the two rules', () => {
         const head = read('lib/market/daily-bars.ts').slice(0, 2_500);
         expect(head).toContain('every symbol looked at is stored');
-        expect(head).toContain('Safety cap 2,000');
+        expect(head).toContain('Safety cap 6,000');
         expect(head).toMatch(/holdings and the ETF basket, always/);
         const zh = JSON.parse(read('messages/zh.json')).BrokerConnectionCard;
         expect(zh.storageRule_power).toBe('Power：查过的代码都存，每个交易日收盘后更新');
         expect(zh.storageRule_starter).toContain('持仓和篮子必存，自选的才存');
         expect(STARTER_MAX_STORED).toBe(30);
-        expect(POWER_MAX_STORED).toBe(2_000);
+        expect(POWER_MAX_STORED).toBe(6_000);
     });
 
     it('Profile and code no longer speak of a tracking list or priorities', () => {

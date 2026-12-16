@@ -138,7 +138,7 @@
     "basedOn": "Based on OpenStock",
     "sourceCode": "Source code",
     "apiKeysInfo": "Saved encrypted and never shown again.",
-    "dataSourcesInfo": "Tiingo daily bars are stored by two rules. Power: every symbol looked at (stock page, /market compare, picked in search) plus watchlists, holdings and basket; ten years on first sight, then each close, for good; safety cap 2,000. Starter: holdings and basket always (even past 30); watchlist symbols, first added first, up to 30 in all; everything else is shown from memory for six hours. Switching plans deletes nothing; after Power → Starter the extra symbols are marked paused.",
+    "dataSourcesInfo": "Tiingo daily bars are stored by two rules. Power: every symbol looked at (stock page, /market compare, picked in search) plus watchlists, holdings and basket; ten years on first sight, then each close, for good; safety cap 6,000 by default (TIINGO_MAX_STORED in .env). Starter: holdings and basket always (even past 30); watchlist symbols, first added first, up to 30 in all; everything else is shown from memory for six hours. Switching plans deletes nothing; after Power → Starter the extra symbols are marked paused.",
     "stockPlansTitle": "Stock plans",
     "stockPlansSub": "Each stock's loss budget, number of buys and reason card. Plan changes wait out the cooling-off period; each reason card save is a new version. Stock pages show a summary only.",
     "marketClosuresSub": "Holidays are worked out by NYSE rules. Add a one-off closure here and that week moves to the next trading day."
@@ -520,7 +520,9 @@
     },
     "healthOk": "OK",
     "healthDown": "Failing",
-    "healthNever": "No answer yet"
+    "healthNever": "No answer yet",
+    "storageUsage": "Storage: {docs} daily bars · data {size} · indexes {index}",
+    "storageUsageWarn": "check the router’s free disk space"
   },
   "ProfileForm": {
     "nameLabel": "Name",

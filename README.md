@@ -51,7 +51,8 @@
    | `TIINGO_API_KEY`、`TIINGO_PLAN` | 日线、派息、实时价；`starter` 或 `power`（也可以在 Profile → API keys 里填自己的 key 并选计划） |
    | `CRON_SECRET` | 两条定时任务调用接口时用（`openssl rand -hex 24`） |
    | `OWNER_EMAIL`、`DISABLE_SIGNUP` | 实例所有者；自己的账号建好后可以关闭注册 |
-   | `OPENSTOCK_MEM_LIMIT`、`MONGO_MEM_LIMIT`、`MONGO_CACHE_GB` | 两个容器的内存上限（默认 512m / 512m）和 MongoDB 缓存（默认 0.25 GB） |
+   | `OPENSTOCK_MEM_LIMIT`、`MONGO_MEM_LIMIT`、`MONGO_CACHE_GB` | 两个容器的内存上限（默认 512m / 512m）和 MongoDB 缓存（默认 0.25 GB）。Tiingo Power 存到几千个代码后，建议 `MONGO_CACHE_GB` 调到 0.5–1、`MONGO_MEM_LIMIT` 调到 1–1.5g（NanoPi R5S 4 GB 内存）；默认值不变 |
+   | `TIINGO_MAX_STORED` | 只对 Power：最多存多少个代码的日线，默认 6,000，范围 30–20,000 |
 
 2. **用预构建镜像**。每次推送到 `strip-marketing`，GitHub Actions 会先跑类型检查、lint、测试和构建，全部通过后才构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/openstock`（标签 `latest`、`strip-marketing`、`sha-<提交>`）。`docker-compose.yml` 里 `openstock` 下的 `build:` 换成：
    ```yaml
@@ -94,7 +95,7 @@
   - 每次拉取最近 30 天的数据，已经入账的记录跳过。遇到账本没见过的 Cash Transactions 类型时，这一批先停，等你在 `/ledger` 归类后再入账。
   - 历史数据：在 Client Portal 按年导出 XML，在 `/ledger` → IBKR 上传。
   - 令牌到期前 14 天，总览会提示。
-- **日线补齐**：更新所有已存代码。存哪些代码只有两条规则：**Power 查过的都存**（个股页、/market 对比、搜索里选中过的，加上自选、持仓、篮子；一直更新，安全上限 2,000 个）；**Starter 持仓和篮子必存，自选的才存**（合计最多 30 个，先加入的先存）。Starter 每次最多 20 个 Tiingo 请求，Power 每次最多 2,000 个，剩下的留给下一次。已存代码列表和每个代码最近一次失败的原因显示在 Profile → 数据来源。
+- **日线补齐**：更新所有已存代码。存哪些代码只有两条规则：**Power 查过的都存**（个股页、/market 对比、搜索里选中过的，加上自选、持仓、篮子；一直更新，安全上限默认 6,000 个，`TIINGO_MAX_STORED` 可改）；**Starter 持仓和篮子必存，自选的才存**（合计最多 30 个，先加入的先存）。Starter 每次最多 20 个 Tiingo 请求，Power 每次最多等于存储上限，剩下的留给下一次。已存代码列表和每个代码最近一次失败的原因显示在 Profile → 数据来源。
 
 ## 备份和恢复演练 <a name="backups"></a>
 
