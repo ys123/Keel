@@ -58,10 +58,10 @@ async function Alerts() {
 }
 
 // Database reads only on the server (R65); quotes from Finnhub and the Tiingo stream arrive in the browser.
-// Test report BUG-19: every page is titled "X | OpenStock"
+// Test report BUG-19: every page is titled "X | Keel"
 export async function generateMetadata() {
     const t = await getTranslations('Sidebar');
-    return { title: `${t('watchlist')} | OpenStock` };
+    return { title: `${t('watchlist')} | Keel` };
 }
 
 export default async function WatchlistPage({ searchParams }: { searchParams: Promise<{ list?: string }> }) {
