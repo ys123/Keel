@@ -14,6 +14,7 @@
 //   source's grid from seeded holdings and period stats, "ready n / N", → to page 2, a click opens the single chart
 // - R80: B303 one caption line, B304 ?, B306 recent in the search box, B307 390 / 820 wide, B308 a link's view
 // - GUIDE (only with E2E_ONLY=GUIDE, scripts/guide-screenshots.mjs): the user guide's six watch-page pictures
+// - R78 (only with E2E_ONLY=R78 E2E_POWER=1): closing screenshots of each mode at 1280 and fullscreen at 1600, and the decision chart
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -405,6 +406,67 @@ const CHECKS: Check[] = [
         },
     },
     {
+        // R78: the batch's closing screenshots (only with E2E_ONLY=R78 and E2E_POWER=1): at 1280 the panel of each
+        // mode, at 1600 the same in fullscreen; plus the stock page's decision chart, which this batch must not change.
+        id: 'R78', widths: [1280, 1600], height: 1000, run: async ({ page, db, userId, width, problems, shot }) => {
+            const full = width >= 1600;
+            const panelShot = async (name: string) => {
+                if (full) {
+                    await page.click('[data-fullscreen-button]');
+                    await page.waitForTimeout(1_200);
+                    await shot(`r78-${name}-fullscreen`);
+                    await page.keyboard.press('Escape');
+                } else {
+                    await page.locator('[data-chart="watch"]').screenshot({ path: `${OUT}/r78-${name}-${width}.png` });
+                    console.log(`[batch11] ${OUT}/r78-${name}-${width}.png`);
+                }
+            };
+            await seedTenYears(db);
+            const six = [
+                { uid: 'sma-1', kind: 'sma', params: { n: 50 } }, { uid: 'bollinger-1', kind: 'bollinger', params: { n: 20, k: 2 } }, { uid: 'range52-1', kind: 'range52', params: { n: 252 } },
+                { uid: 'drawdown-1', kind: 'drawdown', params: {} }, { uid: 'rsi-1', kind: 'rsi', params: { n: 14 } }, { uid: 'macd-1', kind: 'macd', params: { fast: 12, slow: 26, signal: 9 } },
+            ];
+            const bars = await db.collection('market_daily_bars').find({ symbol: 'QQQI' }, { projection: { date: 1, close: 1 } }).sort({ date: -1 }).limit(260).toArray();
+            bars.reverse();
+            const at = (i: number) => bars[Math.max(0, Math.min(bars.length - 1, i))];
+            await db.collection('watch_drawings').deleteMany({ userId });
+            await db.collection('watch_drawings').insertMany([
+                { userId, drawingId: 'dr78a', symbol: 'QQQI', kind: 'trend', basis: 'post', points: [{ time: at(20).date, price: at(20).close }, { time: at(220).date, price: at(220).close }] },
+                { userId, drawingId: 'dr78b', symbol: 'QQQI', kind: 'hline', basis: 'post', points: [{ time: at(100).date, price: at(100).close }] },
+                { userId, drawingId: 'dr78c', symbol: 'QQQI', kind: 'text', basis: 'post', points: [{ time: at(150).date, price: at(150).close * 1.04 }], text: '示例备注' },
+            ]);
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', range: '1y', layers: six });
+            await openMarket(page);
+            await page.waitForSelector('[data-pane-label="macd"]', { timeout: 15_000 }).catch(() => problems.push(`R78@${width}: single has no MACD pane`));
+            await page.waitForTimeout(600);
+            await panelShot('single');
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'compare', compare: ['QQQI', 'QQQ'], ratio: true });
+            await openMarket(page);
+            await page.waitForSelector('[data-ratio-title]', { timeout: 15_000 }).catch(() => problems.push(`R78@${width}: no ratio chart`));
+            await page.waitForTimeout(500);
+            await panelShot('compare-ratio');
+            await seedGrid(db, 2);
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'iwm', sort: 'ret', dir: 'desc', size: 3, range: '1y' } });
+            await openMarket(page);
+            await page.waitForSelector('[data-grid-cell]', { timeout: 20_000 }).catch(() => problems.push(`R78@${width}: no grid cells (E2E_POWER=1)`));
+            await page.waitForTimeout(1_000);
+            await panelShot('grid-russell2000');
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'gallery', symbol: 'QQQI', layers: [six[0]] });
+            await openMarket(page);
+            await page.locator('[data-gallery-pane="mAll"] canvas').first().waitFor({ timeout: 15_000 }).catch(() => problems.push(`R78@${width}: no gallery`));
+            await page.waitForTimeout(600);
+            await panelShot('gallery');
+            if (!full) {
+                await page.goto(`${BASE}/stocks/QQQI`, { waitUntil: 'networkidle' });
+                const decision = page.locator('[data-chart="decision"]');
+                await decision.waitFor({ timeout: 20_000 }).catch(() => problems.push('R78: no decision chart'));
+                await page.waitForTimeout(600);
+                await decision.screenshot({ path: `${OUT}/r78-decision-${width}.png` });
+                console.log(`[batch11] ${OUT}/r78-decision-${width}.png`);
+            }
+        },
+    },
+    {
         id: 'B266', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
             await seedTenYears(db);
             const layers = [
@@ -456,7 +518,7 @@ async function main(extra: Check[] = []) {
     const server = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT), '-H', '127.0.0.1'], { env, stdio: 'ignore', detached: true });
     const problems: string[] = [];
     const browser = await chromium.launch();
-    const checks = [...CHECKS, ...extra].filter((c) => (!ONLY.length && c.id !== 'GUIDE') || ONLY.includes(c.id));
+    const checks = [...CHECKS, ...extra].filter((c) => (!ONLY.length && c.id !== 'GUIDE' && c.id !== 'R78') || ONLY.includes(c.id));
     try {
         await waitForServer(`${BASE}/sign-in`);
         for (const check of checks) {

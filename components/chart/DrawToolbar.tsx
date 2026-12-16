@@ -47,7 +47,7 @@ export default function DrawToolbar({ tool, onTool, magnet, onMagnet, symbol, co
             <button type="button" onClick={() => setConfirm(true)} disabled={count === 0} aria-label={t('clear')} title={t('clear')} data-draw-clear className="btn btn-ghost size-7 p-0">
                 <Trash2 className="size-3.5" aria-hidden />
             </button>
-            <InfoTip label={t('toolbar')} guide="watch-drawings" side={horizontal ? 'bottom' : 'right'}>{t('info')} {t('magnetInfo')}</InfoTip>
+            <InfoTip label={t('toolbar')} guide="watch-drawing" side={horizontal ? 'bottom' : 'right'}>{t('info')} {t('magnetInfo')}</InfoTip>
             {confirm && (
                 <div className={cn('absolute z-30 flex w-56 flex-col gap-2 rounded-md border border-line bg-card p-2.5 text-[12.5px] shadow', horizontal ? 'end-0 top-full mt-1' : 'left-full top-0 ms-1')}
                     role="alertdialog" data-clear-confirm>
