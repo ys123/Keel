@@ -1741,7 +1741,6 @@
     "exitFullscreen": "Exit full screen",
     "changeSymbol": "Change symbol",
     "gridSoon": "The grid comes in the next version.",
-    "gallerySoon": "Timeframes come in the next version.",
     "layers": {
       "button": "Layers · {n}",
       "buttonLabel": "Layers ({n} on)",
@@ -1857,6 +1856,27 @@
       "hint": "One line A ÷ B (after-tax total return) from 1.00; rising = the first is ahead",
       "twoOnly": "Ratio needs exactly 2 symbols",
       "note": "Ratio of after-tax total returns from 1.00; a relative-strength reading only, not in any review figure"
+    },
+    "gallery": {
+      "d1y": "1Y · daily",
+      "w5y": "5Y · weekly",
+      "mAll": "All · monthly",
+      "open": "Open this range and interval in the single chart"
+    },
+    "season": {
+      "title": "{symbol} · monthly seasonality",
+      "titleShort": "Monthly seasonality",
+      "span": "{from} to {to}, about {n} samples per month",
+      "chartLabel": "{symbol} mean return by month",
+      "monthCol": "Month",
+      "mean": "Mean",
+      "median": "Median",
+      "up": "Up years",
+      "month": "{m}",
+      "monthShort": "{m}",
+      "note": "For reference only, not for timing.",
+      "short": "Less than {min} years of history (about {years} years of whole months): too few samples, no seasonality shown.",
+      "info": "Month return = the month's last close ÷ the previous month's last close − 1, on the line shown, over all stored history; the month in progress is left out. Each month has only about ten samples: for reference only, not for timing. The earlier day-of-week study (reference/results.txt) found no stable edge."
     }
   },
   "WatchLayers": {

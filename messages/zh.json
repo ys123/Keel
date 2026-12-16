@@ -1741,7 +1741,6 @@
     "exitFullscreen": "退出全屏",
     "changeSymbol": "换代码",
     "gridSoon": "多图在下一个版本接入。",
-    "gallerySoon": "多周期在下一个版本接入。",
     "layers": {
       "button": "图层 · {n}",
       "buttonLabel": "图层（已开 {n} 个）",
@@ -1857,6 +1856,27 @@
       "hint": "画一条 A ÷ B（税后总回报），起点 = 1.00；往上 = 前一个跑赢",
       "twoOnly": "恰好对比 2 个代码时才能看比值",
       "note": "税后总回报之比，起点 = 1.00；只是相对强弱的读数，不进复盘统计"
+    },
+    "gallery": {
+      "d1y": "1 年 · 日线",
+      "w5y": "5 年 · 周线",
+      "mAll": "全部 · 月线",
+      "open": "点开在单图看这个区间和周期"
+    },
+    "season": {
+      "title": "{symbol} · 月度季节性",
+      "titleShort": "月度季节性",
+      "span": "{from} 至 {to}，每月样本约 {n} 个",
+      "chartLabel": "{symbol} 各月平均收益柱状图",
+      "monthCol": "月",
+      "mean": "平均",
+      "median": "中位",
+      "up": "上涨年数",
+      "month": "{m} 月",
+      "monthShort": "{m}月",
+      "note": "只作参考，不用于择时。",
+      "short": "历史不足 {min} 年（现在约 {years} 年完整月份），样本太少，不显示季节性。",
+      "info": "每月收益 = 当月最后一个收盘 ÷ 上月最后一个收盘 − 1，按当前线型，用全部存储历史；本月没走完不算。每个月只有十来个样本，只作参考，不用于择时；此前“周几买”的研究（reference/results.txt）没有发现稳定优势。"
     }
   },
   "WatchLayers": {

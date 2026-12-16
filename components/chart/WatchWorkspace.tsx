@@ -12,16 +12,17 @@ import type { ChartLayer, DrawProps } from '@/components/chart/PriceChart';
 import DrawToolbar from '@/components/chart/DrawToolbar';
 import DataWindow, { type DataWindowPoint } from '@/components/chart/DataWindow';
 import MarkerMenu from '@/components/chart/MarkerMenu';
+import SeasonalityCard from '@/components/chart/SeasonalityCard';
 import { applyTemplate, markerShown, type WatchTemplate } from '@/lib/chart/watch-tools';
 import { deleteWatchTemplate, saveWatchTemplate } from '@/lib/background/client';
 import type { IndPoint } from '@/lib/chart/indicators';
 import { drawingsOn, type DrawTool, type Drawing } from '@/lib/chart/drawings';
 import { useDrawings, type DrawingsApi } from '@/hooks/useDrawings';
-import { PANE_HEIGHT, compareLayers, drawsPane, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
+import { LAYER_BY_KIND, PANE_HEIGHT, compareLayers, drawsPane, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
 import { hasVolume, valuesOf } from '@/lib/chart/indicators';
 import WatchSessionBeacon from '@/components/chart/WatchSessionBeacon';
 import {
-    INTERVALS, MAX_COMPARE, compareSpec, ratioSpec, compareWindows, defaultInterval, watchSpec, type Basis, type WatchRange,
+    INTERVALS, MAX_COMPARE, compareSpec, ratioSpec, compareWindows, defaultInterval, watchSpec, type Basis, type WatchLabels, type WatchRange,
 } from '@/lib/chart/spec';
 import { periodStats, type PeriodStats } from '@/lib/chart/stats';
 import { resample, type Interval } from '@/lib/chart/series';
@@ -248,7 +249,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                         <PanelRight className="size-3.5" aria-hidden /><span className="sr-only sm:not-sr-only">{tw('dataWindow.button')}</span>
                     </button>
                 )}
-                {mode === 'single' && !intraday && (
+                {((mode === 'single' && !intraday) || mode === 'gallery') && (
                     <>
                         <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />
                         <button type="button" onClick={() => update({ candles: !layout.candles })} aria-pressed={layout.candles && line === 'price'} disabled={line !== 'price'}
@@ -268,7 +269,11 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     let body: ReactNode;
     if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} ratio={layout.ratio} />;
     else if (mode === 'grid') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-grid-pending>{tw('gridSoon')}</p>;
-    else if (mode === 'gallery') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-gallery-pending>{tw('gallerySoon')}</p>;
+    else if (mode === 'gallery') body = (
+        <GalleryView data={main} line={line} candles={layout.candles} locale={locale} postLabel={postLabel} canChange={context === 'market'}
+            onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} drawings={drawings}
+            markers={layout.markers} onOpen={(r, i) => update({ ...(context === 'market' ? { mode: 'single' as const } : { stockMode: 'single' as const }), range: r, interval: i })} />
+    );
     else body = (
         <SingleView data={main} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles} height={height} full={fs.full} locale={locale} postLabel={postLabel}
             canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs}
@@ -350,6 +355,29 @@ function useChartLayers(outs: LayerOut[], settings: LayerSetting[]): ChartLayer[
     }, [outs, settings, name]);
 }
 
+/** R69: every layer worked out in the browser from the bars already on the page (B262), cut to the dates shown. */
+function layerOuts(spec: ReturnType<typeof watchSpec>, data: WatchData, line: Basis, interval: Interval, layers: LayerSetting[], refs: Refs): LayerOut[] {
+    const shown = spec.candles ? spec.candles.map((c) => c.time) : spec.lines[0]?.data.map((p) => p.time) ?? [];
+    const firstShown = spec.candles ? null : spec.lines[0]?.data[0];
+    const at = firstShown ? data.points.find((p) => p.date === firstShown.time) : null;
+    const scale = at && firstShown ? firstShown.value / valuesOf([at], line)[0] : 1;
+    const refPoints = Object.fromEntries(Object.entries(refs).map(([k, v]) => [k, v ? v.points : v]));
+    return watchLayers(layers, {
+        points: data.points, basis: line, withholding: data.withholding, dividends: data.dividends, splits: data.splits, isFund: data.isFund,
+        refs: refPoints, shown, interval, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, priceShown: line === 'price',
+    }).map((o) => (o.empty === 'loading' && refs[paramsOf(layers.find((l) => l.uid === o.uid)!).ref!] === null ? { ...o, empty: 'loadFailed' as const } : o));
+}
+
+/** The watch chart's marker and line names. */
+function useWatchLabels(postLabel: string): WatchLabels {
+    const t = useTranslations('Chart');
+    return useMemo(() => ({
+        trPost: postLabel, trPre: t('trPre'), price: t('price'), dividend: t('dividend'),
+        split: (r: number) => t('split', { ratio: r }), event: (type: string) => t(`events.${type as 'lockup_expiry'}`), earnings: t('earnings'),
+        high52: t('high52'), low52: t('low52'),
+    }), [postLabel, t]);
+}
+
 /** In full screen the panes come out of the main chart's height. */
 const mainHeight = (height: number, full: boolean, outs: LayerOut[]) =>
     full ? Math.max(200, height - outs.filter(drawsPane).length * PANE_HEIGHT) : height;
@@ -360,30 +388,15 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
     const t = useTranslations('Chart');
     const sessionDates = useMemo(() => data.points.map((p) => p.date), [data.points]);
     const tw = useTranslations('Watch');
-    const spec = useMemo(() => watchSpec(data, {
-        range, interval, line, candles,
-        labels: {
-            trPost: postLabel, trPre: t('trPre'), price: t('price'), dividend: t('dividend'),
-            split: (r) => t('split', { ratio: r }), event: (type) => t(`events.${type as 'lockup_expiry'}`), earnings: t('earnings'),
-            high52: t('high52'), low52: t('low52'),
-        },
-        markers,
-    }), [data, range, interval, line, candles, postLabel, t, markers]);
+    const labels = useWatchLabels(postLabel);
+    const spec = useMemo(() => watchSpec(data, { range, interval, line, candles, labels, markers }), [data, range, interval, line, candles, labels, markers]);
     const stats = useMemo(() => compareWindows([data], range)
         .map(({ symbol, window }) => periodStats(symbol, window, data.dividends, data.withholding, data.splits))
         .filter((s): s is PeriodStats => s !== null), [data, range]);
     // R69: every layer worked out here in the browser from the bars already on the page (B262)
     const outs = useMemo(() => {
         if (intraday || !layers.length) return [];
-        const shown = spec.candles ? spec.candles.map((c) => c.time) : spec.lines[0]?.data.map((p) => p.time) ?? [];
-        const firstShown = spec.candles ? null : spec.lines[0]?.data[0];
-        const at = firstShown ? data.points.find((p) => p.date === firstShown.time) : null;
-        const scale = at && firstShown ? firstShown.value / valuesOf([at], line)[0] : 1;
-        const refPoints = Object.fromEntries(Object.entries(refs).map(([k, v]) => [k, v ? v.points : v]));
-        return watchLayers(layers, {
-            points: data.points, basis: line, withholding: data.withholding, dividends: data.dividends, splits: data.splits, isFund: data.isFund,
-            refs: refPoints, shown, interval, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, priceShown: line === 'price',
-        }).map((o) => (o.empty === 'loading' && refs[paramsOf(layers.find((l) => l.uid === o.uid)!).ref!] === null ? { ...o, empty: 'loadFailed' as const } : o));
+        return layerOuts(spec, data, line, interval, layers, refs);
     }, [intraday, layers, spec, data, line, interval, refs]);
     const chartLayers = useChartLayers(outs, layers);
     // R70: the drawings made on this line (candles are the price); the others are counted in a note (B269)
@@ -496,5 +509,72 @@ function CompareView({ main, compare, setCompare, range, interval, height, full,
             </ChartBoundary>
             <StatsTable rows={stats} w={w} />
         </>
+    );
+}
+
+/** R75: the three panes of the gallery: one year daily, five years weekly, all of it monthly (one set of daily bars). */
+export const GALLERY_PANES: { key: 'd1y' | 'w5y' | 'mAll'; range: WatchRange; interval: Interval }[] = [
+    { key: 'd1y', range: '1y', interval: 'day' },
+    { key: 'w5y', range: '5y', interval: 'week' },
+    { key: 'mAll', range: 'all', interval: 'month' },
+];
+const GALLERY_HEIGHT = 260;
+
+type GalleryProps = {
+    data: WatchData; line: Basis; candles: boolean; locale: string; postLabel: string; canChange: boolean; onSymbol: (d: WatchData) => void;
+    layers: LayerSetting[]; refs: Refs; drawings: DrawingsApi; markers: Record<string, boolean>; onOpen: (range: WatchRange, interval: Interval) => void;
+};
+
+/**
+ * R75: the same symbol side by side at three scales, and its monthly seasonality under them. Line type, main-chart
+ * overlays and drawings are the single chart's, in all three (B270). A pane's title opens it in the single chart at
+ * its range and interval.
+ */
+function GalleryView({ data, line, candles, locale, postLabel, canChange, onSymbol, layers, refs, drawings, markers, onOpen }: GalleryProps) {
+    const t = useTranslations('Chart');
+    const tw = useTranslations('Watch');
+    const overlays = useMemo(() => layers.filter((l) => LAYER_BY_KIND.get(l.kind)?.group === 'overlay'), [layers]);
+    const lineLabel = line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price');
+    return (
+        <>
+            {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
+            <p className="text-[12px] text-faint">{lineLabel}</p>
+            <div className="grid gap-2 lg:grid-cols-3" data-gallery>
+                {GALLERY_PANES.map((p) => (
+                    <GalleryPane key={p.key} pane={p} data={data} line={line} candles={candles} locale={locale} postLabel={postLabel}
+                        layers={overlays} refs={refs} drawings={drawings} markers={markers} onOpen={onOpen} />
+                ))}
+            </div>
+            <SeasonalityCard symbol={data.symbol} points={data.points} basis={line} lineLabel={lineLabel} />
+        </>
+    );
+}
+
+function GalleryPane({ pane, data, line, candles, locale, postLabel, layers, refs, drawings, markers, onOpen }: Omit<GalleryProps, 'canChange' | 'onSymbol'> & { pane: (typeof GALLERY_PANES)[number] }) {
+    const t = useTranslations('Chart');
+    const tw = useTranslations('Watch.gallery');
+    const td = useTranslations('Watch.draw');
+    const labels = useWatchLabels(postLabel);
+    const spec = useMemo(() => watchSpec(data, { range: pane.range, interval: pane.interval, line, candles, labels, markers }), [data, pane, line, candles, labels, markers]);
+    const outs = useMemo(() => (layers.length ? layerOuts(spec, data, line, pane.interval, layers, refs) : []), [spec, data, line, pane.interval, layers, refs]);
+    const chartLayers = useChartLayers(outs, layers);
+    const basis: Basis = candles && line === 'price' ? 'price' : line;
+    const notesOn = markerShown(markers, 'note');
+    const sessions = useMemo(() => data.points.map((p) => p.date), [data.points]);
+    const on = useMemo(() => drawingsOn(notesOn ? drawings.items : drawings.items.filter((d) => d.kind !== 'text'), basis), [drawings.items, basis, notesOn]);
+    // Drawings show and can be moved here; new ones are drawn in the single chart
+    const draw: DrawProps = {
+        items: on.shown, tool: 'select', magnet: false, symbol: data.symbol, basis,
+        onCreate: drawings.create, onUpdate: drawings.update, onDelete: drawings.remove, onToolDone: () => {}, textLabel: td('notePlaceholder'), sessions,
+    };
+    const title = tw(pane.key);
+    return (
+        <div className="min-w-0 rounded-lg border border-line p-2" data-gallery-pane={pane.key}>
+            <button type="button" onClick={() => onOpen(pane.range, pane.interval)} className="mb-1 text-[13px] font-semibold hover:underline"
+                title={tw('open')} aria-label={`${title} · ${tw('open')}`} data-gallery-open={pane.key}>{title}</button>
+            <ChartBoundary fallback={<div style={{ height: GALLERY_HEIGHT }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>}>
+                <PriceChart spec={spec} height={GALLERY_HEIGHT} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw} />
+            </ChartBoundary>
+        </div>
     );
 }

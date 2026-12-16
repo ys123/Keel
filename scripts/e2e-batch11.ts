@@ -6,6 +6,7 @@
 //   relative strength, which read their reference symbol once when ticked, are left out)
 // - B267: a trend line, a horizontal line and a text note drawn with the mouse are stored; after a reload they are
 //   still there and in the same place (a click on the trend line's middle picks it and Delete removes it)
+// - R75: the gallery shows three panes and the seasonality card; a pane title opens the single chart.
 // - R79: the data window lists every layer on the hovered day; a drag with the measure tool shows the change and
 //   stores nothing
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
@@ -173,6 +174,19 @@ const CHECKS: Check[] = [
             const stored = await db.collection('watch_drawings').countDocuments({ userId });
             if (stored) problems.push(`R79: the measure stored ${stored} drawings`);
             await shot('tools');
+        },
+    },
+    {
+        id: 'R75', widths: [1280, 390], run: async ({ page, db, userId, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'gallery', symbol: 'QQQI', layers: [{ uid: 'sma-1', kind: 'sma', params: { n: 50 } }] });
+            await openMarket(page);
+            await page.locator('[data-gallery-pane="mAll"] canvas').first().waitFor({ timeout: 15000 });
+            const panes = await page.locator('[data-gallery-pane]').count();
+            if (panes !== 3) problems.push(`R75: ${panes} gallery panes`);
+            if (!(await page.locator('[data-seasonality]').count())) problems.push('R75: no seasonality card');
+            await shot('gallery');
+            await page.locator('[data-gallery-open="w5y"]').click();
+            await page.locator('[data-chart="watch"][data-watch-mode="single"]').waitFor({ timeout: 5000 }).catch(() => problems.push('R75: a pane title did not open the single chart'));
         },
     },
     {
