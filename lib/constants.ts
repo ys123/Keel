@@ -1,5 +1,5 @@
 // Source of this instance (AGPL-3.0), linked at the bottom of Profile (R35)
-export const SOURCE_CODE_URL = 'https://github.com/ys123/OpenStock';
+export const SOURCE_CODE_URL = 'https://github.com/ys123/keel';
 
 export const ALERT_TYPE_OPTIONS = [
     { value: 'upper', label: 'Upper' },

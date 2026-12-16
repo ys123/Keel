@@ -23,7 +23,7 @@ import StatusBar from '@/components/StatusBar';
 
 export async function generateMetadata() {
     const t = await getTranslations('Dashboard');
-    return { title: `${t('title')} | OpenStock` };
+    return { title: `${t('title')} | Keel` };
 }
 
 // Overview (T4): what to do this week, and nothing else. A status bar when something needs handling (R52), this week's

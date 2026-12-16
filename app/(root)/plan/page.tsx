@@ -30,7 +30,7 @@ async function pendingChecks(): Promise<{ version: number; effectiveAt: string; 
 
 export async function generateMetadata() {
     const t = await getTranslations('Calculator');
-    return { title: `${t('metaTitle')} | OpenStock` };
+    return { title: `${t('metaTitle')} | Keel` };
 }
 
 // This week's order: the ETF card on top, then one card per stock with a plan (R26)
