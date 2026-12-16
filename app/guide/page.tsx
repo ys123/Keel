@@ -15,7 +15,7 @@ import { getTiingoCredentials } from '@/lib/secrets/api-keys';
 // the language switch. The text is docs/USER_GUIDE.md, read on each request: there is no second copy in code.
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = { title: 'OpenStock · 使用说明' };
+export const metadata: Metadata = { title: 'Keel · 使用说明' };
 
 export default async function GuidePage() {
     const session = await getSession();

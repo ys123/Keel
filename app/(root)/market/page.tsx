@@ -13,7 +13,7 @@ import { requireUserIdForRead } from "@/lib/better-auth/auth";
 
 export async function generateMetadata() {
     const t = await getTranslations('Market');
-    return { title: `${t('metaTitle')} | OpenStock` };
+    return { title: `${t('metaTitle')} | Keel` };
 }
 
 // R30: the watch page. A symbol search and the last eight symbols opened (each to its stock page's watch view), and
