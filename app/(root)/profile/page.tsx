@@ -11,7 +11,7 @@ import { SOURCE_CODE_URL } from "@/lib/constants";
 
 export async function generateMetadata() {
     const t = await getTranslations('ProfilePage');
-    return { title: `${t('metaTitle')} | OpenStock` };
+    return { title: `${t('metaTitle')} | Keel` };
 }
 
 const TabSkeleton = ProfileTabSkeleton;

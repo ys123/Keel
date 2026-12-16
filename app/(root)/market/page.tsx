@@ -14,7 +14,7 @@ import { requireUserIdForRead } from "@/lib/better-auth/auth";
 
 export async function generateMetadata() {
     const t = await getTranslations('Market');
-    return { title: `${t('metaTitle')} | OpenStock` };
+    return { title: `${t('metaTitle')} | Keel` };
 }
 
 // Read here, not through the getWatchData action: a page view isn't a lookup the browser made, so it doesn't count

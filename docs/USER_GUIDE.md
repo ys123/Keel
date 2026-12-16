@@ -1,11 +1,11 @@
 <!-- updated: 2026-12-11 -->
-# OpenStock 使用说明
+# Keel 使用说明
 
-> 注意：这份文档是 OpenStock（个人版）唯一的使用说明，`/guide` 页面直接读这个文件显示。以后每个 PR 改了哪个功能，就改这里对应的章节，并在[版本记录](#history)加一行。Claude 开始迭代前，先读[用户做过的决定](#decisions)。
+> 注意：这份文档是 Keel 唯一的使用说明，`/guide` 页面直接读这个文件显示。以后每个 PR 改了哪个功能，就改这里对应的章节，并在[版本记录](#history)加一行。Claude 开始迭代前，先读[用户做过的决定](#decisions)。
 
 ## 第 1 部分 | 这是什么、为什么这样设计 {#what}
 
-OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单和复盘工具**，部署在家里的路由器（NanoPi R5S，arm64）上，只在内网访问。它是 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock) 的 fork，去掉了营销、SEO、赞助、统计和大部分行情终端功能。
+Keel（原名 OpenStock 个人版）是一个人用的**每周一笔定投的记账、下单和复盘工具**，部署在家里的路由器（NanoPi R5S，arm64）上，只在内网访问。它是 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock) 的 fork，去掉了营销、SEO、赞助、统计和大部分行情终端功能。
 
 ### 目标 {#goal}
 
@@ -44,7 +44,7 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 - **对数据的操作**留在原来的页面：下单卡的三步（本月金额、账户现金、手填收盘价、标记已下单）、交界周的选择、账本的立即拉取 / 上传 XML / 导入 CSV / 手动添加 / 待确认事件归类、自选的加入移出和列表管理、个股页的“为什么想买”备注、复核卡的回答、看盘页的恢复提问。它们记录的是“这一次发生了什么”，不是规则。
 - 有一个测试守着这条：Profile 以外的页面不能引用改设置的 action。
 
-> 注意：OpenStock 不是券商，也不构成投资建议。页面上的所有检查（体检卡、成交质量、基准概率）只陈述事实，不说该不该买。
+> 注意：Keel 不是券商，也不构成投资建议。页面上的所有检查（体检卡、成交质量、基准概率）只陈述事实，不说该不该买。
 
 ## 第 2 部分 | 一个月怎么用（操作顺序） {#monthly-flow}
 
@@ -567,7 +567,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 ### 部署 {#dev-deploy}
 
-推送到 `strip-marketing` → GitHub Actions 先跑类型检查、lint、测试、构建 → 通过后构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/openstock:latest`（构建时传入 `GIT_SHA`，本页顶部显示版本号和 git 短哈希）→ 路由器上 `docker compose pull && docker compose up -d`。compose 目录 `/mnt/nvme0n1p1/openstock`，容器 `openstock` 和 `openstock-mongodb`。
+推送到 `strip-marketing` → GitHub Actions 先跑类型检查、lint、测试、构建 → 通过后构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/keel:latest`（改名前是 `ghcr.io/ys123/openstock`，路由器的 compose 要把 `image:` 换成新名字；容器名和数据库名不变。构建时传入 `GIT_SHA`，本页顶部显示版本号和 git 短哈希）→ 路由器上 `docker compose pull && docker compose up -d`。compose 目录 `/mnt/nvme0n1p1/openstock`，容器 `openstock` 和 `openstock-mongodb`。
 
 ### 环境变量 {#dev-env}
 
@@ -636,12 +636,13 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 ## 第 9 部分 | 版本记录 {#history}
 
-按批次，最新的在上面。PR 号已用 GitHub 核对（`gh api repos/ys123/OpenStock/pulls?state=closed&base=strip-marketing`）。
+按批次，最新的在上面。PR 号已用 GitHub 核对（`gh api repos/ys123/keel/pulls?state=closed&base=strip-marketing`）。
 
 | 批次 | 内容 | PR |
 |---|---|---|
 | 第十一批 R71（2026-12-16） | 日线成交量入库：`market_daily_bars` 加 `volume`、`adjVolume`；`sync-bars` 用剩下的请求给旧日线补量，只写量、可断点续跑，一次补完用 `scripts/backfill-volume.mjs`；图表的点带成交量（拆股换算），周线 / 月线为区间之和；1 天 IEX 视图仍不显示成交量（[成交量](#market-volume)） | #120 |
 | 第十一批 R72（2026-12-16） | Tiingo Power 存储上限默认 6,000（`.env` 的 `TIINGO_MAX_STORED` 可改，30–20,000）；新代码回补按每小时封顶排队，一次补完；数据源状态加“存储占用”（[数据存储规则](#data-storage)） | #114 |
+| 项目改名 Keel（2026-12-16） | 仓库已脱离 OpenStock 的 fork 网络，改名 `ys123/keel`；README 开头按新名字 Keel 重写（做什么、不做什么、来历），致谢一节注明最初基于 OpenStock（AGPL-3.0）；界面标题、侧栏和登录页换成 Keel 标志（`components/brand/KeelLogo.tsx`、`app/icon.svg`），登录页去掉上游作者的推荐语；`package.json` 名字、镜像名改为 `ghcr.io/ys123/keel`、源代码链接改为 `github.com/ys123/keel`。容器名、数据库名和 `.env` 变量名不变（[部署](#dev-deploy)） | #116 |
 | 测试报告修复（2026-12-16） | 按 2026-12-15 测试报告：`/api/background` 在路由器上全部 403（来源校验拿服务器监听地址 0.0.0.0 比，现在和浏览器的 Host 比，`ALLOWED_ORIGINS` 可加）；下单卡读不到策略时不出卡、手填价偏离 ±10% 要确认、金额校验、清空后清掉图上限价；搜索恢复原版并区分失败和没结果；限价净效果只算计划内且在限价内的成交；窗口说明带日期；IBKR 定时任务和手动拉取分开、换汇出和转账入账、未入账记录可见；不存在的代码 404；时间统一新加坡时间；页面标题；看盘图骨架；移动端标签和表头；中文用词；关注中行高；`scripts/e2e-test-report.ts` | #115 |
 | 点击无反应修复（2026-12-13） | 页面自己发起的读取和计数不再用 Server Action（[原因](#nav-hang)）；账本 Portfolio 卡片在页面内切换，修卡片边框被裁；Profile tab 切换立即显示骨架、等待时不锁页面；Portfolio 数据来源锁定时显示“已锁定”和原因；“用途”“数据来源”“Cash Position”“持仓”“亏损预算”“失效条件”“总回报”的长说明收进 ⓘ；数据源 tab 改为上下排列；`npm run e2e:clicks` | #113 |
 | 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | #112 |

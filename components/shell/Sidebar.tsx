@@ -1,7 +1,7 @@
 'use client';
 
 import Link from "next/link";
-import Image from "next/image";
+import { KeelLogo } from "@/components/brand/KeelLogo";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { BookOpen, Calculator, CandlestickChart, LayoutDashboard, LineChart, LogOut, Search, Star } from "lucide-react";
@@ -38,7 +38,7 @@ const Sidebar = ({ user, watchlist }: SidebarProps) => {
     return (
         <aside className="sidebar">
             <Link href="/dashboard" className="px-2 pt-1 pb-2" aria-label={t('homeAria')}>
-                <Image src="/assets/images/logo.png" alt="OpenStock" width={150} height={38} priority />
+                <KeelLogo size={30} />
             </Link>
 
             <button type="button" onClick={openSearch} className="side-cta" aria-label={t('searchStocks')} aria-keyshortcuts="Meta+K Control+K">

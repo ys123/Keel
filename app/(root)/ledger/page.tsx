@@ -26,7 +26,7 @@ import { WHEN_FORMAT } from '@/lib/display-time';
 
 export async function generateMetadata() {
     const t = await getTranslations('LedgerPage');
-    return { title: `${t('metaTitle')} | OpenStock` };
+    return { title: `${t('metaTitle')} | Keel` };
 }
 
 type Translate = Awaited<ReturnType<typeof getTranslations<'LedgerPage'>>>;
