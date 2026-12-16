@@ -491,7 +491,8 @@
       "held": "held",
       "basket": "basket",
       "watchlist": "watchlist",
-      "viewed": "looked at"
+      "viewed": "looked at",
+      "grid": "Grid"
     },
     "storedSince": "stored since {date}",
     "pausedTag": "paused",
@@ -1740,7 +1741,6 @@
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
     "changeSymbol": "Change symbol",
-    "gridSoon": "The grid comes in the next version.",
     "gallerySoon": "Timeframes come in the next version.",
     "layers": {
       "button": "Layers · {n}",
@@ -1804,6 +1804,89 @@
       "failed": "Not saved; try again",
       "notePlaceholder": "Write a note, Enter to save",
       "info": "A drawing shows only on the line it was drawn on (after-tax, before-tax or price). Text notes are listed on the review page. At most 200 per symbol."
+    },
+    "grid": {
+      "sourceButton": "Grid source: {source} (click to change)",
+      "groups": {
+        "index": "Index constituents (through an ETF's holdings)",
+        "fund": "Fund holdings",
+        "held": "My holdings",
+        "watch": "My watchlists"
+      },
+      "index": {
+        "qqq": "Nasdaq-100 (QQQ)",
+        "oef": "S&P 100 (OEF)",
+        "spy": "S&P 500 (SPY)",
+        "iwm": "Russell 2000 (IWM)"
+      },
+      "fundRow": "{etf} holdings",
+      "fundHoldings": "{etf}'s holdings (click a cell to open that stock)",
+      "anyEtf": "Holdings",
+      "anyEtfPlaceholder": "Any US ETF",
+      "held": "All holdings (every Portfolio)",
+      "star": "☆ Starred",
+      "list": "Watchlist",
+      "needsPower": "Needs Tiingo Power",
+      "needsPowerNote": "Index and ETF holdings need Tiingo Power: thousands of symbols' daily bars are stored, Starter stores 30. Switch the plan in Profile → Data sources.",
+      "rangeLabel": "Grid range",
+      "ranges": {
+        "mtd": "MTD",
+        "1m": "1M",
+        "qtd": "QTD",
+        "3m": "3M",
+        "6m": "6M",
+        "ytd": "YTD",
+        "1y": "1Y",
+        "3y": "3Y",
+        "5y": "5Y",
+        "10y": "10Y"
+      },
+      "sortLabel": "Sort",
+      "sorts": {
+        "ret": "Total return",
+        "hi": "From period high",
+        "maxDd": "Max drawdown",
+        "vol": "Annualized volatility",
+        "volChange": "Volume change",
+        "symbol": "Symbol",
+        "weight": "ETF weight"
+      },
+      "asc": "Ascending (click for descending)",
+      "desc": "Descending (click for ascending)",
+      "sizeLabel": "Cells per page",
+      "ready": "Ready {ready} / {total}",
+      "filling": "the rest is filling in the background; ready ones show first",
+      "notFilling": "the rest has no daily bars yet (Starter stores 30, or Tiingo's hourly budget ran out); check after tonight's sync",
+      "errors": {
+        "needsPower": "This source needs Tiingo Power (thousands of symbols' daily bars are stored; Starter stores 30). Switch the plan in Profile → Data sources.",
+        "noAlphaVantage": "ETF holdings come from Alpha Vantage: add an Alpha Vantage key in Profile → Data sources → API keys first.",
+        "notEtf": "This symbol is not a US ETF, so it has no holdings to show.",
+        "noHoldings": "Alpha Vantage gave no holdings for this ETF (the free key allows 25 requests a day, maybe used up). Try again tomorrow.",
+        "notFound": "This watchlist no longer exists; pick another source.",
+        "invalid": "This source is not valid; pick another one."
+      },
+      "loadFailed": "The grid did not load. Try again in a moment.",
+      "empty": "This source has no symbols yet.",
+      "open": "Open {symbol}'s single chart",
+      "opening": "Opening {symbol}…",
+      "weight": "weight {w}%",
+      "fromHigh": "from high {v}",
+      "pending": "filling",
+      "short": "history shorter than this range",
+      "foot": "Values: {line} over the range · click a cell for its single chart · ← → turn pages",
+      "lines": {
+        "post": "after-tax total return",
+        "pre": "before-tax total return",
+        "price": "price change"
+      },
+      "skipped": "skipped {n} holdings without a ticker",
+      "holdingsAsOf": "holdings as of {date}",
+      "pagesLabel": "Pages",
+      "firstPage": "First page",
+      "prevPage": "Previous page",
+      "nextPage": "Next page",
+      "lastPage": "Last page",
+      "shown": "{first}–{last} of {total}"
     }
   },
   "WatchLayers": {

@@ -70,3 +70,4 @@ export const getWatchDrawings = bind('getWatchDrawings');
 export const saveWatchDrawing = bind('saveWatchDrawing');
 export const deleteWatchDrawing = bind('deleteWatchDrawing');
 export const clearWatchDrawings = bind('clearWatchDrawings');
+export const getGridPage = bind('getGridPage');

@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
 import { ChevronDown, Columns3, GitCompareArrows, LayoutGrid, Maximize2, Minimize2, Square, X, type LucideIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import ChartBoundary from '@/components/chart/ChartBoundary';
 import StatsTable from '@/components/chart/StatsTable';
+import GridView from '@/components/chart/GridView';
 import LayersMenu, { LayerInfo, LayerLegend, useLayerName } from '@/components/chart/LayersMenu';
 import type { ChartLayer, DrawProps } from '@/components/chart/PriceChart';
 import DrawToolbar from '@/components/chart/DrawToolbar';
@@ -153,6 +155,21 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const span: WatchRange = range === '1d' ? '1m' : range;
     const setRange = (r: WatchRangeKey) => update(r === '1d' ? { range: r } : { range: r, interval: defaultInterval(r) });
 
+    // R73: a click on a grid cell opens that symbol's single chart (/market) or its stock page's watch view (a fund's
+    // holdings on a stock page)
+    const router = useRouter();
+    const [opening, setOpening] = useState<string | null>(null);
+    const openFromGrid = useCallback((symbol: string) => {
+        if (context === 'stock') { router.push(`/stocks/${encodeURIComponent(symbol)}?view=watch`); return; }
+        setOpening(symbol);
+        getWatchData(symbol).then((d) => {
+            if (!d) return;
+            setSingle(d);
+            drawings.load(d.symbol);
+            update({ mode: 'single', symbol: d.symbol });
+        }, () => {}).finally(() => setOpening(null));
+    }, [context, router, drawings, update]);
+
     // Keyboard: 1–4 modes, F full screen (lib/chart/shortcuts.ts); never while typing in a field
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -203,7 +220,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const toolbar = (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" data-watch-toolbar>
             <ModeMenu mode={mode} modes={modes} onChange={setMode} />
-            <span className="mono text-[14px] font-bold" data-watch-symbol>{mode === 'compare' ? [data, ...compare].map((d) => d.symbol).join(' · ') : main.symbol}</span>
+            {mode !== 'grid' && <span className="mono text-[14px] font-bold" data-watch-symbol>{mode === 'compare' ? [data, ...compare].map((d) => d.symbol).join(' · ') : main.symbol}</span>}
             <div className="ms-auto flex flex-wrap items-center gap-x-2 gap-y-1">
                 {(mode === 'single' || mode === 'compare') && (
                     <>
@@ -213,6 +230,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                     </>
                 )}
                 {showLayers && <LayersMenu layers={layout.layers} onChange={setLayers} compare={mode === 'compare'} pays={pays} volume={volume} onRef={loadRef} />}
+                {mode === 'grid' && <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />}
                 {mode === 'single' && !intraday && (
                     <>
                         <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />
@@ -232,7 +250,13 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
 
     let body: ReactNode;
     if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} />;
-    else if (mode === 'grid') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-grid-pending>{tw('gridSoon')}</p>;
+    else if (mode === 'grid') body = (
+        <>
+            {opening && <p className="text-[12px] text-faint" aria-live="polite">{tw('grid.opening', { symbol: opening })}</p>}
+            <GridView settings={layout.grid} onSettings={(p) => update((l) => ({ grid: { ...l.grid, ...p } }))} line={line} height={height} full={fs.full} onOpen={openFromGrid}
+                fixedSource={context === 'stock' ? `etf:${data.symbol}` : undefined} />
+        </>
+    );
     else if (mode === 'gallery') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-gallery-pending>{tw('gallerySoon')}</p>;
     else body = (
         <SingleView data={main} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles} height={height} full={fs.full} locale={locale} postLabel={postLabel}
@@ -256,7 +280,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 <>
                     {toolbar}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
-                    <p className="text-end text-[12px] text-faint" data-source>{main.stale ? t('sourceStale', { date: main.lastDate }) : t('source', { date: main.lastDate })}</p>
+                    {mode !== 'grid' && <p className="text-end text-[12px] text-faint" data-source>{main.stale ? t('sourceStale', { date: main.lastDate }) : t('source', { date: main.lastDate })}</p>}
                 </>
             )}
         </div>

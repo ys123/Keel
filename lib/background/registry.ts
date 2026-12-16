@@ -18,6 +18,7 @@ import { checkPolicyEtf, getEtfPreCheck, getPolicyState } from '@/lib/actions/po
 import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
 import { pullNow } from '@/lib/actions/pull.actions';
 import { saveWatchLayout } from '@/lib/actions/watch-layout.actions';
+import { getGridPage } from '@/lib/actions/grid.actions';
 import { clearWatchDrawings, deleteWatchDrawing, getWatchDrawings, saveWatchDrawing } from '@/lib/actions/watch-drawings.actions';
 
 export const BACKGROUND = {
@@ -30,6 +31,8 @@ export const BACKGROUND = {
     saveWatchLayout,
     // R70: drawings, read when the single chart's symbol changes and written on each finished line, drag or delete
     getWatchDrawings, saveWatchDrawing, deleteWatchDrawing, clearWatchDrawings,
+    // R73: the grid's page, read when the grid opens, on paging and sorting, and every few seconds while a source fills
+    getGridPage,
     // Started by a button but can run for 30 s or more (Tiingo check, IBKR Flex, provider pulls): the user may well
     // switch tabs meanwhile, which would hit the same router race
     checkTiingoConnection, testIbkrConnection, syncIbkrNow, pullNow,

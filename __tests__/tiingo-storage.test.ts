@@ -47,12 +47,13 @@ vi.mock('@/database/models/market-daily-bar.model', () => ({
 vi.mock('@/database/models/market-bar-status.model', () => ({
     marketBarStatusModel: () => ({
         find: (f: { storedSince?: { $ne: null } }) => ({ lean: async () => [...h.status.values()].filter((s) => !f.storedSince || s.storedSince) }),
-        updateOne: async (f: { symbol: string; storedSince?: null; origin?: string; lastSuccessAt?: null }, u: { $set: Partial<Status>; $addToSet?: { viewedBy: string } }, opts?: { upsert?: boolean }) => {
+        updateOne: async (f: { symbol: string; storedSince?: null; origin?: string | { $in: string[] }; lastSuccessAt?: null }, u: { $set: Partial<Status>; $addToSet?: { viewedBy: string } }, opts?: { upsert?: boolean }) => {
             const cur = h.status.get(f.symbol);
             if (!cur && !opts?.upsert) return { modifiedCount: 0 };
             if ('storedSince' in f && cur?.storedSince) return { modifiedCount: 0 };
             if ('lastSuccessAt' in f && cur?.lastSuccessAt) return { modifiedCount: 0 };
-            if (f.origin !== undefined && cur?.origin !== f.origin) return { modifiedCount: 0 };
+            const origins = typeof f.origin === 'object' ? f.origin.$in : f.origin === undefined ? null : [f.origin];
+            if (origins && !origins.includes(cur?.origin as string)) return { modifiedCount: 0 };
             const next: Status = { ...(cur ?? { symbol: f.symbol }), ...u.$set };
             if (u.$addToSet) next.viewedBy = [...new Set([...(next.viewedBy ?? []), u.$addToSet.viewedBy])];
             h.status.set(f.symbol, next);

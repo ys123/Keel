@@ -268,7 +268,7 @@ async function noteAttempt(symbol: string, at: Date, reason: BarFailureReason | 
 async function forgetUnknownViewed(symbol: string) {
     try {
         const db = await connectToDatabase();
-        const r = await marketBarStatusModel(db).updateOne({ symbol, origin: 'viewed', lastSuccessAt: null }, { $set: { storedSince: null, origin: null } });
+        const r = await marketBarStatusModel(db).updateOne({ symbol, origin: { $in: ['viewed', 'grid'] }, lastSuccessAt: null }, { $set: { storedSince: null, origin: null } });
         if (r.modifiedCount) forgetStoredSymbols();
     } catch { /* status only */ }
 }
