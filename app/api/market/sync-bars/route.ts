@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cronAuthorized } from '@/lib/ibkr/cron-auth';
 import { syncStoredBars } from '@/lib/market/daily-bars';
+import { updatePeriodStats } from '@/lib/market/period-stats';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,9 @@ export async function POST(request: Request) {
         // daily run, so they don't reset the "last run" label (R64)
         const trigger = new URL(request.url).searchParams.get('trigger') === 'manual' ? 'manual' : 'cron';
         const result = await syncStoredBars(new Date(), trigger);
+        // R73: then the grid's table (market_period_stats), for the symbols that got a new bar. Not awaited: on Power
+        // that is thousands of symbols, and the crontab's call should not wait for it (logged as [period-stats]).
+        void updatePeriodStats();
         return NextResponse.json({ ...result, ok: result.failed === 0 });
     } catch (e) {
         console.error('[sync-bars] failed:', e instanceof Error ? e.message : e);

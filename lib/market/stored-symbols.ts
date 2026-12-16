@@ -92,7 +92,8 @@ async function readNotes(symbols: string[]): Promise<Map<string, Note>> {
             out.set(r.symbol, {
                 requested: !!r.lastAttemptAt,
                 ...(newer ? { failure: { reason: r.lastError!, at: failedAt!.toISOString() } } : {}),
-                ...(r.origin ? { origin: r.origin } : {}),
+                // R73: a symbol stored from a grid source is listed with the looked-at ones (same rule, same filter)
+                ...(r.origin ? { origin: r.origin === 'grid' ? 'viewed' as const : r.origin } : {}),
                 ...(r.storedSince ? { storedSince: new Date(r.storedSince).toISOString().slice(0, 10) } : {}),
                 ...(r.lastDate ? { lastDate: r.lastDate } : {}),
             });
@@ -138,7 +139,7 @@ export function countEntries(entries: readonly Entry[]): BarCounts {
         c.all++;
         if (e.kind === 'paused') { c.paused++; continue; }
         // Each symbol counts once, under the origin R54 recorded for it
-        if (e.origin) c[e.origin]++;
+        if (e.origin) c[e.origin === 'grid' ? 'viewed' : e.origin]++;
         if (e.problem) c.problems++;
     }
     return c;

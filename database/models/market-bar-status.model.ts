@@ -7,8 +7,9 @@ export const BAR_FAILURE_REASONS = ['notFound', 'noData', 'rateLimited', 'networ
 export type BarFailureReason = (typeof BAR_FAILURE_REASONS)[number];
 
 // R54: why a symbol's bars are stored. held/basket/watchlist come from the ledger, the policies and watchlists;
-// viewed = opened on a stock page, compared on /market or picked in search while the background key was on Power.
-export const STORE_ORIGINS = ['held', 'basket', 'watchlist', 'viewed'] as const;
+// viewed = opened on a stock page, compared on /market or picked in search while the background key was on Power;
+// grid (R73) = in a grid source (an index or ETF's holdings) opened on the watch page while on Power.
+export const STORE_ORIGINS = ['held', 'basket', 'watchlist', 'viewed', 'grid'] as const;
 export type StoreOrigin = (typeof STORE_ORIGINS)[number];
 
 export interface IMarketBarStatus {

@@ -21,6 +21,11 @@ export const SHORTCUTS: Shortcut[] = [
     // R79: the measure tool on / off, the data window on / off
     { keys: ['m', 'M'], label: 'M', action: 'measure', group: 'drawing' },
     { keys: ['d', 'D'], label: 'D', action: 'dataWindow', group: 'other' },
+    // R73: the grid's pages (only while the grid is shown)
+    { keys: ['ArrowLeft'], label: '←', action: 'pagePrev', group: 'grid' },
+    { keys: ['ArrowRight'], label: '→', action: 'pageNext', group: 'grid' },
+    { keys: ['Home'], label: 'Home', action: 'pageFirst', group: 'grid' },
+    { keys: ['End'], label: 'End', action: 'pageLast', group: 'grid' },
 ];
 
 /** Whether a key press belongs to the page and not to a field being typed in. */

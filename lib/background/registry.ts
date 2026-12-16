@@ -19,6 +19,7 @@ import { checkPolicyEtf, getEtfPreCheck, getPolicyState } from '@/lib/actions/po
 import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
 import { pullNow } from '@/lib/actions/pull.actions';
 import { deleteWatchTemplate, saveWatchLayout, saveWatchTemplate } from '@/lib/actions/watch-layout.actions';
+import { getGridPage } from '@/lib/actions/grid.actions';
 import { clearWatchDrawings, deleteWatchDrawing, getWatchDrawings, saveWatchDrawing } from '@/lib/actions/watch-drawings.actions';
 import { getFundamentalSeries } from '@/lib/actions/fundamental-series.actions';
 
@@ -38,6 +39,8 @@ export const BACKGROUND = {
     getFundamentalSeries,
     // R77: a stock's 13F holders and peers, read when its "Owners & peers" tab is opened
     getCompanyRelations,
+    // R73: the grid's page, read when the grid opens, on paging and sorting, and every few seconds while a source fills
+    getGridPage,
     // Started by a button but can run for 30 s or more (Tiingo check, IBKR Flex, provider pulls): the user may well
     // switch tabs meanwhile, which would hit the same router race
     checkTiingoConnection, testIbkrConnection, syncIbkrNow, pullNow,

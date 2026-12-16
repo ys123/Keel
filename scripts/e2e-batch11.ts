@@ -10,6 +10,8 @@
 // - R79: the data window lists every layer on the hovered day; a drag with the measure tool shows the change and
 //   stores nothing
 // - B292: a stock's "Owners & peers" tab (R77) shows the stored 13F holders and peers; a peer opens its watch view
+// - R73 (B284, B286 in a browser; E2E_POWER=1 runs the server on a fake Power key so the index source opens): an index
+//   source's grid from seeded holdings and period stats, "ready n / N", → to page 2, a click opens the single chart
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -18,6 +20,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server-core';
 import { MongoClient, type Db } from 'mongodb';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEMO_USER, seedDemo } from './seed-demo';
+import { symbolStats } from '../lib/chart/grid';
 
 const PORT = Number(process.env.E2E_PORT || 3125);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -69,6 +72,36 @@ async function seedTenYears(db: Db) {
     await db.collection('market_bar_status').updateOne({ symbol: 'QQQI' }, { $set: { lastAttemptAt: now, lastSuccessAt: now, lastError: null, lastErrorAt: null } }, { upsert: true });
 }
 
+// R73: example tickers with made-up bars (the screenshots say so), held as IWM's holdings
+const GRID_TICKERS = ['NVDA', 'TSLA', 'BA', 'MSFT', 'INTC', 'PFE', 'AMZN', 'AAPL', 'XOM', 'JPM', 'KO', 'DIS', 'NFLX', 'AMD', 'CSCO', 'PEP', 'WMT', 'T', 'CVX', 'MRK', 'NKE', 'ORCL'];
+async function seedGrid(db: Db, notReady: number) {
+    const now = new Date();
+    const dates: string[] = [];
+    for (let i = 0; dates.length < 560; i++) {
+        const d = new Date(now.getTime() - (i + 1) * 86_400_000);
+        if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) dates.unshift(d.toISOString().slice(0, 10));
+    }
+    const ready = GRID_TICKERS.slice(0, GRID_TICKERS.length - notReady);
+    for (const [k, symbol] of ready.entries()) {
+        let x = 11 + k * 97;
+        let close = 30 + k * 17;
+        const drift = ((k * 37) % 11 - 5) / 4000;
+        const bars = dates.map((date) => {
+            x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+            const r = x / 2 ** 32 - 0.5;
+            const open = close;
+            close = Math.max(1, Math.round(open * (1 + r * 0.035 + drift) * 100) / 100);
+            return { symbol, date, open, high: Math.max(open, close) * 1.008, low: Math.min(open, close) * 0.992, close, adjClose: close, divCash: 0, splitFactor: 1, volume: Math.round(2e6 * (1 + Math.abs(r) * 3)), source: 'tiingo', fetchedAt: now };
+        });
+        await db.collection('market_daily_bars').deleteMany({ symbol });
+        await db.collection('market_daily_bars').insertMany(bars);
+        const stats = symbolStats(bars, [0.3])!;
+        await db.collection('market_period_stats').updateOne({ symbol }, { $set: { symbol, ...stats, updatedAt: now } }, { upsert: true });
+        await db.collection('market_bar_status').updateOne({ symbol }, { $set: { lastAttemptAt: now, lastSuccessAt: now, lastError: null, storedSince: now, origin: 'grid', lastDate: dates[dates.length - 1] } }, { upsert: true });
+    }
+    await db.collection('etf_holdings').updateOne({ etf: 'IWM' }, { $set: { etf: 'IWM', asOf: dates[dates.length - 1], fetchedAt: now, skipped: 3, holdings: GRID_TICKERS.map((symbol, i) => ({ symbol, weight: Math.round((0.9 - i * 0.03) * 100) / 100 })) } }, { upsert: true });
+}
+
 const CHECKS: Check[] = [
     {
         id: 'B292', widths: [1280, 390], run: async ({ page, db, problems, shot }) => {
@@ -92,6 +125,47 @@ const CHECKS: Check[] = [
             await shot('r77-ownership');
             await page.click('[data-peer="ORCL"]');
             await page.waitForURL(/\/stocks\/ORCL\?view=watch/, { timeout: 15_000 }).catch(() => problems.push(`B292: peer click went to ${page.url()}`));
+        },
+    },
+    {
+        id: 'R73', widths: [1280, 1600, 390], run: async ({ page, db, userId, width, problems, shot }) => {
+            await seedGrid(db, 2);
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'iwm', sort: 'ret', dir: 'desc', size: 3, range: '1y' } });
+            await openMarket(page);
+            await page.waitForSelector('[data-grid-cell]', { timeout: 20_000 });
+            const cells = await page.locator('[data-grid-cell]').count();
+            const want = width < 900 ? 4 : 9;
+            if (cells !== want) problems.push(`R73@${width}: ${cells} cells, want ${want}`);
+            const progress = await page.locator('[data-grid-progress]').textContent().catch(() => null);
+            if (!progress?.includes(`已就绪 ${GRID_TICKERS.length - 2} / ${GRID_TICKERS.length}`)) problems.push(`R73: progress "${progress}"`);
+            await page.waitForTimeout(800);
+            if (width === 1600) {
+                await page.click('[data-fullscreen-button]');
+                await page.waitForTimeout(1200);
+                await page.screenshot({ path: `${OUT}/grid-fullscreen-${width}.png` });
+                console.log(`[batch11] ${OUT}/grid-fullscreen-${width}.png`);
+                await page.keyboard.press('Escape');
+                return;
+            }
+            await shot('grid-iwm');
+            await page.keyboard.press('ArrowRight');
+            await page.waitForFunction((w) => document.querySelector('[data-grid-range-shown]')?.textContent?.startsWith(w), width < 900 ? '第 5–8 个' : '第 10–18 个', { timeout: 10_000 })
+                .catch(() => problems.push('R73: → did not turn the page'));
+            const first = await page.locator('[data-grid-cell]').first().getAttribute('data-grid-cell');
+            await page.locator('[data-grid-cell]').first().click();
+            await page.waitForSelector('[data-watch-mode="single"]', { timeout: 15_000 }).catch(() => problems.push('R73: a cell click did not open the single chart'));
+            const shown = await page.locator('[data-watch-symbol]').textContent();
+            if (shown?.trim() !== first) problems.push(`R73: single chart shows ${shown}, clicked ${first}`);
+            // Starter: the index rows are greyed out (B286) — the menu on this server's plan
+            if (width === 1280) {
+                await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'star', sort: 'symbol', dir: 'asc', size: 3, range: '1y' } });
+                await openMarket(page);
+                await page.waitForSelector('[data-grid]', { timeout: 20_000 });
+                await page.click('[data-source-button]');
+                await page.waitForSelector('[data-source-menu]');
+                await page.waitForTimeout(400);
+                await shot('grid-source-menu');
+            }
         },
     },
     {
@@ -260,6 +334,8 @@ async function main(extra: Check[] = []) {
 
     const env: NodeJS.ProcessEnv = { ...process.env, MONGODB_URI: uri, BETTER_AUTH_SECRET: 'e2e-screens-secret-0123456789abcdef0123', BETTER_AUTH_URL: BASE, PORT: String(PORT), NODE_ENV: 'production' };
     for (const k of UNSET) delete env[k];
+    // R73: a made-up Power key (no request reaches Tiingo from the e2e browser's server here) so the index sources open
+    if (process.env.E2E_POWER === '1') Object.assign(env, { TIINGO_API_KEY: 'e2e-not-a-real-key', TIINGO_PLAN: 'power' });
     const nextBin = createRequire(import.meta.url).resolve('next/dist/bin/next');
     const server = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT), '-H', '127.0.0.1'], { env, stdio: 'ignore', detached: true });
     const problems: string[] = [];
