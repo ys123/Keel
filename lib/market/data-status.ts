@@ -105,7 +105,7 @@ async function updatedToday(symbols: string[], expected: string): Promise<number
 export async function getMarketDataStatus(userId: string, query: StoredSymbolsQuery = {}): Promise<MarketDataStatus> {
     const now = new Date();
     const expected = assessFreshness(null, now).expected;
-    const [{ page: bars, state }, fresh, tiingo, alphavantage, finnhub, health, , plan, lastFillRunAt] = await Promise.all([
+    const [{ page: bars, state }, fresh, tiingo, alphavantage, finnhub, health, , plan, lastFillRunAt, usage] = await Promise.all([
         listStoredSymbolsFor(userId, query, now),
         getStoreState().then((st) => updatedToday([...st.stored.keys()], expected)),
         keySource(userId, 'tiingo'),
@@ -115,8 +115,9 @@ export async function getMarketDataStatus(userId: string, query: StoredSymbolsQu
         restoreTiingoBudget(),
         tiingoCredentialsFor(userId).then((c) => c.plan, () => 'starter' as const),
         lastFillRun(),
+        // R72's storage usage, read beside the rest (it was awaited after them, adding db.stats() to every cold render)
+        getStorageUsage(),
     ]);
-    const usage = await getStorageUsage();
     const storage: StorageSummary = {
         plan: state.plan,
         cap: state.cap,

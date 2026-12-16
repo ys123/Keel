@@ -1942,7 +1942,7 @@
       "sizeLabel": "每页格数",
       "ready": "已就绪 {ready} / {total}",
       "filling": "其余在后台回填，已就绪的先显示",
-      "notFilling": "其余还没有日线（Starter 只存 30 个，或 Tiingo 本小时额度用完），今晚同步后再看",
+      "notFilling": "其余还没有统计（Starter 只存 30 个、Tiingo 没有它的日线，或本小时额度用完），今晚同步后再看",
       "errors": {
         "needsPower": "这个来源要 Tiingo Power（上千个代码要存日线，Starter 只存 30 个）。在个人资料 → 数据源切换套餐。",
         "noAlphaVantage": "ETF 持仓来自 Alpha Vantage：先在个人资料 → 数据源 → API keys 填 Alpha Vantage key。",

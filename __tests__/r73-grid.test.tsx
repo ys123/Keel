@@ -343,6 +343,33 @@ describe.skipIf(!DB)('grid on the server', () => {
         expect(h.ensure).toHaveBeenCalledTimes(8);
     }, 60_000);
 
+    it('review: a symbol that gets no numbers is not filled again on the next read, so the grid stops polling', async () => {
+        h.stored = new Set(['NOPE']);
+        // Tiingo has nothing for it: no bars, so no numbers
+        h.ensure.mockResolvedValue({ status: 'failed', reason: 'notFound' });
+        await startGridFill(['NOPE']);
+        await vi.waitFor(() => expect(gridFilling()).toBe(false));
+        expect(h.ensure).toHaveBeenCalledTimes(1);
+        // The grid's next reads (every 8 s while `filling`) start nothing: filling stays false and Tiingo isn't asked
+        await startGridFill(['NOPE']);
+        expect(gridFilling()).toBe(false);
+        expect(h.ensure).toHaveBeenCalledTimes(1);
+        // An hour later it is tried again
+        await startGridFill(['NOPE'], new Date(Date.now() + 3600_000 + 1));
+        await vi.waitFor(() => expect(h.ensure).toHaveBeenCalledTimes(2));
+    });
+
+    it('review: a fill stopped by Tiingo\'s budget waits a few minutes before the next one', async () => {
+        h.stored = new Set(['A', 'B']);
+        h.ensure.mockResolvedValue({ status: 'budget' });
+        await startGridFill(['A', 'B']);
+        await vi.waitFor(() => expect(gridFilling()).toBe(false));
+        const calls = h.ensure.mock.calls.length;
+        await startGridFill(['A', 'B']);
+        expect(gridFilling()).toBe(false);
+        expect(h.ensure.mock.calls.length).toBe(calls);
+    });
+
     it('Power cap: past it the new symbols are not stored and stay not ready', async () => {
         h.cap = 2;
         h.stored = new Set(['A', 'B']);

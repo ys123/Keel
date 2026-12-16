@@ -120,6 +120,22 @@ const queue = new Set<string>();
 // Taken by the running fill: not queued again by the grid's next read while it works on them
 const taken = new Set<string>();
 let filling: Promise<void> | null = null;
+/** A symbol a fill reached that still has no numbers (Tiingo has no bars for it, fewer than two bars, a failed or
+ *  throttled request): not queued, nor stored again, for an hour. Without this the grid's next read (every 8 s while
+ *  `filling`) started a new fill for the same symbols, so the grid polled for as long as it was open and a symbol
+ *  Tiingo doesn't know was stored, forgotten and stored again on every read. */
+export const GAVE_UP_MS = 3600_000;
+const gaveUp = new Map<string, number>();
+/** After a fill stopped by Tiingo's budget or a 429 / bad key: no new fill before this (the grid's reads keep coming). */
+export const FILL_PAUSE_MS = 5 * 60_000;
+let pausedUntil = 0;
+const waiting = (s: string, now: number) => {
+    const t = gaveUp.get(s);
+    if (t === undefined) return false;
+    if (now - t < GAVE_UP_MS) return true;
+    gaveUp.delete(s);
+    return false;
+};
 
 /** Whether a fill is running (the grid asks again every few seconds while it is). */
 export const gridFilling = () => filling !== null;
@@ -129,7 +145,9 @@ export const gridFilling = () => filling !== null;
  * cap), then fills their bars a few at a time and works out each symbol's numbers as soon as its bars are in. Symbols
  * outside the stored set (Starter past 30, Power past the cap) are left out: they stay "not ready". Returns at once.
  */
-export async function startGridFill(symbols: readonly string[], now = new Date()): Promise<void> {
+export async function startGridFill(all: readonly string[], now = new Date()): Promise<void> {
+    if (filling === null && now.getTime() < pausedUntil) return;
+    const symbols = all.filter((s) => !waiting(s, now.getTime()));
     if (!symbols.length) return;
     let state = await getStoreState();
     if (state.plan === 'power') {
@@ -146,7 +164,7 @@ export async function startGridFill(symbols: readonly string[], now = new Date()
     }
     for (const s of symbols) if (state.stored.has(s) && !taken.has(s)) queue.add(s);
     if (!filling && queue.size) {
-        filling = runFill(state.plan).finally(() => { filling = null; });
+        filling = runFill(state.plan).catch((e) => console.warn('[grid] fill failed', e instanceof Error ? e.message : e)).finally(() => { filling = null; });
     }
 }
 
@@ -161,10 +179,11 @@ async function runFill(plan: TiingoPlan) {
             taken.add(s);
             try {
                 const r = await ensureBars(s, limit);
-                if (r.status === 'budget') { stop = true; continue; }
-                if (r.status === 'failed' && (r.reason === 'rateLimited' || r.reason === 'invalidKey')) { stop = true; continue; }
-                await updateSymbolStats(s, rates);
+                if (r.status === 'budget') { stop = true; pausedUntil = Date.now() + FILL_PAUSE_MS; continue; }
+                if (r.status === 'failed' && (r.reason === 'rateLimited' || r.reason === 'invalidKey')) { stop = true; pausedUntil = Date.now() + FILL_PAUSE_MS; continue; }
+                if (!(await updateSymbolStats(s, rates))) gaveUp.set(s, Date.now());
             } catch (e) {
+                gaveUp.set(s, Date.now());
                 console.warn('[grid] fill failed', s, e instanceof Error ? e.message : e);
             }
         }
@@ -278,5 +297,7 @@ export async function readGridPage(userId: string, query: GridQuery): Promise<Gr
 export function resetGridState() {
     queue.clear();
     taken.clear();
+    gaveUp.clear();
+    pausedUntil = 0;
     filling = null;
 }

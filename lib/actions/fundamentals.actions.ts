@@ -173,12 +173,15 @@ export async function fetchFundamentalBodies(symbol: string): Promise<{ ok: true
     if (!apiKey) return { ok: false, error: 'no-key' };
     if ((await alphaVantageUsedToday()) + 3 > ALPHA_VANTAGE_DAILY_CAP) return { ok: false, error: 'quota' };
     const params = { symbol: symbol.toUpperCase() };
-    const earnings = await fetchCached(apiKey, 'EARNINGS', params, ETF_PROFILE_TTL_MS);
+    // EARNINGS and BALANCE_SHEET are not kept in the memory cache (a week there held a few hundred KB per stock for
+    // nothing: fundamental_series keeps the parsed series and is asked first). INCOME_STATEMENT stays cached: the
+    // stock page's financials table reads the same answer.
+    const earnings = await spaced(() => request(apiKey, 'EARNINGS', params));
     // EARNINGS decides: without it no quarter has a public date
     if (!earnings.ok) return { ok: false, error: earnings.error };
     const [income, balance] = await Promise.all([
         fetchCached(apiKey, 'INCOME_STATEMENT', params),
-        fetchCached(apiKey, 'BALANCE_SHEET', params, ETF_PROFILE_TTL_MS),
+        spaced(() => request(apiKey, 'BALANCE_SHEET', params)),
     ]);
     return { ok: true, bodies: { earnings: earnings.body, income: income.ok ? income.body : null, balance: balance.ok ? balance.body : null } };
 }
