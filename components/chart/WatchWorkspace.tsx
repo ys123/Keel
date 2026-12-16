@@ -112,6 +112,8 @@ export type WatchWorkspaceProps = {
     persist?: boolean;
     /** The ETF holdings tab on a fund's stock page. */
     holdings?: ReactNode;
+    /** R77: a company's 13F holders and peers tab on a stock's page (not a fund). */
+    ownership?: ReactNode;
     /** Tests: the save function. */
     save?: (l: WatchLayout) => Promise<unknown>;
     /** R69: reference symbols' data for beta and RS, read on the server for the remembered layers. */
@@ -132,7 +134,7 @@ type Funds = Record<string, FundamentalsResult | undefined>;
 // interval, line type and full screen at the top right, the chart under it. The same component on /market and on a
 // stock page's watch view. Only the watch page: the decision chart (DecisionChart) gets none of this (B260). Still no
 // limit, order card, order link, alert or notification here (R30, B294).
-export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, save, refs: refsInit = [], drawings: drawingsInit, templates: templatesInit = [], fundamentals: fundInit }: WatchWorkspaceProps) {
+export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, ownership, save, refs: refsInit = [], drawings: drawingsInit, templates: templatesInit = [], fundamentals: fundInit }: WatchWorkspaceProps) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const locale = useLocale();
@@ -141,7 +143,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     useEffect(() => { layoutRef.current = layout; });
     const panel = useRef<HTMLDivElement>(null);
     const fs = useFullscreen(panel);
-    const [tab, setTab] = useState<'chart' | 'holdings'>('chart');
+    const [tab, setTab] = useState<'chart' | 'holdings' | 'ownership'>('chart');
 
     // What can be shown here: a stock page has no grid unless the symbol is a fund (its holdings, R73)
     const modes: WatchMode[] = useMemo(() => (context === 'market' ? [...WATCH_MODES] : WATCH_MODES.filter((m) => m !== 'grid' || data.isFund)), [context, data.isFund]);
@@ -310,15 +312,16 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
         <div ref={panel} data-chart="watch" data-watch-mode={mode} data-fullscreen={fs.full || undefined}
             className={cn('flex flex-col gap-2 bg-card p-3', fs.full && 'overflow-auto', fs.overlay && 'fixed inset-0 z-50')}>
             <WatchSessionBeacon path={context === 'market' ? '/market' : `/stocks/${data.symbol}`} mode={mode} fullscreen={fs.full} />
-            {holdings && !fs.full && (
+            {(holdings || ownership) && !fs.full && (
                 <div className="flex gap-1 text-[12px]" role="tablist">
-                    {(['chart', 'holdings'] as const).map((k) => (
-                        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                            className={cn('btn h-7 px-2', tab === k ? 'btn-primary' : 'btn-ghost')}>{k === 'chart' ? t('tabChart') : t('tabHoldings')}</button>
+                    {(['chart', ...(holdings ? ['holdings'] as const : []), ...(ownership ? ['ownership'] as const : [])] as const).map((k) => (
+                        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-tab-button={k}
+                            className={cn('btn h-7 px-2', tab === k ? 'btn-primary' : 'btn-ghost')}>{k === 'chart' ? t('tabChart') : k === 'holdings' ? t('tabHoldings') : t('tabOwnership')}</button>
                     ))}
                 </div>
             )}
-            {tab === 'holdings' && holdings && !fs.full ? <div data-tab="holdings">{holdings}</div> : (
+            {tab === 'holdings' && holdings && !fs.full ? <div data-tab="holdings">{holdings}</div>
+                : tab === 'ownership' && ownership && !fs.full ? <div data-tab="ownership">{ownership}</div> : (
                 <>
                     {toolbar}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>

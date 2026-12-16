@@ -1528,7 +1528,8 @@
     "basisAssumed": "{w}% withholding",
     "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding",
     "high52": "52-week high",
-    "low52": "52-week low"
+    "low52": "52-week low",
+    "tabOwnership": "Owners & peers"
   },
   "Market": {
     "metaTitle": "Watch",
@@ -1995,5 +1996,20 @@
       "name": "Dividends per share",
       "info": "What: the cash paid per share over the last 12 months. How: Tiingo divCash on ex-dates in the past 365 days, split-adjusted to today's shares, before tax; drawn once a full year of history is behind the day. Reading: whether the dividend is growing, flat or cut. Historical numbers, not a forecast."
     }
+  },
+  "Ownership": {
+    "topHolders": "Top {count} institutional holders",
+    "ownership": "{pct}% held by institutions",
+    "holders": "{count} institutions",
+    "moves": "{up} added · {down} trimmed this quarter",
+    "colHolder": "Holder",
+    "colShares": "Shares",
+    "colChange": "Quarterly change",
+    "colReported": "13F as of",
+    "new": "New",
+    "source": "Source: Alpha Vantage (13F filings, quarterly; holders report different quarters). Fetched once a week per symbol.",
+    "peers": "Peers",
+    "peersSource": "Source: Finnhub peers. Click to open its watch view.",
+    "empty": "No institutional holders or peers for this symbol."
   }
 }

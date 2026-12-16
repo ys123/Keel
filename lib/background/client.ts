@@ -52,6 +52,7 @@ export const fetchReference = bind('fetchReference');
 export const getCalendarExtras = bind('getCalendarExtras');
 export const getIntraday = bind('getIntraday');
 export const getWatchData = bind('getWatchData');
+export const getCompanyRelations = bind('getCompanyRelations');
 export const searchStocks = bind('searchStocks');
 export const getFundingState = bind('getFundingState');
 export const getOrderGuide = bind('getOrderGuide');

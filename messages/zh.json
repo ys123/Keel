@@ -1528,7 +1528,8 @@
     "basisAssumed": "{w}% 预扣",
     "basisLedger": "{n} 笔按账本实际到账，其余按 {w}% 预扣",
     "high52": "52 周新高",
-    "low52": "52 周新低"
+    "low52": "52 周新低",
+    "tabOwnership": "机构与同业"
   },
   "Market": {
     "metaTitle": "看盘",
@@ -1995,5 +1996,20 @@
       "name": "每股派息",
       "info": "是什么：最近 12 个月每股派了多少钱。怎么算：过去 365 天除息日的 Tiingo divCash 之和，按今天的股数拆股调整，税前；有满一年历史后才画。怎么读：看派息是在增长、持平还是削减。历史数字，不是预测。"
     }
+  },
+  "Ownership": {
+    "topHolders": "前 {count} 大机构持有人",
+    "ownership": "机构持股 {pct}%",
+    "holders": "{count} 家机构",
+    "moves": "本季 {up} 家增持 · {down} 家减持",
+    "colHolder": "机构",
+    "colShares": "持股数",
+    "colChange": "季度变化",
+    "colReported": "13F 截至",
+    "new": "新进",
+    "source": "来源：Alpha Vantage（13F，季度更新；各机构申报季度不同）。每个代码每周拉一次。",
+    "peers": "关联公司",
+    "peersSource": "来源：Finnhub 同业列表。点击进入该股看盘视图。",
+    "empty": "暂无机构持仓或关联公司数据。"
   }
 }

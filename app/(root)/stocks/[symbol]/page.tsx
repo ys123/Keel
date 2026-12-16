@@ -15,6 +15,7 @@ import { getEtfProfile, getFinancials, hasFinancialsSource } from '@/lib/actions
 import { SOURCE_NAMES } from '@/lib/actions/fundamentals.helpers';
 import FinancialsTable from "@/components/stocks/FinancialsTable";
 import { EtfFactsCard, EtfHoldingsCard } from "@/components/stocks/EtfProfileCards";
+import OwnershipTab from "@/components/stocks/OwnershipTab";
 import { basketInForce, isFund } from '@/lib/market/is-fund';
 import { EtfPreCheckDetails } from '@/components/etf/EtfPreCheckCard';
 import DividendsCard from "@/components/stocks/DividendsCard";
@@ -161,9 +162,11 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
     if (loaded.kind === 'watch') {
         const data = loaded.d;
         const etf = data.isFund ? await getEtfProfile(symbol).catch(() => null) : null;
+        // R77: a US company gets a tab with its 13F holders and peers, read when the tab is opened
+        const ownership = !data.isFund && hasFinnhubCompanyData(symbol) ? <OwnershipTab symbol={symbol} /> : undefined;
         return (
             <Panel title={t('title')} sub={t('watchSub')} action={toggle}>
-                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} templates={loaded.templates} fundamentals={loaded.fundamentals} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} />
+                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} templates={loaded.templates} fundamentals={loaded.fundamentals} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} ownership={ownership} />
             </Panel>
         );
     }
