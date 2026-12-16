@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 // R64: a job the router's crontab runs (IBKR pull, daily-bar fill). The app can't know the crontab ran on time, so it
 // shows when the job last ran and, after more than 26 hours, says to check the router.
@@ -21,11 +22,13 @@ export default function CronLastRun({ at, usual }: { at: string | null | undefin
     useEffect(() => setNow(Date.now()), []);
     if (now === null) return <span data-testid="cron-last-run">{t('usual', { time: usual })}</span>;
     const state = cronRunState(at, now);
-    const when = at ? new Date(at).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const when = at ? new Date(at).toLocaleString(locale, WHEN_FORMAT) : '';
     return (
         <span data-testid="cron-last-run" data-state={state}>
             {state === 'never' ? t('never', { time: usual }) : t('last', { when, time: usual })}
             {state === 'late' && <span className="text-down"> · {t('late')}</span>}
+            {/* Test report BUG-07: a manual pull is not a run of the crontab; say plainly that the crontab never ran */}
+            {state === 'never' && <span className="text-down"> · {t('neverCheck')}</span>}
         </span>
     );
 }

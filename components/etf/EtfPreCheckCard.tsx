@@ -51,7 +51,7 @@ export function EtfPreCheckView({ check }: { check: EtfPreCheck }) {
                 <h4 className="mb-1 text-[12px] font-semibold text-faint">{t('drawdownTitle')}</h4>
                 {!check.drawdown ? <p className="text-faint">{t('noBars')}</p> : (
                     <table className="w-full">
-                        <thead className="text-[12px] text-faint"><tr><th className="pe-3 text-start font-medium" /><th className="pe-3 text-end font-medium">{t('lastYear')}</th><th className="pe-3 text-end font-medium">{t('allHistory')}</th><th className="text-end font-medium">{t('longest')}</th></tr></thead>
+                        <thead className="whitespace-nowrap text-[12px] text-faint"><tr><th className="pe-3 text-start font-medium" /><th className="pe-3 text-end font-medium">{t('lastYear')}</th><th className="pe-3 text-end font-medium">{t('allHistory')}</th><th className="text-end font-medium">{t('longest')}</th></tr></thead>
                         <tbody>
                             {ddRow(check.symbol, check.drawdown)}
                             {check.reference && ddRow(t('sameWindow', { symbol: check.reference }), check.referenceDrawdown)}

@@ -10,6 +10,7 @@ import { setActionRule } from '@/lib/actions/ledger.actions';
 import { ibkrRuleKey } from '@/lib/ibkr/parse';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
 import { syncIbkrNow } from '@/lib/background/client';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeof uploadIbkrXml>>;
 
@@ -25,7 +26,7 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
     const [busy, setBusy] = useState(false);
     const [file, setFile] = useState<{ name: string; text: string } | null>(null);
     const [paused, setPaused] = useState(status.paused);
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
 
     const show = (r: Result) => {
         if (r.ok) {
@@ -83,6 +84,16 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
                     </>
                 )}
             </div>
+            {/* Test report BUG-08: what the last pull read but could not book is listed, never dropped silently */}
+            {status.lastWarnings && status.lastWarnings.length > 0 && (
+                <details className="text-down" data-ibkr-unbooked>
+                    <summary className="cursor-pointer">{t('unbooked', { count: status.lastWarnings.length })}</summary>
+                    <ul className="mt-1 flex flex-col gap-0.5 text-[12px] text-faint">
+                        {status.lastWarnings.map((w) => <li key={w} className="mono">{w}</li>)}
+                    </ul>
+                    <p className="mt-1 text-[12px] text-faint">{t('unbookedHelp')}</p>
+                </details>
+            )}
             {paused.length > 0 && (
                 <div className="flex flex-col gap-2">
                     <p className="text-down">{t('pausedTitle')}</p>

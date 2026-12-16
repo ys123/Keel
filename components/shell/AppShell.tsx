@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import Sidebar from "@/components/shell/Sidebar";
 import TabBar from "@/components/shell/TabBar";
 import SearchCommand from "@/components/SearchCommand";
+import BackgroundErrorNotice from "@/components/shell/BackgroundErrorNotice";
 import { cn } from "@/lib/utils";
 
 type AppShellProps = {
@@ -50,7 +51,8 @@ const AppShell = ({ user, watchlist, initialStocks, children }: AppShellProps) =
                 </div>
             </div>
 
-            <SearchCommand initialStocks={initialStocks} />
+            <SearchCommand initialStocks={initialStocks} watchlist={watchlist} />
+            <BackgroundErrorNotice />
         </div>
     );
 };

@@ -5,6 +5,7 @@ import { Building2 } from 'lucide-react';
 import type { IbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrConnectionForm from '@/components/ibkr/IbkrConnectionForm';
 import type { AuditRow } from '@/lib/audit';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 // The brokers only (R16): IBKR (R10) is pulled every day through the Flex Web Service, its row holds the token form,
 // the last pull and "Pull now" (setup steps folded). Schwab has no usable API: its row says how data gets in (CSV
@@ -15,7 +16,7 @@ export type LedgerSummary = { lastImportAt: string | null; reconciled: boolean |
 export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { ledger: LedgerSummary; ibkr: IbkrStatus; audit?: AuditRow[] }) {
     const t = useTranslations('BrokerConnectionCard');
     const locale = useLocale();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
 
     return (
         <ul className="row-list">

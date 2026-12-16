@@ -105,19 +105,24 @@ export async function getCompanyProfile(symbol: string) {
 // listings). Finnhub serves it as a static file rebuilt daily with no delta or ETag support: ~1.3 MB compressed,
 // 7 MB of JSON. Kept as a set of symbols, not in responseCache.
 const US_LISTINGS_TTL_MS = 24 * 60 * 60 * 1000;
-let usListings: { etps: Set<string>; freshUntil: number } | null = null;
+let usListings: { etps: Set<string>; all: Set<string>; freshUntil: number } | null = null;
 let usListingsLoad: Promise<void> | null = null;
 
 function loadUsListings() {
     usListingsLoad ??= request<FinnhubSymbol[]>(`${FINNHUB_BASE_URL}/stock/symbol?exchange=US`)
         .then((list) => {
             const etps = new Set<string>();
-            for (const { symbol, type } of list ?? []) if (symbol && type === 'ETP') etps.add(symbol.toUpperCase());
-            usListings = { etps, freshUntil: Date.now() + US_LISTINGS_TTL_MS };
+            const all = new Set<string>();
+            for (const { symbol, type } of list ?? []) {
+                if (!symbol) continue;
+                all.add(symbol.toUpperCase());
+                if (type === 'ETP') etps.add(symbol.toUpperCase());
+            }
+            usListings = { etps, all, freshUntil: Date.now() + US_LISTINGS_TTL_MS };
         })
         .catch((e) => {
             // Keep any previous map, and don't download 7 MB again on every page view while Finnhub is failing
-            usListings = { etps: usListings?.etps ?? new Set(), freshUntil: Date.now() + FAILURE_TTL_MS };
+            usListings = { etps: usListings?.etps ?? new Set(), all: usListings?.all ?? new Set(), freshUntil: Date.now() + FAILURE_TTL_MS };
             throw e;
         })
         .finally(() => { usListingsLoad = null; });
@@ -139,6 +144,18 @@ export async function isUsEtp(symbol: string): Promise<boolean> {
     if (!hasFinnhubCompanyData(symbol) || !(await hasFinnhubKey())) return false;
     await ensureUsListings(symbol);
     return usListings?.etps.has(symbol.toUpperCase()) ?? false;
+}
+
+/** Test report BUG-14: does this US symbol exist? true / false from Finnhub's US symbol list (backed by a quote, so a
+ *  listing the daily list missed still opens); null when it can't be told (no key, list not loaded, not a US symbol). */
+export async function usSymbolExists(symbol: string): Promise<boolean | null> {
+    const s = symbol.toUpperCase();
+    if (!hasFinnhubCompanyData(s) || !(await hasFinnhubKey())) return null;
+    await ensureUsListings(s);
+    if (!usListings?.all.size) return null;
+    if (usListings.all.has(s)) return true;
+    const q = await getQuote(s, 3600);
+    return q ? (q.c ?? 0) > 0 : null;
 }
 
 type FinnhubEarnings = { earningsCalendar?: { date?: string; symbol?: string }[] };
@@ -206,13 +223,15 @@ export async function getWatchlistData(symbols: string[]) {
     return await Promise.all(promises);
 }
 
-export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
-    try {
-        if (!(await hasFinnhubKey())) {
-            // If no token, log and return empty to avoid throwing per requirements
-            console.error('Error in stock search:', new Error('FINNHUB API key is not configured'));
-            return [];
-        }
+class SearchUnavailable extends Error {
+    constructor(readonly reason: 'no_key' | 'signed_out') { super(reason); }
+}
+
+// The search itself; throws when Finnhub can't be asked (no key, signed out, request failed), so the palette can
+// tell "search failed" from "nothing matches" (test report BUG-03).
+async function findStocks(query?: string): Promise<StockWithWatchlistStatus[]> {
+    {
+        if (!(await hasFinnhubKey())) throw new SearchUnavailable('no_key');
 
         const trimmed = typeof query === 'string' ? query.trim() : '';
 
@@ -229,7 +248,7 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
             }));
         } else {
             // A public server action: only signed-in users may spend Finnhub quota on searches
-            if (!(await getSession())?.user) return [];
+            if (!(await getSession())?.user) throw new SearchUnavailable('signed_out');
             const url = `${FINNHUB_BASE_URL}/search?q=${encodeURIComponent(trimmed)}`;
             const data = await fetchJSON<FinnhubSearchResponse>(url, 1800);
             results = Array.isArray(data?.result) ? data.result : [];
@@ -254,8 +273,28 @@ export const searchStocks = cache(async (query?: string): Promise<StockWithWatch
             .slice(0, 15);
 
         return mapped;
+    }
+}
+
+export const searchStocks = cache(async (query?: string): Promise<StockWithWatchlistStatus[]> => {
+    try {
+        return await findStocks(query);
     } catch (err) {
         console.error('Error in stock search:', err);
         return [];
     }
 });
+
+export type StockSearchResult = { ok: true; stocks: StockWithWatchlistStatus[] } | { ok: false; reason: 'no_key' | 'signed_out' | 'failed' };
+
+/** The search palette's server action (2026-12-16: the user asked for the palette's original search back, a server
+ *  action as upstream had it). Unlike searchStocks it says when the search failed. */
+export async function searchStocksForPalette(query: string): Promise<StockSearchResult> {
+    try {
+        return { ok: true, stocks: await findStocks(String(query ?? '').slice(0, 64)) };
+    } catch (err) {
+        const reason = err instanceof SearchUnavailable ? err.reason : 'failed';
+        if (reason === 'failed') console.error('Error in stock search:', err);
+        return { ok: false, reason };
+    }
+}

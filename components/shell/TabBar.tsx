@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 
 const PINNED = ['/dashboard', '/watchlist'];
 const STORAGE_KEY = 'openstock-tabs';
+/** A page that turns out not to exist (a stock 404) asks for its tab to go: window event with the path as detail */
+export const DROP_TAB_EVENT = 'openstock:drop-tab';
 const MAX_TABS = 12;
 
 // Message keys under TabBar.pages
@@ -55,6 +57,14 @@ const TabBar = ({ onMenu }: { onMenu: () => void }) => {
     }, []);
 
     useEffect(() => setTabs((current) => withTab(current, pathname)), [pathname]);
+    useEffect(() => {
+        const drop = (e: Event) => {
+            const path = (e as CustomEvent<string>).detail;
+            if (typeof path === 'string' && !PINNED.includes(path)) setTabs((current) => current.filter((p) => p !== path));
+        };
+        window.addEventListener(DROP_TAB_EVENT, drop);
+        return () => window.removeEventListener(DROP_TAB_EVENT, drop);
+    }, []);
 
     useEffect(() => {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs)); } catch { /* storage unavailable */ }

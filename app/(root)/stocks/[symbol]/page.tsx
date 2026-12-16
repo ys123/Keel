@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { notFound } from "next/navigation";
+import { usSymbolExists } from "@/lib/actions/finnhub.actions";
 import { LineChart } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import StockHeader, { StockHeaderSkeleton } from "@/components/stocks/StockHeader";
@@ -182,12 +184,21 @@ function PriceSectionSkeleton() {
     );
 }
 
+// Test report BUG-19: "<symbol> | OpenStock"
+export async function generateMetadata({ params }: { params: Promise<{ symbol: string }> }) {
+    const { symbol } = await params;
+    return { title: `${decodeURIComponent(symbol).toUpperCase().slice(0, 20)} | OpenStock` };
+}
+
 // The stock page holds only what a buy decision needs: the header with the live price, the chart (decision view for a
 // symbol in the plan, watch view otherwise; R29), dividends, and the fund's holdings or the company's income statement. No technical indicators, sentiment or scored news.
 export default async function StockDetails({ params, searchParams }: StockDetailsPageProps) {
     const { symbol: rawSymbol } = await params;
     const requested = (await searchParams)?.view;
     const symbol = decodeURIComponent(rawSymbol).toUpperCase();
+    // Test report BUG-14: a US symbol Finnhub doesn't list (and can't quote) is a 404, not a page you can watch.
+    // Unknown (no key, list not loaded, outside the US) still opens, with the usual "no data" notes.
+    if (!/^[A-Z0-9.:^=-]{1,20}$/.test(symbol) || (await usSymbolExists(symbol).catch(() => null)) === false) notFound();
 
     if (await getFocusMode()) {
         return (

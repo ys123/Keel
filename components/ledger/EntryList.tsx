@@ -27,7 +27,7 @@ export default function EntryList({ entries, marks = {} }: { entries: LedgerEntr
     return (
         <div className="overflow-x-auto">
             <table className="w-full text-[13px] tabular-nums">
-                <thead className="text-faint">
+                <thead className="whitespace-nowrap text-faint">
                     <tr className="text-start">
                         <th className="px-3.5 py-2 text-start font-medium">{t('date')}</th>
                         <th className="px-2 py-2 text-start font-medium">{t('what')}</th>

@@ -80,7 +80,11 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 
 ## 第 3 部分 | 每个页面 {#pages}
 
-左侧导航（顺序不变）：搜索股票、总览、自选、本周下单、账本、复盘、看盘，下面是“关注中”列表（自选的代码），再下面是语言切换和本说明的链接，最底下是 Profile。
+左侧导航（顺序不变）：搜索股票、总览、自选、本周下单、账本、复盘、看盘，下面是“关注中”列表（自选的代码，2026-12-16 起每行更矮，一屏放得下更多），再下面是语言切换和本说明的链接，最底下是 Profile（中文界面里叫“个人资料”）。
+
+**搜索股票**（2026-12-16 恢复原版）：和最早的 OpenStock 一样，输入后直接用 Server Action 问 Finnhub。自选里匹配的代码排在最前，即使 Finnhub 问不到也能找到；搜索失败（没有 Finnhub key、登录过期、连不上）时明确说失败，不再显示成“没有匹配的结果”。
+
+**后台读取出错时**：页面自己发起的读取（`/api/background`）失败时，右下角弹一条“后台数据加载失败（状态码）”，一分钟内同一种错误只弹一次；不再悄悄显示成“没有结果”或“—”。
 
 - [总览](#page-dashboard) `/dashboard` · 本周要做什么：下一个买入日、本周下单卡、月历、持仓总回报。
 - [自选](#page-watchlist) `/watchlist` · 关注的代码、实时价和分红信息，侧栏“关注中”列表的来源。
@@ -113,9 +117,10 @@ OpenStock（个人版）是一个人用的**每周一笔定投的记账、下单
 
 - **为什么**：下单是唯一需要“动手”的环节，必须一看就会、不会下错。
 - **做什么**：三步卡片：选代码和金额 → 看算好的限价、股数、冻结金额 → 一键复制成券商能识别的一行（例如 `Buy QQQI 3 Shares Limit 50.35 Day`）。下面是股票计划的下单卡和待生效策略版本。
+- **输入检查**（2026-12-16）：金额、收盘价、账户现金必须大于 0、最多两位小数，不对时字段下面直接说哪里不对。手填的收盘价和拿到的收盘价（或现价）相差超过 ±10% 时先不出卡，点“没填错，用这个价格”后才出。清空金额或收盘价后，个股页图上的“本周限价”一起清掉。
 - **两个不出卡的条件**（R39）：嘉信 CSV 超过 35 天没导入，或这一笔的冻结金额超过账本里的嘉信现金时，卡片不给限价和股数，只说明原因。
 - **先后关系**：金额来自 Profile 的定投设置和[账本](#page-ledger)的现金；成交后回到账本导入。
-- **规则一行**（2026-12-13 起）：卡片下面一行只读“规则：QQQI · 单笔限价 · 整股 · 额外休市 N 天”和“去 Profile 修改 →”。下单方式和股数来自投资政策；还没保存过策略时用默认规则（单笔限价、整股）并提示去 Profile 保存。下单方式、股数、额外休市日都不能在这里改了（[只展示](#display-only)）。旧的“设置”折叠块删掉；以前存在下单卡里的“下单方式 / 股数”不再读取。
+- **规则一行**（2026-12-13 起）：卡片下面一行只读“规则：QQQI · 单笔限价 · 整股 · 额外休市 N 天”和“去 Profile 修改 →”。下单方式和股数来自投资政策；还没保存过策略时用默认规则（单笔限价、整股）并提示去 Profile 保存。**策略读取失败**和“没有策略”分开（2026-12-16）：读不到时不出下单卡，红字提示刷新，绝不拿默认规则代替。下单方式、股数、额外休市日都不能在这里改了（[只展示](#display-only)）。旧的“设置”折叠块删掉；以前存在下单卡里的“下单方式 / 股数”不再读取。
 
 #### 订单卡的加价 {#markup-window}
 
@@ -156,7 +161,9 @@ IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年
 
 #### IBKR 自动拉取 {#ibkr}
 
-在 Client Portal 建一个 Activity Flex Query（XML，含 Trades、Cash Transactions、Open Positions、Cash Report、Corporate Actions，区间 Last 30 Calendar Days），开启 Flex Web Service 拿到令牌，在 Profile → 券商连接里填令牌、Query ID 和到期日（保存时要输密码）。路由器的 crontab 每天调用一次 `ibkr-sync`；已入账的记录跳过。遇到账本没见过的 Cash Transactions 类型时这一批先停，等你在这里归类。历史数据按年导出 XML 上传。令牌到期前 14 天总览会提示。
+在 Client Portal 建一个 Activity Flex Query（XML，含 Trades、Cash Transactions、Open Positions、Cash Report、Corporate Actions、Transfers，区间 Last 30 Calendar Days；已经建好的查询请补勾 Transfers），开启 Flex Web Service 拿到令牌，在 Profile → 券商连接里填令牌、Query ID 和到期日（保存时要输密码）。路由器的 crontab 每天调用一次 `ibkr-sync`；已入账的记录跳过。遇到账本没见过的 Cash Transactions 类型时这一批先停，等你在这里归类。历史数据按年导出 XML 上传。令牌到期前 14 天总览会提示。
+
+2026-12-16 起（测试报告 BUG-07/08）：“定时任务”一行只看路由器 crontab，手动拉取不算，从没运行过时红字提示检查 crontab；“最近一次拉取（含手动）”另起一行。把美元换成其他货币记为一笔负的入金（以前只记警告，账本因此多出 IBKR 已经没有的现金），Transfers 里的现金和股票转入转出也入账。读到但记不了的记录（非美元、缺金额等）在这里列出“有 N 条记录没有入账”，对账不一致时先看这里。
 
 #### 嘉信导入 {#schwab-import}
 
@@ -188,7 +195,7 @@ IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年
 
 - **为什么要有**：限价规则省了多少钱、错过了多少，以前没人量过。没成交是不是亏了，要用数说。
 - **看什么**：每笔买入对当天开盘、收盘、典型价 (H+L+C)/3 的百分比差（正数 = 多付）；Power 计划下还有对当天 IEX 成交量加权均价的差。按规则重算的当天限价 L（标“重算”）。没成交的买入日和它的代价。限价净效果 = 省下的 − 错过的代价。
-- **怎么读数字**：省下的 = (开盘 − 成交价) × 股数；没成交的代价 = (之后同一代码下一笔买入价 − 当天限价 L) × 计划股数，正数表示因为没成交多付了；还没有下一笔时记“待定”，不计入净效果。
+- **怎么读数字**：省下的 = (开盘 − 成交价) × 股数，**只算计划内**（ETF 定投 Portfolio）、有重算限价、成交价不高于限价的买入（2026-12-16，测试报告 BUG-05/06）；计划外、没有限价或高于限价的成交显示“不计入”，不进月合计、开户以来合计和协议第 6 题；没成交的代价 = (之后同一代码下一笔买入价 − 当天限价 L) × 计划股数，正数表示因为没成交多付了；还没有下一笔时记“待定”，不计入净效果。
 - **不代表什么**：不是下次怎么挂单的建议。IEX 只是一家交易所，成交量很小，均价只作参考。净效果在至少 3 个周期都为负时，只在复盘时列出（协议第 6 题）。
 
 #### 每年和 XIRR {#xirr}
@@ -391,7 +398,7 @@ SEC 要求每个自动访问 EDGAR 的程序注明联系人。事件采集会把
 - **IEX 均价**（只在 Power 下）：当天 IEX 5 分钟线的 Σ(典型价 × 成交量) ÷ Σ成交量。每笔成交只存一个数（`review_fill_quality` 集合），不存分钟线；每次打开复盘页最多新取 5 天，只取最近 366 天；请求失败（额度用完、429、网络）不记，下次打开再试，只有 Tiingo 答了“那天没有成交量”才记为空、不再试。账本页只读已存的均价，不发请求。
 - **重算限价**：用那天早上已知的日线按当天生效的规则算（窗口按日期，股票用自己的范围）。
 - **没成交**：计划买入日到那一周最后一个交易日都没有买入成交。代价 = (同一代码下一笔买入价 − 当天 L) × 计划股数。
-- **净效果** = Σ(开盘 − 成交价) × 股数 − Σ没成交的代价（待定的不计）。
+- **净效果** = Σ(开盘 − 成交价) × 股数 − Σ没成交的代价（待定的不计）。第一项只含计划内、有重算限价、成交价 ≤ 限价的买入；协议第 6 题的周期数只数有计入样本的周期。
 
 ### 加新 ETF 前的体检 {#formula-etf-precheck}
 
@@ -567,7 +574,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 ### 环境变量 {#dev-env}
 
-与 `.env.example` 一致：`MONGODB_URI`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`、`FINNHUB_API_KEY`（或 `FINNHUB_API_KEYS`）、`DISABLE_SIGNUP`、`NEXT_PUBLIC_OPENSTOCK_DATA_MODE`、`ALPHA_VANTAGE_API_KEY`、`TIINGO_API_KEY`、`TIINGO_PLAN`、`TIINGO_WS_THRESHOLD`、`SECRETS_ENCRYPTION_KEY`、`OWNER_EMAIL`、`CRON_SECRET`、`OPENSTOCK_URL`、`NODEMAILER_EMAIL`、`NODEMAILER_PASSWORD`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、`MONGO_ROOT_PASSWORD`、`OPENSTOCK_MEM_LIMIT`、`NODE_OPTIONS`、`MONGO_MEM_LIMIT`、`MONGO_CACHE_GB`。
+与 `.env.example` 一致：`MONGODB_URI`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`、`ALLOWED_ORIGINS`、`FINNHUB_API_KEY`（或 `FINNHUB_API_KEYS`）、`DISABLE_SIGNUP`、`NEXT_PUBLIC_OPENSTOCK_DATA_MODE`、`ALPHA_VANTAGE_API_KEY`、`TIINGO_API_KEY`、`TIINGO_PLAN`、`TIINGO_WS_THRESHOLD`、`SECRETS_ENCRYPTION_KEY`、`OWNER_EMAIL`、`CRON_SECRET`、`OPENSTOCK_URL`、`NODEMAILER_EMAIL`、`NODEMAILER_PASSWORD`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、`MONGO_ROOT_PASSWORD`、`OPENSTOCK_MEM_LIMIT`、`NODE_OPTIONS`、`MONGO_MEM_LIMIT`、`MONGO_CACHE_GB`。
 
 ### 不变量和底线 {#dev-rules}
 
@@ -608,6 +615,8 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 - **2026-12-13**：表单字段的长说明（例如 Portfolio 的“用途”“数据来源”）放进**字段名右上角的 ⓘ**，不再以灰字铺在表单里；数字（例如“按成本最多投入 $X”）和挡住操作的规则（冷静期、删除前要断开连接）仍然直接显示。
 - **2026-12-13**：**点击必须立即有反应**：页面里的切换（账本 Portfolio 卡片）在浏览器里完成；页面自己发起的读取和计数不用 Server Action（见[点了没反应的原因](#nav-hang)）；等待时不锁住页面。
 
+- **2026-12-16**：**搜索股票恢复原版**：搜索框直接调用 Server Action 问 Finnhub（这是“读取不用 Server Action”的唯一例外，只在打开的搜索框里打字时发生）；侧栏“关注中”每行改矮。中文界面里 Profile 统一叫“个人资料”，Portfolio 保留英文。
+
 ### 不做 {#decisions-dont}
 
 - **永远不做**：价格预测、择时信号、技术指标、情绪信号、LLM 选股、卖出按钮、自动下单（IBKR 自动下单只是需求文档附录 A 的可选项）；看盘的分时异动、价格提醒、社区情绪或人气榜、期权、图上下单。
@@ -636,6 +645,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 |---|---|---|
 | 第十一批 R68（2026-12-16） | 看盘页改成一个图表面板：[模式图标](#watch-modes)（单图 / 对比 / 多图 / 多周期，键盘 1–4）、全屏（F）、记住上次的模式和区间、看盘时长按模式记（复盘页“按模式”一列）；个股页看盘视图用同一个面板 | #PR |
 | 第十一批 R72（2026-12-16） | Tiingo Power 存储上限默认 6,000（`.env` 的 `TIINGO_MAX_STORED` 可改，30–20,000）；新代码回补按每小时封顶排队，一次补完；数据源状态加“存储占用”（[数据存储规则](#data-storage)） | #114 |
+| 测试报告修复（2026-12-16） | 按 2026-12-15 测试报告：`/api/background` 在路由器上全部 403（来源校验拿服务器监听地址 0.0.0.0 比，现在和浏览器的 Host 比，`ALLOWED_ORIGINS` 可加）；下单卡读不到策略时不出卡、手填价偏离 ±10% 要确认、金额校验、清空后清掉图上限价；搜索恢复原版并区分失败和没结果；限价净效果只算计划内且在限价内的成交；窗口说明带日期；IBKR 定时任务和手动拉取分开、换汇出和转账入账、未入账记录可见；不存在的代码 404；时间统一新加坡时间；页面标题；看盘图骨架；移动端标签和表头；中文用词；关注中行高；`scripts/e2e-test-report.ts` | #115 |
 | 点击无反应修复（2026-12-13） | 页面自己发起的读取和计数不再用 Server Action（[原因](#nav-hang)）；账本 Portfolio 卡片在页面内切换，修卡片边框被裁；Profile tab 切换立即显示骨架、等待时不锁页面；Portfolio 数据来源锁定时显示“已锁定”和原因；“用途”“数据来源”“Cash Position”“持仓”“亏损预算”“失效条件”“总回报”的长说明收进 ⓘ；数据源 tab 改为上下排列；`npm run e2e:clicks` | #113 |
 | 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | #112 |
 | IBKR 对账修复（2026-12-13） | Flex 文件里有多个报表时只取每个账户最新的那个作期末持仓和现金（以前全加起来，对账一直“不一致”）；只读诊断脚本 `scripts/ibkr-statement-debug.mjs`（[对账](#reconcile)） | #111 |

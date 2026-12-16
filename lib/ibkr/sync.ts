@@ -45,13 +45,13 @@ export async function ibkrPortfolioId(userId: string): Promise<string | null> {
     return list.find((p) => p.source === 'ibkr_flex')?.id ?? null;
 }
 
-async function record(userId: string, ok: boolean, patch: { error?: string; added?: number; paused?: { action: string; count: number; example: string }[] }) {
+async function record(userId: string, ok: boolean, patch: { error?: string; added?: number; paused?: { action: string; count: number; example: string }[]; warnings?: string[] }) {
     const db = await connectToDatabase();
     const at = new Date();
     await Promise.all([
         providerEventModel(db).create({ provider: 'ibkr', userId, ok, request: false, at, ...(patch.error ? { error: patch.error } : {}), ...(typeof patch.added === 'number' ? { added: patch.added } : {}) }),
         ibkrConnectionModel(db).updateOne({ userId }, {
-            $set: { lastSyncAt: at, lastSyncOk: ok, lastError: patch.error ?? '', lastAdded: patch.added ?? 0, ...(patch.paused ? { paused: patch.paused } : {}) },
+            $set: { lastSyncAt: at, lastSyncOk: ok, lastError: patch.error ?? '', lastAdded: patch.added ?? 0, ...(patch.paused ? { paused: patch.paused } : {}), ...(patch.warnings ? { lastWarnings: patch.warnings.slice(0, 20) } : {}) },
         }),
     ]).catch((e) => console.warn('[ibkr] could not record the sync:', e instanceof Error ? e.message : e));
 }
@@ -105,7 +105,7 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
         if (parsed.statement && parsed.statement.cashCents !== null) {
             await writeStatement(userId, account, 'ibkr_flex', { ...parsed.statement, cashCents: parsed.statement.cashCents });
         }
-        await record(userId, true, { added, paused: [] });
+        await record(userId, true, { added, paused: [], warnings: parsed.warnings });
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {
         console.error('[ibkr] sync failed:', maskToken(e instanceof Error ? e.message : String(e), token));

@@ -61,7 +61,10 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsTypicalPct)}</td>
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsIexPct)}</td>
                                         <td className="px-3.5 py-2 text-end">{dollars(l.fill.limit)}{l.fill.withinLimit !== null && <span className="ms-1 text-[11px] text-faint">{l.fill.withinLimit ? t('qualityWithin') : t('qualityAbove')}</span>}</td>
-                                        <td className="px-3.5 py-2 text-end">{money(l.fill.savingsCents)}</td>
+                                        <td className="px-3.5 py-2 text-end">
+                                            {money(l.fill.savingsCents)}
+                                            {l.fill.savingsCents === null && <span className="ms-1 text-[11px] text-faint" data-not-counted>{!l.fill.plan ? t('qualityOffPlan') : t('qualityNotCounted')}</span>}
+                                        </td>
                                     </tr>
                                 ) : (
                                     <tr key={`m-${l.missed!.date}`} className="border-t border-line" data-quality-missed={l.missed!.date} data-status={l.missed!.status}>

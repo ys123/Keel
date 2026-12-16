@@ -275,7 +275,7 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const bars = await readQualityBars(symbols, addDays(earliest, -MARKUP_HISTORY_DAYS));
     const iex = await iexAverages(userId, fills, fetchIex && creds.plan === 'power' && !!creds.key, today);
 
-    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'));
+    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), (f) => f.account === etfId);
     const plannedAmount = (date: string, limitCents: number) => {
         const c = cycleOf(date, schedule);
         const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
