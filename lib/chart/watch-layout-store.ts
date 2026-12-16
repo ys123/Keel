@@ -4,6 +4,10 @@ import 'server-only';
 import { connectToDatabase } from '@/database/mongoose';
 import { userPrefModel } from '@/database/models/user-pref.model';
 import { layoutOrDefault, parseWatchLayout, type WatchLayout } from '@/lib/chart/watch-layout';
+import { refsNeeded } from '@/lib/chart/layers';
+import { readWatchData, type WatchData } from '@/lib/chart/store';
+
+const MAX_REFS = 3;
 
 export async function readWatchLayout(userId: string): Promise<WatchLayout> {
     try {
@@ -21,4 +25,12 @@ export async function writeWatchLayout(userId: string, raw: unknown): Promise<bo
     const db = await connectToDatabase();
     await userPrefModel(db).updateOne({ userId }, { $set: { watchLayout: layout } }, { upsert: true });
     return true;
+}
+
+/** R69: the reference symbols' data (beta, RS) of the remembered layers, read with the page so the browser asks for
+ *  nothing on load. Reading one stores it from then on (R54's "viewed"), so SPY gets stored the first time (B264b). */
+export async function readLayerRefs(userId: string, layout: WatchLayout): Promise<WatchData[]> {
+    const symbols = refsNeeded(layout.layers).slice(0, MAX_REFS);
+    const got = await Promise.all(symbols.map((s) => readWatchData(userId, s).catch(() => null)));
+    return got.filter((d): d is WatchData => d !== null);
 }

@@ -79,9 +79,11 @@ describe('IEX note and no volume (B92)', () => {
         expect(zh.Chart.intraday.iexNote).toBe('盘中数据来自 IEX 一家交易所：价格接近全市场，成交量只占很小一部分，所以不显示成交量。');
         const src = readFileSync('components/chart/IntradayChart.tsx', 'utf8');
         expect(src).toContain("t('intraday.iexNote')");
-        for (const f of ['components/chart/IntradayChart.tsx', 'components/chart/PriceChart.tsx', 'lib/chart/intraday.ts']) {
-            expect(readFileSync(f, 'utf8'), f).not.toMatch(/HistogramSeries|\.volume\b|volume:/);
+        // R69/R71: daily charts may draw a volume pane (PriceChart's layers); the one-day view never gets layers
+        for (const f of ['components/chart/IntradayChart.tsx', 'lib/chart/intraday.ts']) {
+            expect(readFileSync(f, 'utf8'), f).not.toMatch(/HistogramSeries|\.volume\b|volume:|layers/);
         }
+        expect(readFileSync('components/chart/WatchWorkspace.tsx', 'utf8')).toContain('if (intraday || !layers.length) return [];');
     });
     it('the chart has the price and yesterday\'s close only: no volume, no candles', () => {
         const bars = intradayFromIex(rows, '2026-12-09');

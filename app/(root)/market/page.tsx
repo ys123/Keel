@@ -10,7 +10,7 @@ import RecoveryPrompt from "@/components/market/RecoveryPrompt";
 import { getMarketState } from "@/lib/actions/behavior.actions";
 import { readWatchData, type WatchData } from "@/lib/chart/store";
 import { requireUserIdForRead } from "@/lib/better-auth/auth";
-import { readWatchLayout } from "@/lib/chart/watch-layout-store";
+import { readLayerRefs, readWatchLayout } from "@/lib/chart/watch-layout-store";
 
 export async function generateMetadata() {
     const t = await getTranslations('Market');
@@ -24,12 +24,13 @@ async function Workspace({ defaults, noData }: { defaults: string[]; noData: str
     const layout = await readWatchLayout(userId);
     const symbols = layout.compare.length ? layout.compare : defaults;
     const one = layout.mode === 'single' && layout.symbol && !symbols.includes(layout.symbol) ? layout.symbol : null;
-    const [series, single] = await Promise.all([
+    const [series, single, refs] = await Promise.all([
         Promise.all(symbols.map((s) => readWatchData(userId, s).catch(() => null))).then((all) => all.filter((d): d is WatchData => d !== null)),
         one ? readWatchData(userId, one).catch(() => null) : Promise.resolve(null),
+        readLayerRefs(userId, layout),
     ]);
     const [main, ...peers] = series.length ? series : single ? [single] : [];
-    return main ? <WatchWorkspace context="market" data={main} peers={peers} singleData={single} layout={layout} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
+    return main ? <WatchWorkspace context="market" data={main} peers={peers} singleData={single} layout={layout} refs={refs} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
 }
 
 // R30/R68: the watch page. A symbol search and the last eight symbols opened (each to its stock page's watch view), and
