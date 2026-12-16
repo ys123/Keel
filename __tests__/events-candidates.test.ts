@@ -87,7 +87,7 @@ describe('SEC client', () => {
     });
 
     it('names the contact from the setting and makes no request without one', async () => {
-        expect(secUserAgent('me@example.org')).toBe('OpenStock (self-hosted) me@example.org');
+        expect(secUserAgent('me@example.org')).toBe('Keel (self-hosted) me@example.org');
         expect(secUserAgent('')).toBeNull();
         expect(secUserAgent('not an email')).toBeNull();
         const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
@@ -96,7 +96,7 @@ describe('SEC client', () => {
         expect(await secFetch('https://example.com/x.json', 'me@example.org')).toBeNull();
         expect(fetchMock).not.toHaveBeenCalled();
         await secFetch('https://data.sec.gov/submissions/CIK0001973239.json', 'me@example.org');
-        expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ 'User-Agent': 'OpenStock (self-hosted) me@example.org' });
+        expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ 'User-Agent': 'Keel (self-hosted) me@example.org' });
     });
 
     it('starts at most 10 requests in any second', async () => {

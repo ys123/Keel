@@ -92,7 +92,7 @@ async function main() {
         await page.goto(`${BASE}/ledger`, { waitUntil: 'networkidle' });
         await page.screenshot({ path: `${OUT}/ledger-1280.png`, fullPage: true });
         const title = await (await page.goto(`${BASE}/watchlist`, { waitUntil: 'networkidle' }), page.title());
-        if (title !== '自选 | OpenStock') problems.push(`watchlist title "${title}"`);
+        if (title !== '自选 | Keel') problems.push(`watchlist title "${title}"`);
 
         const phone = await browser.newContext({ storageState: await ctx.storageState(), viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, locale: 'zh-CN', isMobile: true });
         const p2 = await phone.newPage();

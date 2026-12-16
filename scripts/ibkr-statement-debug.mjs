@@ -19,7 +19,7 @@ const mask = (id) => (id && id.length > 4 ? `${id.slice(0, 3)}****${id.slice(-2)
 
 const blocks = [...xml.matchAll(new RegExp(`<FlexStatement((?:${ATTR})*)\\s*>([\\s\\S]*?)<\\/FlexStatement>`, 'g'))].map((m) => ({ attrs: attrsOf(m[1] ?? ''), body: m[2] ?? '' }));
 console.log(`${blocks.length} FlexStatement block(s)`);
-if (blocks.length > 1) console.log('(several statements: only the latest of each account is the period end; older OpenStock versions added them all up)');
+if (blocks.length > 1) console.log('(several statements: only the latest of each account is the period end; older versions added them all up)');
 
 for (const [i, b] of blocks.entries()) {
     const a = b.attrs;

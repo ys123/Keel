@@ -15,8 +15,8 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OpenStock",
-  description: "Private self-hosted OpenStock instance.",
+  title: "Keel",
+  description: "Keel: a self-hosted ledger, order card and review for one weekly buy.",
   // Private instance: keep it out of search engines
   robots: { index: false, follow: false },
 };
