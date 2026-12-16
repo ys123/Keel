@@ -374,7 +374,7 @@
     "underweight": "Furthest under its target weight: {symbol} ({current}% now, target {target}%).",
     "baseRatesEstimated": "Estimate (QQQ converted by volatility, k = {k}): {symbol} has only {sessions, plural, one {# session} other {# sessions}} of history, so this reads {reference}'s last {years, plural, one {# year} other {# years}} scaled by k. A buy at the close went below its price within a month about {touch21} of the time, with a median worst dip of about {mae21}. Going below is not a wrong buy.",
     "saveFailed": "Couldn't save to the server; kept in this browser for now",
-    "placeBy": "Place it on {date} before the US market opens (before {time} Singapore time, {season, select, summer {US summer time: 21:30} other {US winter time: 22:30}})",
+    "placeBy": "Place it on {date} before the US market opens: before {time} Singapore time (the market opens 09:30 New York time; the US is on {season, select, summer {summer time} other {winter time}} now)",
     "stepsLabel": "This week's steps",
     "stepAmount": "Confirm this month's amount below",
     "stepAmountDone": "This month's amount confirmed: {amount}",
@@ -410,7 +410,18 @@
     },
     "noPolicy": "No policy saved yet, so the defaults apply; save one in Profile → plan.",
     "noEtfPortfolio": "No ETF plan Portfolio yet: set one in Profile → Portfolio.",
-    "noEtfPortfolioLink": "Go to Profile → Portfolio →"
+    "noEtfPortfolioLink": "Go to Profile → Portfolio →",
+    "policyFailed": "Couldn't read your investment policy, so no order is shown (the defaults are not used instead). Refresh; if it persists, check the container log.",
+    "policyFailedShort": "(The investment policy couldn't be read, so these may not be the rules in force.)",
+    "money": {
+      "notPositive": "Must be more than 0.",
+      "notNumber": "Enter a number.",
+      "tooManyDecimals": "At most two decimals."
+    },
+    "manualFar": "The close you typed, {price}, is {pct}% from the reference {ref} (beyond ±10%), so no order is shown yet. Confirm it is right to go on.",
+    "manualFarConfirm": "It is right, use this price",
+    "stepPlacedNoDate": "Place this week's order at Schwab",
+    "stepPlacedDoneNoDate": "This week's order is placed"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -436,8 +447,8 @@
     "tiingoUsage": "Requests: {hour}/{hourly} this hour · {day}/{daily} in 24 h",
     "ibkr": "Interactive Brokers",
     "ibkrHow": "Flex Web Service: pulled daily by the router's scheduled job (usually 09:00 Singapore time); no username or password stored",
-    "ibkrOk": "Last pull OK",
-    "ibkrFailed": "Last pull failed",
+    "ibkrOk": "Latest pull (incl. manual) succeeded",
+    "ibkrFailed": "Latest pull (incl. manual) failed",
     "waitingFill": "Waiting for the next fill",
     "barFailure": "Last failed: {reason}, {time}",
     "barReasons": {
@@ -622,7 +633,7 @@
   "DataFreshness": {
     "live": "Live · 15s",
     "stream": "Live · Tiingo IEX",
-    "finnhub": "As of {time} · Finnhub, cached up to 1 hour",
+    "finnhub": "As of {time} (Singapore time) · Finnhub, cached up to 1 hour",
     "finnhubNoTime": "Finnhub quote, cached up to 1 hour",
     "close": "{date} close",
     "closeNoDate": "After the close",
@@ -676,7 +687,8 @@
     "searchStocks": "Search stocks",
     "watching": "Watching",
     "watchingEmpty": "Star a stock to pin it here.",
-    "guide": "User guide"
+    "guide": "User guide",
+    "watchlistAria": "Watchlist ({count})"
   },
   "TabBar": {
     "pages": {
@@ -708,7 +720,11 @@
     "addFailed": "Couldn’t add the symbol",
     "addTitle": "Add {symbol} to {list}",
     "add": "Add",
-    "adding": "Adding"
+    "adding": "Adding",
+    "failed": "Search failed (couldn't reach Finnhub); only matches from your watchlist are listed.",
+    "failedNoKey": "Search needs a Finnhub key: save one in Profile → Data sources. Only matches from your watchlist are listed.",
+    "failedSignedOut": "Your session has expired. Sign in again to search.",
+    "retry": "Retry"
   },
   "EtfProfile": {
     "holdingsTitle": "Holdings",
@@ -767,7 +783,10 @@
     "noDividends": "No dividends paid in the last five years.",
     "payDatesHint": "Tiingo lists ex-dates only, not pay dates.",
     "referenceTitle": "Reference: fund facts, holdings, financials",
-    "referenceShow": "Show"
+    "referenceShow": "Show",
+    "notFoundTitle": "Symbol not found",
+    "notFoundBody": "Finnhub's US symbol list doesn't have it and it has no quote. Check the spelling, or use Search stocks.",
+    "notFoundBack": "Back to the watchlist"
   },
   "StockHeader": {
     "alertsHint": "Price alerts need a quote source we can check every 5 minutes",
@@ -989,7 +1008,7 @@
     "cycleSplit": "Weekly vs once",
     "cycleFees": "Fees",
     "qualityTitle": "Fill quality",
-    "qualityInfo": "Each buy fill against that day's open, typical price (high + low + close) ÷ 3 and IEX volume-weighted average; positive = paid more. The limit is recomputed from what was known that morning (the order card is not stored). Missed = no buy from the planned date to the last trading day of its week; its cost = the next buy of that symbol's price − that day's limit, times the planned shares. Net effect = limit savings − cost of missed buys. Describes what happened only.",
+    "qualityInfo": "Each buy fill against that day's open, typical price (high + low + close) ÷ 3 and IEX volume-weighted average; positive = paid more. The limit is recomputed from what was known that morning (the order card is not stored). Missed = no buy from the planned date to the last trading day of its week; its cost = the next buy of that symbol's price − that day's limit, times the planned shares. Net effect = limit savings − cost of missed buys. Describes what happened only. Limit savings count only the plan's own buys (the ETF Portfolio) that have a recomputed limit and filled at or under it; off-plan fills, fills with no limit and fills above it show \"not counted\" and stay out of every total and criterion 6.",
     "qualityIexOn": "The IEX average uses IEX volume only, not the whole market; each fill keeps just this one number, minute bars are not stored.",
     "qualityIexOff": "The IEX average is worked out on Tiingo Power only; on Starter this column is empty.",
     "qualityDate": "Date",
@@ -1007,8 +1026,8 @@
     "qualityCycleLine": "filled {filled}/{planned} · limit savings {savings} · missed {missed} · net {net}",
     "qualityTotal": "Since the start: planned buys filled {filled}/{planned} ({fills} buy fills in all)",
     "qualityTotalLine": "limit savings {savings} · missed buys {missed} · {pending} pending",
-    "cycleWindow": "limit window {window} sessions",
-    "cycleWindowMixed": "cycles spanning the window change",
+    "cycleWindow": "Limit window {window} sessions ({from} – {to})",
+    "cycleWindowMixed": "Cycles across the {since} window change ({before} → {window} sessions) ({from} – {to})",
     "cycleWindowTotals": "{count} cycles, timing gap {timing}, weekly vs lump {split}",
     "cycleTotals": "{count} finished cycles: total",
     "cycleMean": "mean {value}",
@@ -1099,7 +1118,10 @@
       "behavior": "What you did",
       "rules": "Rule changes",
       "shadow": "Shadow signals"
-    }
+    },
+    "qualityOffPlan": "off-plan, not counted",
+    "qualityNotCounted": "not counted",
+    "cycleWindowNoneDone": "no finished cycle yet"
   },
   "FocusMode": {
     "label": "Focus mode",
@@ -1222,7 +1244,7 @@
     "expired": "expired: the daily pull has stopped",
     "noMasterKey": "The server has no SECRETS_ENCRYPTION_KEY, so the token can't be saved.",
     "needsPassword": "Saving the token needs a password sign-in.",
-    "lastPull": "Last pull {time}",
+    "lastPull": "Latest pull (incl. manual) {time}",
     "pullOk": "{added, plural, =0 {nothing new} one {# new row} other {# new rows}}",
     "pullFailed": "failed ({error})",
     "neverPulled": "Never pulled yet",
@@ -1234,7 +1256,7 @@
     "pausedTitle": "The pull has Cash Transactions types the ledger hasn't seen. Nothing was imported.",
     "pausedHelp": "Say what each type is; the pull then runs again.",
     "setupTitle": "How to set up IBKR (once)",
-    "setup1": "Client Portal → Performance & Reports → Flex Queries → create an Activity Flex Query, format XML, with the sections Trades, Cash Transactions, Open Positions, Cash Report and Corporate Actions, period \"Last 30 Calendar Days\" (under Delivery Configuration → Period).",
+    "setup1": "Client Portal → Performance & Reports → Flex Queries → create an Activity Flex Query, format XML, with the sections Trades, Cash Transactions, Open Positions, Cash Report, Corporate Actions and Transfers, period \"Last 30 Calendar Days\" (under Delivery Configuration → Period).",
     "setup2": "Save it and note its Query ID (the number next to the query).",
     "setup3": "On the same page open Flex Web Service Configuration, enable it and generate the Current Token with the longest validity; add your home IP to the whitelist if it is fixed. Note the expiry date.",
     "setup4": "Enter the token, Query ID and expiry here, save with your password, then press Test connection.",
@@ -1261,7 +1283,9 @@
       "bad-date": "Enter the token's expiry date",
       "tooLarge": "File too large (max 8 MB)",
       "noPortfolio": "No IBKR Flex Portfolio: add one in Profile → Portfolio"
-    }
+    },
+    "unbooked": "The last pull has {count} records that were not booked (open to see them)",
+    "unbookedHelp": "For example cash in another currency, or a transfer with no amount. Look here first when reconciliation disagrees; add a manual row in the ledger if needed."
   },
   "Calendar": {
     "filled": "Filled",
@@ -1563,12 +1587,13 @@
     "back": "Back to Overview"
   },
   "CronLastRun": {
-    "usual": "Usually daily at {time}, run by the router's scheduled job",
-    "never": "Not run yet (usually daily at {time}, run by the router's scheduled job)",
-    "last": "Last {when} (usually daily at {time}, run by the router's scheduled job)",
+    "usual": "Scheduled job: usually daily at {time}, run by the router's crontab",
+    "never": "Scheduled job: has never run (usually daily at {time}, run by the router)",
+    "last": "Scheduled job: last ran {when} (usually daily at {time}, run by the router)",
     "late": "Not run for over a day: check the router's crontab",
     "ibkrTime": "09:00 Singapore time",
-    "barsTime": "09:30 Singapore time"
+    "barsTime": "09:30 Singapore time",
+    "neverCheck": "manual pulls don't count; check the router's crontab"
   },
   "ProfileTabs": {
     "label": "Profile sections",
@@ -1673,5 +1698,10 @@
       "rateLimited": "Too many changes, try again shortly",
       "failed": "Something went wrong, try again"
     }
+  },
+  "BackgroundError": {
+    "failed": "Background data failed to load ({status}); some numbers on this page may be missing. Refresh; if it persists, check [background] in the container log.",
+    "network": "Can't reach the server; background data didn't load. Check the network and refresh.",
+    "signedOut": "Your session has expired. Sign in again."
   }
 }

@@ -53,6 +53,7 @@ const optionalVars = {
 
     // Private instance: refuse new accounts once the owner has one
     'DISABLE_SIGNUP': '"true" refuses new sign-ups (email and social); existing accounts sign in as usual',
+    'ALLOWED_ORIGINS': 'Extra addresses the app is opened at, comma-separated (only behind a proxy that rewrites Host)',
     'CRON_SECRET': 'Secret for the daily IBKR pull and daily-bar fill (POST /api/ledger/ibkr-sync and /api/market/sync-bars from the router crontab), at least 16 characters (openssl rand -hex 24)',
     'OPENSTOCK_URL': 'Where the router crontab scripts reach the app (default http://127.0.0.1:3000), e.g. http://192.168.100.1:3000 when compose publishes the port on the LAN address only',
 

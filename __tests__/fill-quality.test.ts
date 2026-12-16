@@ -102,11 +102,39 @@ describe('net effect (B200)', () => {
         expect(rows.map((r) => r.savingsCents)).toEqual([50, 0, 100]);
         const missed = [{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done' as const }];
         const total = summarizeQuality(rows, missed, 2);
-        expect(total).toEqual({ filled: 3, planned: 3, missed: 1, pending: 0, savingsCents: 150, missedCents: 600, netCents: -450 });
+        expect(total).toEqual({ filled: 3, planned: 3, missed: 1, pending: 0, savingsCents: 150, missedCents: 600, netCents: -450, counted: 4 });
         expect(Number.isInteger(total.netCents)).toBe(true);
         const key = (d: string) => (d < '2026-12-08' ? '2026-11' : '2026-12');
         const { cycles } = qualityByCycle(rows, missed, ['2026-12-01', '2026-12-08', '2026-12-15'], key);
         expect(cycles.map((c) => [c.key, c.savingsCents, c.missedCents, c.netCents])).toEqual([['2026-12', 50, 600, -550], ['2026-11', 100, 0, 100]]);
+    });
+});
+
+describe('only plan buys within their limit count (test report BUG-05/06)', () => {
+    const day = (date: string, open: number): QualityBar => ({ date, open, high: open + 1, low: open - 1, close: open });
+    it('off-plan fills, fills with no limit and fills above the limit show no savings and stay out of the totals', () => {
+        const bars = {
+            QQQI: [...flat('2026-11-27', 50), day('2026-11-30', 50)],
+            SPCX: [day('2026-06-08', 30)], // no previous close: no limit to recompute
+            QQQM: [...flat('2026-11-27', 290), day('2026-11-30', 295.6)],
+        };
+        const fills: QualityFill[] = [
+            { id: 'plan', account: 'etf', symbol: 'QQQI', date: '2026-11-30', qty: 10, price: 49.9 },
+            { id: 'nolimit', account: 'etf', symbol: 'SPCX', date: '2026-06-08', qty: 5, price: 26 },
+            { id: 'above', account: 'etf', symbol: 'QQQM', date: '2026-11-30', qty: 1, price: 295.46 },
+            { id: 'offplan', account: 'stock', symbol: 'QQQI', date: '2026-11-30', qty: 3, price: 49 },
+        ];
+        const rows = qualityRows(fills, bars, new Map(), () => 'etf', (f) => f.account === 'etf');
+        const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+        expect(by.plan.savingsCents).toBe(100);
+        expect(by.nolimit.limit).toBeNull();
+        expect(by.nolimit.savingsCents).toBeNull();
+        expect(by.above.withinLimit).toBe(false);
+        expect(by.above.savingsCents).toBeNull(); // was +$0.14 although it filled above the limit
+        expect(by.offplan.plan).toBe(false);
+        expect(by.offplan.savingsCents).toBeNull();
+        const total = summarizeQuality(rows, [], 1);
+        expect(total).toMatchObject({ savingsCents: 100, netCents: 100, counted: 1 });
     });
 });
 

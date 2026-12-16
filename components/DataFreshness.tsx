@@ -6,6 +6,7 @@ import { isRealtime } from "@/lib/market-data";
 import { isTradingDay, nowInNewYork } from "@/lib/nyse-calendar";
 import { isRegularHours } from "@/lib/order-live";
 import InfoTip, { TipText } from "@/components/ui/info-tip";
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 // R64: say where the price on screen actually comes from, not one fixed sentence for every case.
 // - 'stream': the Tiingo IEX stream is connected and US regular hours are on → "Live · Tiingo IEX";
@@ -68,7 +69,7 @@ export const LocalizedDataFreshness = ({ streaming = false, quoteTime }: { strea
     if (open === null) return <span className="text-[12px] text-faint" data-testid="data-freshness" />;
     const source = pickSource({ streaming, marketOpen: open });
     const text = freshnessText({ source, quoteTime, marketOpen: open }, labels, {
-        time: (s) => new Date(s * 1000).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+        time: (s) => new Date(s * 1000).toLocaleString(locale, WHEN_FORMAT),
         date: (s) => new Date(s * 1000).toLocaleDateString(locale, { timeZone: 'America/New_York', month: 'short', day: 'numeric' }),
     });
     return (

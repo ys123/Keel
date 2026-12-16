@@ -311,6 +311,11 @@
         min-width: 0;
         overflow-x: auto;
         scrollbar-width: none;
+        /* Test report BUG-20: a tab scrolled into view never sits cut off at the edge */
+        scroll-padding-inline: 16px;
+    }
+    @media (max-width: 640px) {
+        .tab { min-width: 84px; padding-inline: 10px 6px; }
     }
 
     .tab {

@@ -13,6 +13,7 @@
     "e2e:screens": "playwright install chromium && npm run build && tsx scripts/e2e-screens.ts",
     "e2e:batch10": "playwright install chromium && npm run build && tsx scripts/e2e-batch10.ts",
     "e2e:clicks": "playwright install chromium && npm run build && tsx scripts/e2e-clicks.ts",
+    "e2e:test-report": "playwright install chromium && npm run build && tsx scripts/e2e-test-report.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"
