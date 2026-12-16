@@ -43,7 +43,7 @@ export default async function ValueTable({ value, prices, nextEx = {} }: {
         <div className="text-[14px] tabular-nums">
             <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px]">
-                    <thead className="text-[12.5px] text-faint">
+                    <thead className="whitespace-nowrap text-[12.5px] text-faint">
                         <tr>
                             <th className={`${th} text-start`}>{t('symbol')}</th>
                             <th className={`${th} text-end`}><span className="inline-flex items-start gap-0.5">{t('value.totalReturn')}<InfoTip label={t('value.totalReturn')} className="-mt-1 size-4" align="end"><TipText>{t('value.totalReturnNote')}</TipText></InfoTip></span></th>

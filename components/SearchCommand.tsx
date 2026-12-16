@@ -10,7 +10,9 @@ import { useTranslations } from "next-intl";
 import { addSymbolToList } from "@/lib/actions/watchlist-lists.actions";
 import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
-import { searchStocks } from '@/lib/background/client';
+// 2026-12-16 the user asked for the palette's original search back: a server action, as upstream had it (it had
+// moved to /api/background in #113 and broke with that route's origin check, test report BUG-03).
+import { searchStocksForPalette } from '@/lib/actions/finnhub.actions';
 
 const OPEN_SEARCH_EVENT = 'open-search';
 
@@ -40,13 +42,33 @@ export const SearchButton = ({ children, className }: { children: React.ReactNod
     <button type="button" onClick={openSearch} className={className}>{children}</button>
 );
 
-export default function SearchCommand({ initialStocks }: { initialStocks: StockWithWatchlistStatus[] }) {
+type Pinned = { symbol: string; company: string };
+
+// Symbols the user already has (the watchlist in the sidebar) that match the query: found even when Finnhub can't
+// be asked, and listed first.
+export function localMatches(query: string, pinned: Pinned[]): StockWithWatchlistStatus[] {
+    const q = query.trim().toUpperCase();
+    if (!q) return [];
+    return pinned
+        .filter(({ symbol, company }) => symbol.toUpperCase().startsWith(q) || company.toUpperCase().includes(q))
+        .map(({ symbol, company }) => ({ symbol, name: company, exchange: '', type: '', isInWatchlist: true }));
+}
+
+export function mergeResults(local: StockWithWatchlistStatus[], remote: StockWithWatchlistStatus[]): StockWithWatchlistStatus[] {
+    const seen = new Set(local.map((s) => s.symbol));
+    return [...local, ...remote.filter((s) => !seen.has(s.symbol))];
+}
+
+export default function SearchCommand({ initialStocks, watchlist = [] }: { initialStocks: StockWithWatchlistStatus[]; watchlist?: Pinned[] }) {
     const router = useRouter();
     const t = useTranslations('SearchCommand');
     const [open, setOpen] = useState(false)
     const [searchTerm, setSearchTerm] = useState("")
     const [loading, setLoading] = useState(false)
     const [stocks, setStocks] = useState<StockWithWatchlistStatus[]>(initialStocks);
+    // The last search failed (Finnhub unreachable, no key, signed out): say so instead of "nothing matches"
+    const [failed, setFailed] = useState<null | 'no_key' | 'signed_out' | 'failed'>(null);
+    const [retry, setRetry] = useState(0);
     // Set only when a named list asked for the palette, so the default behaviour is untouched.
     const [listTarget, setListTarget] = useState<ListTarget | null>(null);
     const [watchMode, setWatchMode] = useState(false);
@@ -87,12 +109,17 @@ export default function SearchCommand({ initialStocks }: { initialStocks: StockW
     const handleSearch = async () => {
         if(!isSearchMode) return setStocks(initialStocks);
 
+        const query = searchTerm.trim();
+        const local = localMatches(query, watchlist);
         setLoading(true)
+        setFailed(null)
         try {
-            const results = await searchStocks(searchTerm.trim());
-            setStocks(results);
+            const res = await searchStocksForPalette(query);
+            if (res.ok) setStocks(mergeResults(local, res.stocks));
+            else { setStocks(local); setFailed(res.reason); }
         } catch {
-            setStocks([])
+            setStocks(local)
+            setFailed('failed')
         } finally {
             setLoading(false)
         }
@@ -102,13 +129,21 @@ export default function SearchCommand({ initialStocks }: { initialStocks: StockW
 
     useEffect(() => {
         debouncedSearch();
-    }, [debouncedSearch, searchTerm]);
+    }, [debouncedSearch, searchTerm, retry]);
 
     const handleSelectStock = () => {
         setOpen(false);
         setSearchTerm("");
         setStocks(initialStocks);
+        setFailed(null);
     }
+
+    const failedLine = isSearchMode && failed ? (
+        <div className="search-list-indicator flex flex-wrap items-center justify-center gap-2 text-down" role="alert" data-search-failed>
+            <span>{t(failed === 'no_key' ? 'failedNoKey' : failed === 'signed_out' ? 'failedSignedOut' : 'failed')}</span>
+            {failed === 'failed' && <button type="button" className="btn btn-ghost h-7" onClick={() => setRetry((n) => n + 1)}>{t('retry')}</button>}
+        </div>
+    ) : null;
 
     const addToList = async (stock: StockWithWatchlistStatus) => {
         if (!listTarget || adding) return;
@@ -155,11 +190,12 @@ export default function SearchCommand({ initialStocks }: { initialStocks: StockW
                 {loading ? (
                     <CommandEmpty className="search-list-empty">{t('searching')}</CommandEmpty>
                 ) : displayStocks?.length === 0 ? (
-                    <div className="search-list-indicator">
+                    failedLine ?? <div className="search-list-indicator">
                         {isSearchMode ? t('noMatch', { query: searchTerm.trim() }) : t('noStocks')}
                     </div>
                 ) : (
                     <ul>
+                        {failedLine && <li>{failedLine}</li>}
                         <li className="search-count">
                             {listTarget
                                 ? t.rich('addingTo', { list: listTarget.name, name: (chunks) => <span className="font-semibold">{chunks}</span> })

@@ -4,6 +4,7 @@ import { TipText } from '@/components/ui/info-tip';
 import type { CycleReview, FillQualityView } from '@/lib/review/store';
 import FillQualityTable from '@/components/review/FillQualityTable';
 import type { CycleRow, IdleRow } from '@/lib/review/cycle';
+import { MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE } from '@/lib/order-calc';
 
 const usd = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}$${Math.abs(x).toFixed(2)}`);
 const price = (x: number | null) => (x === null ? '—' : x.toFixed(2));
@@ -116,8 +117,14 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
                 <ul className="px-3.5 pt-2 text-[12px]" data-cycle-by-window>
                     {review!.byWindow.map((g) => (
                         <li key={String(g.markupWindow)} data-markup-window={g.markupWindow ?? 'mixed'}>
-                            {g.markupWindow === null ? t('cycleWindowMixed') : t('cycleWindow', { window: g.markupWindow })}
-                            {' · '}{t('cycleWindowTotals', { count: g.totals.cycles, timing: usd(g.totals.timingUsd), split: usd(g.totals.splitVsLumpUsd) })}
+                            {/* Test report BUG-09: each group names its window and dates, from the same constants as the
+                                protocol line above, so "60" here and "60 → 500" there read as one story */}
+                            {g.markupWindow === null
+                                ? t('cycleWindowMixed', { since: MARKUP_WINDOW_SINCE, before: MARKUP_WINDOW_BEFORE, window: MARKUP_WINDOW, from: g.from, to: g.to })
+                                : t('cycleWindow', { window: g.markupWindow, from: g.from, to: g.to })}
+                            {' · '}{g.totals.cycles > 0
+                                ? t('cycleWindowTotals', { count: g.totals.cycles, timing: usd(g.totals.timingUsd), split: usd(g.totals.splitVsLumpUsd) })
+                                : t('cycleWindowNoneDone')}
                         </li>
                     ))}
                 </ul>

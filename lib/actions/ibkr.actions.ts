@@ -31,6 +31,8 @@ export type IbkrStatus = {
     lastError?: string;
     lastAdded?: number;
     paused: { action: string; count: number; example: string }[];
+    /** Records the last successful pull could not book (non-USD, no amount, …) */
+    lastWarnings?: string[];
     canSave: boolean;
     cannotSaveReason?: 'no-master-key' | 'no-password';
 };
@@ -66,7 +68,7 @@ export async function getIbkrStatus(): Promise<IbkrStatus> {
     let cannotSaveReason: IbkrStatus['cannotSaveReason'];
     if (!hasMasterKey()) cannotSaveReason = 'no-master-key';
     else if (!await hasPasswordSignIn()) cannotSaveReason = 'no-password';
-    const base = { canSave: !cannotSaveReason, cannotSaveReason, paused: [] as IbkrStatus['paused'] };
+    const base = { canSave: !cannotSaveReason, cannotSaveReason, paused: [] as IbkrStatus['paused'], lastWarnings: [] as string[] };
     try {
         const db = await connectToDatabase();
         const row = await ibkrConnectionModel(db).findOne({ userId }).lean();
@@ -86,6 +88,7 @@ export async function getIbkrStatus(): Promise<IbkrStatus> {
             lastError: row.lastError || undefined,
             lastAdded: row.lastAdded,
             paused: (row.paused ?? []).map((p) => ({ action: p.action, count: p.count, example: p.example })),
+            lastWarnings: (row.lastWarnings ?? []).slice(0, 20),
         };
     } catch {
         return { ...base, connected: false, unreadable: false };

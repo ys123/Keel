@@ -41,7 +41,7 @@ const Sidebar = ({ user, watchlist }: SidebarProps) => {
                 <Image src="/assets/images/logo.png" alt="OpenStock" width={150} height={38} priority />
             </Link>
 
-            <button type="button" onClick={openSearch} className="side-cta">
+            <button type="button" onClick={openSearch} className="side-cta" aria-label={t('searchStocks')} aria-keyshortcuts="Meta+K Control+K">
                 <Search className="size-4" strokeWidth={2.5} />
                 <span className="flex-1 text-start">{t('searchStocks')}</span>
                 <kbd className="kbd bg-on-brand/10">⌘K</kbd>
@@ -49,7 +49,7 @@ const Sidebar = ({ user, watchlist }: SidebarProps) => {
 
             <nav className="flex flex-col gap-0.5">
                 {NAV.map(({ href, icon: Icon, label }) => (
-                    <Link key={href} href={href} className={cn('side-item', pathname === href && 'is-active')}>
+                    <Link key={href} href={href} aria-label={href === '/watchlist' ? t('watchlistAria', { count: watchlist.length }) : undefined} className={cn('side-item', pathname === href && 'is-active')}>
                         <Icon />
                         {href === '/watchlist' ? (
                             <>
@@ -66,13 +66,14 @@ const Sidebar = ({ user, watchlist }: SidebarProps) => {
                 {watchlist.length === 0 ? (
                     <p className="px-2.5 text-[12.5px] text-faint">{t('watchingEmpty')}</p>
                 ) : (
-                    <ul className="scrollbar-hide-default flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+                    // 2026-12-16 (user): tighter rows, so more of a long watchlist fits (h-8 + 2px gap → h-7, no gap)
+                    <ul className="scrollbar-hide-default flex min-h-0 flex-col overflow-y-auto">
                         {watchlist.map(({ symbol, company }) => (
                             <li key={symbol}>
                                 <Link
                                     href={`/stocks/${symbol}`}
                                     title={company}
-                                    className={cn('side-item h-8 font-medium', pathname === `/stocks/${symbol}` && 'is-active')}
+                                    className={cn('side-item h-7 font-medium', pathname === `/stocks/${symbol}` && 'is-active')}
                                 >
                                     <span className="mono min-w-14 max-w-24 shrink-0 truncate text-[12.5px] font-semibold text-foreground">{symbol}</span>
                                     {company !== symbol && <span dir="auto" className="truncate text-[12.5px] text-faint">{company}</span>}

@@ -45,4 +45,20 @@ describe('order settings on the server (R12)', () => {
         expect(marketOpenAt('2027-03-15')).toEqual({ date: '2027-03-15', time: '21:30', summer: true });
         expect(marketOpenAt('2027-03-12')).toMatchObject({ time: '22:30', summer: false }); // the Friday before DST
     });
+
+    it('follows New York across both switch weeks (test report BUG-17)', () => {
+        // DST starts Sunday 2027-03-14 and ends Sunday 2026-11-01: 09:30 New York is 21:30 / 22:30 in Singapore
+        expect(marketOpenAt('2026-10-30')).toMatchObject({ time: '21:30', summer: true });
+        expect(marketOpenAt('2026-11-02')).toMatchObject({ time: '22:30', summer: false });
+        expect(marketOpenAt('2027-03-15')).toMatchObject({ time: '21:30', summer: true });
+    });
+
+    it('the order-time line names 09:30 New York, not a Singapore time as "US winter time" (BUG-17)', async () => {
+        const { readFileSync } = await import('node:fs');
+        for (const lang of ['zh', 'en']) {
+            const line: string = JSON.parse(readFileSync(`messages/${lang}.json`, 'utf8')).Calculator.placeBy;
+            expect(line).toContain('09:30');
+            expect(line).not.toMatch(/22:30|21:30/);
+        }
+    });
 });

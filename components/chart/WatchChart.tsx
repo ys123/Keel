@@ -49,7 +49,7 @@ function StatsTable({ rows, w }: { rows: PeriodStats[]; w: number }) {
     return (
         <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-[12.5px] tabular-nums" data-stats>
-                <thead className="text-[12px] text-faint">
+                <thead className="whitespace-nowrap text-[12px] text-faint">
                     <tr>
                         <th className="px-2 py-1.5 text-start font-medium">{t('stats.symbol')}</th>
                         <th className="px-2 py-1.5 text-end font-medium">{t('stats.total')}</th>

@@ -23,10 +23,13 @@ const registryBody = registry.slice(registry.indexOf('export const BACKGROUND = 
 const background = [...registryBody.matchAll(/\b([a-zA-Z]+)\b/g)].map((m) => m[1]).filter((n) => !['export', 'const', 'BACKGROUND'].includes(n));
 // What a page calls by itself is a read; a read is never a server action. A quick save from a button is fine as one.
 const AUTOMATIC = /^(get|fetch|list|search|check)[A-Z]/;
+// 2026-12-16 the user asked for the search palette's original search back (a server action, as upstream). It runs
+// only while the user types in the open palette; the one exception, kept to that file.
+const ALLOWED: Record<string, string[]> = { 'components/SearchCommand.tsx': ['searchStocksForPalette'] };
 
 describe('no server action fired beside a navigation', () => {
     it('client components take reads and counters from lib/background or lib/beacon, not from lib/actions', () => {
-        const bad = clientFiles.flatMap(({ p, src }) => actionImports(src).filter((n) => AUTOMATIC.test(n) || background.includes(n)).map((n) => `${p}: ${n}`));
+        const bad = clientFiles.flatMap(({ p, src }) => actionImports(src).filter((n) => (AUTOMATIC.test(n) || background.includes(n)) && !ALLOWED[p.replace(/\\/g, '/')]?.includes(n)).map((n) => `${p}: ${n}`));
         expect(bad).toEqual([]);
     });
     it('no server action is called from an effect or a timer', () => {
