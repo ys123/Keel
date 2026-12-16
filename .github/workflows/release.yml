@@ -3,8 +3,8 @@
 #      this workflow, which only adds the version tag to the image (the release already exists).
 #   2. Actions → "Release" → Run workflow. GitHub lists a manual workflow only when it is on the default branch
 #      (main, still upstream here), so this needs `gh workflow run release.yml --ref strip-marketing -f version=...`.
-# Either way it gives the arm64 image that was already built for that commit (ghcr.io/ys123/openstock:sha-<short>) a version
-# tag, so `image: ghcr.io/ys123/openstock:<version>` is a rollback point. Nothing is rebuilt.
+# Either way it gives the arm64 image that was already built for that commit (ghcr.io/ys123/keel:sha-<short>) a version
+# tag, so `image: ghcr.io/ys123/keel:<version>` is a rollback point. Nothing is rebuilt.
 name: Release
 
 on:
@@ -57,8 +57,8 @@ jobs:
           SHORT: ${{ steps.sha.outputs.short }}
         run: |
           docker buildx imagetools create \
-            --tag "ghcr.io/ys123/openstock:${VERSION}" \
-            "ghcr.io/ys123/openstock:sha-${SHORT}"
+            --tag "ghcr.io/ys123/keel:${VERSION}" \
+            "ghcr.io/ys123/keel:sha-${SHORT}"
       - name: Create the tag and the GitHub release
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -70,7 +70,7 @@ jobs:
         run: |
           body="${NOTES}
 
-          Image (arm64): \`ghcr.io/ys123/openstock:${VERSION}\` (same as \`sha-${SHORT}\`)."
+          Image (arm64): \`ghcr.io/ys123/keel:${VERSION}\` (same as \`sha-${SHORT}\`)."
           if [ -z "${NOTES}" ]; then
             gh release create "${VERSION}" --target "${SHA}" --title "${VERSION}" --generate-notes --notes "${body}"
           else
