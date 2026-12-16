@@ -70,3 +70,5 @@ export const getWatchDrawings = bind('getWatchDrawings');
 export const saveWatchDrawing = bind('saveWatchDrawing');
 export const deleteWatchDrawing = bind('deleteWatchDrawing');
 export const clearWatchDrawings = bind('clearWatchDrawings');
+export const saveWatchTemplate = bind('saveWatchTemplate');
+export const deleteWatchTemplate = bind('deleteWatchTemplate');

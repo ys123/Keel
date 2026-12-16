@@ -1528,7 +1528,9 @@
     },
     "trPostLedger": "After-tax total return: {n} payments as actually received per the ledger, the rest assuming {w}% withholding",
     "basisAssumed": "{w}% withholding",
-    "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding"
+    "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding",
+    "high52": "52-week high",
+    "low52": "52-week low"
   },
   "Market": {
     "metaTitle": "Watch",
@@ -1788,7 +1790,8 @@
         "vline": "Vertical line (date)",
         "rect": "Rectangle",
         "fib": "Fibonacci retracement",
-        "text": "Text note"
+        "text": "Text note",
+        "measure": "Measure (drag on the chart: change, sessions, annualized)"
       },
       "clear": "Clear all",
       "clearConfirm": "Clear all {n} on {symbol}?",
@@ -1804,6 +1807,52 @@
       "failed": "Not saved; try again",
       "notePlaceholder": "Write a note, Enter to save",
       "info": "A drawing shows only on the line it was drawn on (after-tax, before-tax or price). Text notes are listed on the review page. At most 200 per symbol."
+    },
+    "measure": {
+      "change": "Change",
+      "diff": "Diff",
+      "sessions": "{n} sessions",
+      "days": "{n} days",
+      "annualized": "Annualized {v}",
+      "noAnnual": "No annualized figure under a week"
+    },
+    "dataWindow": {
+      "button": "Data window",
+      "title": "Data window",
+      "open": "O",
+      "high": "H",
+      "low": "L",
+      "close": "C",
+      "volume": "Vol",
+      "line": "Line",
+      "hint": "Move the pointer over the chart",
+      "info": "The day under the crosshair: open, high, low, close, volume and every layer that is on. Key D toggles it."
+    },
+    "templates": {
+      "title": "Templates",
+      "save": "Save as template",
+      "name": "Template name",
+      "saveOk": "Save",
+      "apply": "Apply a template",
+      "none": "No templates yet",
+      "delete": "Delete template {name}",
+      "full": "At most {n} templates; delete one first",
+      "failed": "Not saved; try again",
+      "info": "A template = layers + parameters + range + interval + line. Applying one changes only those; drawings stay. Same name replaces."
+    },
+    "markers": {
+      "button": "Markers",
+      "title": "Markers on the chart",
+      "kinds": {
+        "earnings": "Earnings",
+        "dividend": "Ex-dividend",
+        "split": "Split",
+        "event": "Confirmed event",
+        "high52": "52-week high",
+        "low52": "52-week low",
+        "note": "Your notes"
+      },
+      "info": "Each kind on or off, remembered in your account. A 52-week high / low = a close at a new 252-session high / low; off at first."
     }
   },
   "WatchLayers": {

@@ -10,7 +10,7 @@ import en from '@/messages/en.json';
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-chart-canvas /> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {}, replace() {} }), usePathname: () => '/market', useSearchParams: () => new URLSearchParams() }));
 const getWatchData = vi.fn<(s: string) => Promise<unknown>>(async () => null);
-vi.mock('@/lib/background/client', () => ({ getWatchData: (s: string) => getWatchData(s), saveWatchLayout: vi.fn(async () => ({ ok: true })), getIntraday: vi.fn(async () => null), getWatchDrawings: vi.fn(async () => []), saveWatchDrawing: vi.fn(async () => ({ ok: true })), deleteWatchDrawing: vi.fn(async () => ({ ok: true })), clearWatchDrawings: vi.fn(async () => ({ ok: true, removed: 0 })) }));
+vi.mock('@/lib/background/client', () => ({ getWatchData: (s: string) => getWatchData(s), saveWatchLayout: vi.fn(async () => ({ ok: true })), getIntraday: vi.fn(async () => null), getWatchDrawings: vi.fn(async () => []), saveWatchDrawing: vi.fn(async () => ({ ok: true })), deleteWatchDrawing: vi.fn(async () => ({ ok: true })), clearWatchDrawings: vi.fn(async () => ({ ok: true, removed: 0 })), saveWatchTemplate: vi.fn(async () => ({ ok: true, templates: [] })), deleteWatchTemplate: vi.fn(async () => []) }));
 
 const getDailyBarsResult = vi.fn<(...a: unknown[]) => Promise<null>>(async () => null);
 vi.mock('@/lib/market/daily-bars', async (orig) => ({ ...(await orig<object>()), getDailyBarsResult: (...a: unknown[]) => getDailyBarsResult(...a) }));

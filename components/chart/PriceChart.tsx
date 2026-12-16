@@ -7,10 +7,12 @@ import {
 } from 'lightweight-charts';
 import type { ChartSpec, LineKind, MarkerKind, PriceLineSpec } from '@/lib/chart/spec';
 import { LAYER_COLORS, PANE_HEIGHT, drawsPane, type LayerLine, type LayerOut } from '@/lib/chart/layers';
-import { hitTest, logicalToDate, newDrawingId, pointsOf, shifted, snapPrice, type DrawPoint, type DrawTool, type Drawing, type DrawingKind } from '@/lib/chart/drawings';
+import { measure } from '@/lib/chart/watch-tools';
+import { hitTest, logicalToDate, newDrawingId, pointsOf, shifted, snapPrice, type DrawPoint, type DrawTool, type Drawing, type DrawingKind, type XY } from '@/lib/chart/drawings';
 import type { Basis } from '@/lib/chart/spec';
 import { DrawingsPrimitive } from '@/components/chart/drawing-primitive';
 import { cn } from '@/lib/utils';
+import { useTranslations } from 'next-intl';
 import { shortcutFor } from '@/lib/chart/shortcuts';
 
 // R28/R30: the one chart component. It draws a ChartSpec (lib/chart/spec.ts) with lightweight-charts (Apache-2.0,
@@ -35,6 +37,9 @@ const markerStyle: Record<MarkerKind, Pick<SeriesMarker<Time>, 'color' | 'shape'
     split: { color: C.split, shape: 'square', position: 'belowBar' },
     event: { color: C.event, shape: 'square', position: 'aboveBar' },
     earnings: { color: C.earnings, shape: 'circle', position: 'aboveBar' },
+    // R79 (watch page only)
+    high52: { color: C.up, shape: 'arrowUp', position: 'aboveBar' },
+    low52: { color: C.down, shape: 'arrowDown', position: 'belowBar' },
 };
 const priceLineStyle: Record<PriceLineSpec['kind'], { color: string; style: LineStyle }> = {
     avgCost: { color: C.avgCost, style: LineStyle.Dashed },
@@ -54,6 +59,8 @@ export type PriceChartProps = {
     layers?: ChartLayer[];
     /** R70 (watch page only): the drawings on this symbol and line, the tool picked, and where changes go. */
     draw?: DrawProps;
+    /** R79: the date under the crosshair (the data window), null when the pointer leaves. */
+    onHover?: (time: string | null) => void;
 };
 
 export type DrawProps = {
@@ -68,6 +75,8 @@ export type DrawProps = {
     /** A line is finished: the toolbar goes back to the pointer. */
     onToolDone: () => void;
     textLabel: string;
+    /** R79: the daily sessions, for the measure tool's trading-day count. */
+    sessions?: readonly string[];
 };
 
 export type ChartLayer = { out: LayerOut; label: ReactNode };
@@ -82,7 +91,11 @@ const styleOf = (s: LayerLine['style']) => (s === 'dashed' ? LineStyle.Dashed : 
 
 const toTime = (t: string, intraday: boolean): Time => (intraday ? (Math.floor(Date.parse(`${t}:00Z`) / 1000) as Time) : (t as Time));
 
-export default function PriceChart({ spec, height, locale, details, intraday = false, layers, draw }: PriceChartProps) {
+export default function PriceChart({ spec, height, locale, details, intraday = false, layers, draw, onHover }: PriceChartProps) {
+    const tm = useTranslations('Watch.measure');
+    const hoverRef = useRef(onHover);
+    const measuring = useRef(false);
+    const [meas, setMeas] = useState<{ a: DrawPoint & XY; b: DrawPoint & XY } | null>(null);
     const host = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
     const [hover, setHover] = useState<{ x: number; lines: string[] } | null>(null);
@@ -97,7 +110,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
     const drag = useRef<{ orig: Drawing; part: 'point' | 'body'; index: number; x: number; y: number } | null>(null);
     const [textAt, setTextAt] = useState<{ x: number; y: number; point: DrawPoint; edit?: Drawing } | null>(null);
     const drawOn = !!draw;
-    useEffect(() => { drawRef.current = draw; });
+    useEffect(() => { drawRef.current = draw; hoverRef.current = onHover; });
     const [profileBars, setProfileBars] = useState<{ right: number; bars: { top: number; height: number; width: number }[] }>({ right: 0, bars: [] });
 
     useEffect(() => {
@@ -241,6 +254,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
             const key = typeof param.time === 'string' ? param.time : null;
             const lines = key ? lookup[key] : undefined;
             setHover(lines && param.point ? { x: param.point.x, lines } : null);
+            hoverRef.current?.(key && param.point ? key : null);
         });
         return () => {
             prim.current = null;
@@ -265,6 +279,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         if (!chart || !drawOn) return;
         const free = tool === 'select';
         chart.applyOptions({ handleScroll: free, handleScale: free });
+        if (tool !== 'measure') setMeas(null);
         if (free) return;
         pending.current = null;
         if (prim.current) { prim.current.preview = null; prim.current.selected = null; prim.current.update(); }
@@ -331,6 +346,12 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         e.preventDefault();
         const at = pointAt(x, y);
         if (!at) return;
+        if (d.tool === 'measure') {
+            measuring.current = true;
+            setMeas({ a: { ...at, x, y }, b: { ...at, x, y } });
+            (e.target as Element).setPointerCapture?.(e.pointerId);
+            return;
+        }
         const kind = d.tool as DrawingKind;
         if (kind === 'text') { setTextAt({ x, y, point: at }); return; }
         if (pointsOf(kind) === 1) { d.onCreate(make(kind, [at])); d.onToolDone(); return; }
@@ -350,6 +371,11 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         const p = prim.current;
         if (!p) return;
         const { x, y } = local(e);
+        if (measuring.current) {
+            const at = pointAt(x, y);
+            if (at) setMeas((m) => (m ? { ...m, b: { ...at, x, y } } : m));
+            return;
+        }
         if (pending.current && p.preview) {
             const at = pointAt(x, y);
             if (at) { p.preview = { ...p.preview, points: [pending.current.first, at] }; p.update(); }
@@ -375,6 +401,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         p.update();
     };
     const onPointerUp = () => {
+        measuring.current = false;
         const g = drag.current;
         const p = prim.current;
         if (!g || !p) return;
@@ -402,6 +429,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
             const a = shortcutFor(e);
             const p = prim.current;
             if (!p || !a) return;
+            if (a === 'escape') setMeas(null);
             if (a === 'escape' && (pending.current || drag.current)) {
                 pending.current = null;
                 drag.current = null;
@@ -438,6 +466,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         <div className="relative w-full" style={{ height: total }}>
             <div ref={host} className={cn('absolute inset-0', draw && draw.tool !== 'select' && 'cursor-crosshair')}
                 {...(draw ? { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onDoubleClick, 'data-draw-tool': draw.tool } : {})} />
+            {meas && (meas.a.x !== meas.b.x || meas.a.y !== meas.b.y) && <MeasureBox m={meas} sessions={draw?.sessions ?? []} t={tm} />}
             {textAt && (
                 <form onSubmit={submitText} className="absolute z-20" style={{ left: Math.max(0, textAt.x - 2), top: Math.max(0, textAt.y - 26) }} data-note-form>
                     <input name="note" autoFocus maxLength={200} defaultValue={textAt.edit?.text ?? ''} placeholder={draw?.textLabel} aria-label={draw?.textLabel}
@@ -461,5 +490,27 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
                 </div>
             )}
         </div>
+    );
+}
+
+const pct = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(2)}%`;
+
+/** R79: the measure tool's box: the span dragged and what it means on the current line. Not stored. */
+function MeasureBox({ m, sessions, t }: { m: { a: DrawPoint & XY; b: DrawPoint & XY }; sessions: readonly string[]; t: ReturnType<typeof useTranslations<'Watch.measure'>> }) {
+    const r = measure({ time: m.a.time, value: m.a.price }, { time: m.b.time, value: m.b.price }, sessions);
+    const [x0, x1] = [Math.min(m.a.x, m.b.x), Math.max(m.a.x, m.b.x)];
+    const [y0, y1] = [Math.min(m.a.y, m.b.y), Math.max(m.a.y, m.b.y)];
+    const up = m.b.price >= m.a.price;
+    return (
+        <>
+            <div className={cn('pointer-events-none absolute z-10 border border-dashed', up ? 'border-[#9fd7a8] bg-[#9fd7a8]/10' : 'border-[#e8a497] bg-[#e8a497]/10')}
+                style={{ left: x0, top: y0, width: x1 - x0, height: Math.max(1, y1 - y0) }} aria-hidden />
+            {r && (
+                <div className="pointer-events-none absolute z-20 rounded-md border border-border bg-card px-2 py-1 text-[11.5px] tabular-nums shadow" style={{ left: m.b.x + 8, top: Math.max(0, m.b.y - 40) }} data-measure>
+                    <p className={cn('font-semibold', up ? 'text-[#9fd7a8]' : 'text-[#e8a497]')} data-measure-change>{t('change')} {pct(r.change)} · {t('diff')} {r.diff >= 0 ? '+' : ''}{r.diff.toFixed(2)}</p>
+                    <p className="text-muted-foreground">{t('sessions', { n: r.sessions })} · {t('days', { n: r.days })} · {r.annualized === null ? t('noAnnual') : t('annualized', { v: pct(r.annualized) })}</p>
+                </div>
+            )}
+        </>
     );
 }

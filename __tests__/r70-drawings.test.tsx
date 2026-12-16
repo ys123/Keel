@@ -9,7 +9,7 @@ vi.mock('next/dynamic', () => ({ default: () => () => <div data-chart-canvas /> 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {}, replace() {} }), usePathname: () => '/market', useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/background/client', () => ({
     getWatchData: vi.fn(async () => null), saveWatchLayout: vi.fn(async () => ({ ok: true })), getIntraday: vi.fn(async () => null),
-    getWatchDrawings: vi.fn(async () => []), saveWatchDrawing: vi.fn(async () => ({ ok: true })), deleteWatchDrawing: vi.fn(async () => ({ ok: true })), clearWatchDrawings: vi.fn(async () => ({ ok: true, removed: 0 })),
+    getWatchDrawings: vi.fn(async () => []), saveWatchDrawing: vi.fn(async () => ({ ok: true })), deleteWatchDrawing: vi.fn(async () => ({ ok: true })), clearWatchDrawings: vi.fn(async () => ({ ok: true, removed: 0 })), saveWatchTemplate: vi.fn(async () => ({ ok: true, templates: [] })), deleteWatchTemplate: vi.fn(async () => []),
 }));
 vi.mock('@/database/mongoose', async () => (await import('./helpers/memory-db')).mongooseModuleMock());
 vi.mock('@/lib/better-auth/auth', () => ({ requireUserId: async () => 'u1', requireUserIdForRead: async () => 'u1' }));
@@ -149,7 +149,7 @@ describe('B269 drawings stay on their line', () => {
         const layout: WatchLayout = { ...DEFAULT_LAYOUT, mode: 'single', line: 'post' };
         await render(<WatchWorkspace context="stock" data={watch('QQQ')} layout={layout} save={async () => ({ ok: true })} drawings={[trend('d1aaaa')]} />);
         expect(document.querySelector('[data-draw-note]')!.textContent).toBe('另有 1 条线画在价格下，切过去才显示');
-        expect(document.querySelectorAll('[data-draw-toolbar] [data-tool]')).toHaveLength(8);
+        expect(document.querySelectorAll('[data-draw-toolbar] [data-tool]')).toHaveLength(9); // 8 drawing tools and R79's measure
     });
 
     it('on the price line the note is gone', async () => {

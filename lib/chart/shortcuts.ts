@@ -18,6 +18,9 @@ export const SHORTCUTS: Shortcut[] = [
     { keys: ['Escape'], label: 'Esc', action: 'escape', group: 'other' },
     // R70: removes the selected drawing (Esc also cancels a line half drawn)
     { keys: ['Delete', 'Backspace'], label: 'Delete', action: 'delete', group: 'drawing' },
+    // R79: the measure tool on / off, the data window on / off
+    { keys: ['m', 'M'], label: 'M', action: 'measure', group: 'drawing' },
+    { keys: ['d', 'D'], label: 'D', action: 'dataWindow', group: 'other' },
 ];
 
 /** Whether a key press belongs to the page and not to a field being typed in. */

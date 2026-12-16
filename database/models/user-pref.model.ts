@@ -13,6 +13,8 @@ export interface IUserPref {
     fundingSchedule?: { from: string; day: number }[];
     withholdingRate?: number;
     focusHidesMarket?: boolean;
+    /** R79: named chart templates (layers, range, interval, line), at most 20. */
+    watchTemplates?: unknown;
     watchPromptAt?: Date;
     /** R68: the watch page's mode, range, line, layers and grid (lib/chart/watch-layout.ts checks it, at most 8 KB). */
     watchLayout?: unknown;
@@ -28,6 +30,7 @@ const UserPrefSchema = new Schema<IUserPref>(
         focusHidesMarket: { type: Boolean },
         watchPromptAt: { type: Date },
         watchLayout: { type: Schema.Types.Mixed },
+        watchTemplates: { type: Schema.Types.Mixed },
     },
     { collection: 'user_prefs', versionKey: false, timestamps: true }
 );

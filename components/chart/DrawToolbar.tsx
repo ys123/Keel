@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Magnet, Minus, MousePointer2, MoveUpRight, RectangleHorizontal, Rows3, SeparatorVertical, Slash, Trash2, Type, type LucideIcon } from 'lucide-react';
+import { Magnet, Minus, Ruler, MousePointer2, MoveUpRight, RectangleHorizontal, Rows3, SeparatorVertical, Slash, Trash2, Type, type LucideIcon } from 'lucide-react';
 import InfoTip from '@/components/ui/info-tip';
 import { DRAW_TOOLS, type DrawTool } from '@/lib/chart/drawings';
 import { cn } from '@/lib/utils';
 
 const ICONS: Record<DrawTool, LucideIcon> = {
-    select: MousePointer2, trend: Slash, ray: MoveUpRight, hline: Minus, vline: SeparatorVertical, rect: RectangleHorizontal, fib: Rows3, text: Type,
+    select: MousePointer2, trend: Slash, ray: MoveUpRight, hline: Minus, vline: SeparatorVertical, rect: RectangleHorizontal, fib: Rows3, text: Type, measure: Ruler,
 };
 
 type Props = {

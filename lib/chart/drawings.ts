@@ -6,7 +6,8 @@ import type { Basis } from '@/lib/chart/spec';
 
 export const DRAWING_KINDS = ['trend', 'ray', 'hline', 'vline', 'rect', 'fib', 'text'] as const;
 export type DrawingKind = (typeof DRAWING_KINDS)[number];
-export const DRAW_TOOLS = ['select', ...DRAWING_KINDS] as const;
+/** R79: 'measure' is a tool too, but draws nothing that is kept. */
+export const DRAW_TOOLS = ['select', ...DRAWING_KINDS, 'measure'] as const;
 export type DrawTool = (typeof DRAW_TOOLS)[number];
 
 /** How many points a kind takes: one click or two. */

@@ -6,6 +6,8 @@
 //   relative strength, which read their reference symbol once when ticked, are left out)
 // - B267: a trend line, a horizontal line and a text note drawn with the mouse are stored; after a reload they are
 //   still there and in the same place (a click on the trend line's middle picks it and Delete removes it)
+// - R79: the data window lists every layer on the hovered day; a drag with the measure tool shows the change and
+//   stores nothing
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -149,6 +151,28 @@ const CHECKS: Check[] = [
                 if (left !== 0) problems.push('B267: the trend line was not under its old middle after the reload');
             }
             await shot('drawings-reloaded');
+        },
+    },
+    {
+        id: 'R79', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', dataWindow: true, markers: { high52: true }, layers: [{ uid: 'sma-1', kind: 'sma', params: { n: 50 } }, { uid: 'rsi-1', kind: 'rsi', params: { n: 14 } }] });
+            await db.collection('watch_drawings').deleteMany({ userId });
+            await openMarket(page);
+            const box = (await page.locator('[data-draw-tool]').boundingBox())!;
+            await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.3);
+            await page.waitForTimeout(300);
+            const rsi = await page.locator('[data-dw-value="rsi-1:rsi"]').textContent();
+            if (!rsi || rsi === '—') problems.push(`R79: data window RSI is ${rsi}`);
+            await page.keyboard.press('m');
+            await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.35, { steps: 6 });
+            await page.mouse.up();
+            const m = await page.locator('[data-measure-change]').textContent().catch(() => null);
+            if (!m || !m.includes('%')) problems.push(`R79: measure shows ${m}`);
+            const stored = await db.collection('watch_drawings').countDocuments({ userId });
+            if (stored) problems.push(`R79: the measure stored ${stored} drawings`);
+            await shot('tools');
         },
     },
     {
