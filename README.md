@@ -1,13 +1,29 @@
-# OpenStock（个人版）
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/assets/images/keel-logo-dark.svg">
+    <img src="public/assets/images/keel-logo-light.svg" alt="Keel" width="240">
+  </picture>
+</p>
 
-一个人用的**每周定投记账、下单和复盘工具**，自己部署在家里的路由器上，只在内网访问。它是 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock) 的 fork，做了大量删减：不再是行情终端，而是围绕“每周买一笔 ETF”这件事，把账记清、把单下对、把规则有没有用量出来。
+# Keel
 
-- **不做**：价格预测、择时建议、卖出按钮、自动下单、提醒和推送。
-- **数字都由确定性代码算**，金额用美分整数。复盘口径按需求文档第 10 节，规则改动走版本和冷静期。
+**龙骨让船不被风浪带偏。Keel 让定投不被行情带偏：每周固定买一笔，把账记清、把单下对、把规则有没有用量出来。**
+
+Keel 是一个自用的定投工具：自己部署在家里路由器的 Docker 里，只在内网访问。它管两个账户：嘉信国际账户买 ETF，IBKR 账户买个股。每周它给出一张下单卡，告诉你这周用什么限价买几股；成交后用券商报表对账入账；到复盘日再用事先定好的口径，算出这套规则到底有没有比“直接买”更好。
+
+它做三件事：
+
+- **记账**：嘉信 CSV 导入、IBKR Flex 每日拉取，两个账户分开记。持仓按最近一个完整交易日收盘价估值，回报看税后总回报（按实际到账的分配和预扣算）。
+- **下单**：按前收和规则算出限价和股数，实时价只作提示。账本太久没更新、或现金对不上时，不给出数字。
+- **复盘**：XIRR、周期均价 vs 逐日均价、分周 vs 一次买完、现金闲置天数、影子信号。规则改动要过版本和冷静期，复盘问题和样本量事先登记。
+
+它刻意不做：价格预测、择时建议、卖出按钮、自动下单、提醒推送。所有数字都由确定性代码算，金额用美分整数。
 
 > 不是券商，也不构成投资建议。行情可能有延迟。
 
 **完整的使用说明在 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**（应用里侧栏“使用说明”打开 `/guide`，显示的就是这个文件）：每个页面为什么要有、怎么用、操作顺序、公式、数据存储规则、用户做过的决定、版本记录和未来规划。**每个 PR 都要同步更新它**：改了哪个功能就改对应章节，并在“版本记录”加一行，PR 描述里写明改了哪几节（见 `.github/pull_request_template.md`）。
+
+**来历**：项目最早 fork 自 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock)，之后删掉了行情终端、营销和赞助部分，只留下围绕每周定投的功能，现已脱离 fork 网络独立维护，不再合并上游。应用界面、`package.json` 和镜像名（`ghcr.io/ys123/keel`）都已改成 Keel；为了不动路由器上已有的部署和数据，容器名、数据库名和 `.env` 变量名仍叫 openstock。许可和署名见[最后一节](#license)。
 
 ## 目录
 
@@ -53,15 +69,17 @@
    | `OWNER_EMAIL`、`DISABLE_SIGNUP` | 实例所有者；自己的账号建好后可以关闭注册 |
    | `OPENSTOCK_MEM_LIMIT`、`MONGO_MEM_LIMIT`、`MONGO_CACHE_GB` | 两个容器的内存上限（默认 512m / 512m）和 MongoDB 缓存（默认 0.25 GB） |
 
-2. **用预构建镜像**。每次推送到 `strip-marketing`，GitHub Actions 会先跑类型检查、lint、测试和构建，全部通过后才构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/openstock`（标签 `latest`、`strip-marketing`、`sha-<提交>`）。`docker-compose.yml` 里 `openstock` 下的 `build:` 换成：
+2. **用预构建镜像**。每次推送到 `strip-marketing`，GitHub Actions 会先跑类型检查、lint、测试和构建，全部通过后才构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/keel`（标签 `latest`、`strip-marketing`、`sha-<提交>`）。`docker-compose.yml` 里 `openstock` 下的 `build:` 换成：
    ```yaml
-       image: ghcr.io/ys123/openstock:latest
+       image: ghcr.io/ys123/keel:latest
    ```
    然后：
    ```sh
    docker compose pull && docker compose up -d
    ```
-   镜像是 Next.js standalone 输出，以 `node` 用户运行，带 `HEALTHCHECK`（`/api/health`，不查数据库）。私有包要先 `docker login ghcr.io`。
+   镜像是 Next.js standalone 输出，以 `node` 用户运行，带 `HEALTHCHECK`（`/api/health`，不查数据库）。私有包要先 `docker login ghcr.io`。改名前的镜像在 `ghcr.io/ys123/openstock`，已有的标签还在，但不再更新。
+
+   > 改名只改了镜像名。compose 目录、服务名、容器名（`openstock`、`openstock-mongodb`）、数据库名 `openstock` 和 `.env` 里的变量名（如 `OPENSTOCK_MEM_LIMIT`）都**保持不变**，下面的命令照旧能用，已有数据不用迁移。
 
 3. **检查 Tiingo key**：Profile → API keys → Tiingo → 测试连接。命令行也可以：
    ```sh
@@ -161,7 +179,7 @@ npm run dev                  # http://localhost:3000
 
 ## 致谢和许可 <a name="license"></a>
 
-- 基于 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock)，在此致谢原作者和社区。
+- 最初基于 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock)（AGPL-3.0），在此致谢原作者和社区。
 - 许可：[AGPL-3.0](LICENSE)。修改、再分发或以网络服务形式部署时，需要以同样的许可公开源代码，并保留原作者署名。应用里的源代码链接在 Profile 底部。
 - 图表用 TradingView 的 [Lightweight Charts](https://github.com/tradingview/lightweight-charts)（Apache-2.0）绘制，见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。
 - 数据来自 [Tiingo](https://www.tiingo.com)、[Finnhub](https://finnhub.io) 和 [Alpha Vantage](https://www.alphavantage.co)。

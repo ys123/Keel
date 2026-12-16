@@ -12,7 +12,7 @@ export function validSecEmail(email: string): string | null {
 
 export function secUserAgent(email: string): string | null {
     const e = validSecEmail(email);
-    return e ? `OpenStock (self-hosted) ${e}` : null;
+    return e ? `Keel (self-hosted) ${e}` : null;
 }
 
 // At most SEC_MAX_PER_SECOND starts in any one-second window, shared by every caller in this process

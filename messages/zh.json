@@ -32,9 +32,7 @@
     "storedCloseHint": "已存的最近收盘价，报价到了会替换"
   },
   "AuthLayout": {
-    "testimonialQuote": "“对我来说，OpenStock 不只是又一个股票 App。它让人们在市场中看得清、拿得住主意，没有门槛，也不用订阅。”",
-    "founderRole": "{org} 创始人",
-    "starAlt": "星"
+    "testimonialQuote": "龙骨让船不被风浪带偏。Keel 让定投不被行情带偏：每周固定买一笔，把账记清、把单下对、把规则有没有用量出来。"
   },
   "AuthFields": {
     "email": "邮箱",
@@ -678,7 +676,7 @@
     }
   },
   "Sidebar": {
-    "homeAria": "OpenStock 总览",
+    "homeAria": "Keel 总览",
     "overview": "总览",
     "watchlist": "自选",
     "signOut": "退出登录",
@@ -1579,7 +1577,7 @@
   },
   "Guide": {
     "kicker": "使用说明",
-    "title": "OpenStock：每周一笔定投的记账、下单和复盘工具",
+    "title": "Keel：每周一笔定投的记账、下单和复盘工具",
     "sub": "每个页面为什么要有、怎么用、先后顺序，背后的公式，用户做过的决定和版本记录。看完这一页就知道整个系统。",
     "version": "版本 {version} · {sha}",
     "updated": "最后更新 {date}",
