@@ -74,7 +74,7 @@ export default async function DividendsCard({ summary }: { summary: DividendSumm
 
             <div className="max-h-64 overflow-y-auto border-t border-line">
                 <table className="w-full text-[12.5px]">
-                    <thead className="sticky top-0 bg-card text-faint">
+                    <thead className="sticky top-0 whitespace-nowrap bg-card text-faint">
                         <tr>
                             <th className="px-4 py-1.5 text-start font-medium">{t('historyExDate')}</th>
                             {hasPayDates && <th className="px-2 py-1.5 text-start font-medium">{t('historyPayDate')}</th>}

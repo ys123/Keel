@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import type { StockPanel } from '@/lib/actions/stock-plan.actions';
 import { boughtCount } from '@/lib/stock-plan';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
@@ -12,7 +13,7 @@ export default function StockPlanPanel({ panel }: { panel: StockPanel }) {
     const t = useTranslations('StockPlan');
     const locale = useLocale();
     if (panel.isFund) return <p className="p-4 text-[13px] text-faint">{t('isFund')}</p>;
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
     const { plan } = panel;
     const reason = panel.reasons.at(-1) ?? null;
     const bought = boughtCount(panel.status);

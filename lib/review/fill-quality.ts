@@ -8,7 +8,10 @@
 //   limit L = the order card's rule recomputed from the bars known that morning (lib/order-calc.ts: previous close ×
 //            (1 + markup), the window in force that day; a stock uses its own clamp and the new-listing +3%). Marked
 //            "recomputed": the card itself is never stored.
-//   limit savings = (open − fill) × shares, cents.
+//   limit savings = (open − fill) × shares, cents; only for the plan's own buys (the ETF Portfolio) that have a
+//            recomputed limit and filled at or under it (test report BUG-05/06). Any other fill (off-plan, a stock, no
+//            limit to compare, or above the limit, so not filled by the card's limit order) shows "—" and is left out
+//            of every total, and of the protocol's limitNet.
 // A planned buy date (the plan's schedule, Schwab) with no buy fill from that day to the last trading day of its week
 // is a missed buy. Its cost = (price of the next buy of that symbol − that day's L) × planned shares, cents; positive =
 // paid more for having missed. No later buy yet: pending. Net effect = Σ savings − Σ missed cost (pending left out).
@@ -69,14 +72,16 @@ export type QualityRow = Comparison & {
     limit: number | null;
     /** the fill is at or under the recomputed limit */
     withinLimit: boolean | null;
-    /** (open − fill) × shares, cents; null without the day's bar */
+    /** the plan's own buy (ETF Portfolio) */
+    plan: boolean;
+    /** (open − fill) × shares, cents; null when not counted: off-plan, no recomputed limit, above it, or no day bar */
     savingsCents: number | null;
 };
 
 const byDate = (bars: readonly QualityBar[]) => new Map(bars.map((b) => [b.date, b]));
 
 /** One row per buy fill, newest first. `kindOf` tells ETFs from stocks; `iex` holds the stored IEX average per fill id. */
-export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonly<Record<string, readonly QualityBar[]>>, iex: ReadonlyMap<string, number | null>, kindOf: (symbol: string) => 'etf' | 'stock'): QualityRow[] {
+export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonly<Record<string, readonly QualityBar[]>>, iex: ReadonlyMap<string, number | null>, kindOf: (symbol: string) => 'etf' | 'stock', isPlan: (fill: QualityFill) => boolean = () => true): QualityRow[] {
     const index = new Map<string, Map<string, QualityBar>>();
     return fills
         .filter((f) => f.qty > 0 && f.price > 0)
@@ -87,12 +92,15 @@ export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonl
             const bar = days.get(f.date) ?? null;
             const iexVwap = iex.get(f.id) ?? null;
             const lim = recomputedLimit(bars, f.date, kindOf(f.symbol));
+            const withinLimit = lim ? Math.round(f.price * 100) <= lim.L : null;
+            const plan = isPlan(f);
             return {
                 id: f.id, account: f.account, symbol: f.symbol, date: f.date, qty: f.qty, price: f.price, iexVwap,
                 ...compareFill(f.price, bar, iexVwap),
                 limit: lim?.L ?? null,
-                withinLimit: lim ? Math.round(f.price * 100) <= lim.L : null,
-                savingsCents: bar ? Math.round((bar.open - f.price) * f.qty * 100) : null,
+                withinLimit,
+                plan,
+                savingsCents: bar && plan && withinLimit === true ? Math.round((bar.open - f.price) * f.qty * 100) : null,
             };
         })
         .sort((a, b) => b.date.localeCompare(a.date) || a.symbol.localeCompare(b.symbol));
@@ -156,6 +164,7 @@ export type QualitySummary = {
     savingsCents: number;    // Σ limit savings
     missedCents: number;     // Σ missed cost (settled ones)
     netCents: number;        // savings − missed cost
+    counted: number;         // fills with savings counted + settled missed buys (the sample behind netCents)
 };
 
 export function summarizeQuality(rows: readonly QualityRow[], missed: readonly MissedBuy[], plannedFilled: number): QualitySummary {
@@ -169,6 +178,7 @@ export function summarizeQuality(rows: readonly QualityRow[], missed: readonly M
         savingsCents,
         missedCents,
         netCents: savingsCents - missedCents,
+        counted: rows.filter((r) => r.savingsCents !== null).length + missed.filter((m) => m.costCents !== null).length,
     };
 }
 

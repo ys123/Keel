@@ -9,6 +9,7 @@ import { DEFAULT_CHECKLIST_KEYS, DEFAULT_TOTAL_BUYS, MAX_TOTAL_BUYS, MIN_TOTAL_B
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { cn } from '@/lib/utils';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const input = 'h-8 rounded-md border border-input bg-transparent px-2';
@@ -30,7 +31,7 @@ export function PlanForm({ panel }: { panel: StockPlanTarget }) {
     const [start, setStart] = useState(plan?.startWeek ?? weekStart(nowInNewYork().date));
     const [reason, setReason] = useState('');
     const [pending, startSave] = useTransition();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
     const cents = Math.round(Number(budget) * 100);
     const changed = !plan || cents !== plan.lossBudgetCents || buys !== plan.totalBuys || weekStart(start) !== plan.startWeek;
 

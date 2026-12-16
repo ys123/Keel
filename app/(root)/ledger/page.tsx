@@ -22,6 +22,7 @@ import { formatCents } from '@/lib/ledger/money';
 import { getLedgerPrices } from '@/lib/ledger/prices';
 import { sumTotals, valueLedger } from '@/lib/ledger/value';
 import { getDividendSnapshots } from '@/lib/actions/dividends.actions';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 export async function generateMetadata() {
     const t = await getTranslations('LedgerPage');
@@ -120,7 +121,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         const d = (dividends as Record<string, { nextExDate: string | null; nextEstimated: boolean }>)[s];
         return [s, d?.nextExDate ? { date: d.nextExDate, estimated: d.nextEstimated } : null];
     }));
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
     const money = (n: number | null) => (n === null ? '—' : formatCents(n));
     const signed = (n: number | null) => (n === null ? '—' : `${n > 0 ? '+' : ''}${formatCents(n)}`);
     const tone = (n: number | null) => (!n ? '' : n > 0 ? 'text-up' : 'text-down');
