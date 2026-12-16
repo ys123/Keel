@@ -225,8 +225,10 @@ export async function getTiingoIntraday(symbol: string, day: string): Promise<{ 
 }
 
 // R56: one finished day's IEX 5-minute bars with volume, for the fill quality's IEX average (Power only: the caller
-// checks the plan first). Used once and never stored; only the average is. The chart's parser (lib/chart/intraday.ts)
-// keeps no volume on purpose (B92), so this reads the rows itself: the New York day's bars with a positive volume.
+// checks the plan first). Used once and never stored; only the average is. The one-day chart's parser
+// (lib/chart/intraday.ts) still keeps no volume (B92/B276: IEX is one exchange, its volume a small slice of the
+// market's), so this reads the rows itself: the New York day's bars with a positive volume. Daily bars carry the whole
+// market's volume and store it (R71, market_daily_bars.volume/adjVolume); those feed the daily/weekly/monthly charts.
 export type IexVolumeBar = { high: number; low: number; close: number; volume: number };
 export async function getTiingoIexDay(symbol: string, day: string): Promise<IexVolumeBar[] | null> {
     const ticker = tiingoTicker(symbol);

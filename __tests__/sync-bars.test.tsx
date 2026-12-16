@@ -43,7 +43,8 @@ vi.mock('@/database/models/market-bar-status.model', () => ({
             if (f.storedSince === null && h.status.get(f.symbol)?.storedSince) return;
             h.status.set(f.symbol, { ...h.status.get(f.symbol), ...u.$set });
         },
-        find: () => ({ lean: async () => [] }),
+        // R71: the volume backfill asks which symbols are done; the store-state read passes no symbol list
+        find: (f: { symbol?: { $in: string[] } }) => ({ lean: async () => (f?.symbol ? f.symbol.$in.filter((s) => h.status.get(s)?.volumeFilledAt).map((symbol) => ({ symbol })) : []) }),
     }),
 }));
 vi.mock('@/database/models/provider-event.model', () => ({ providerEventModel: () => ({ create: async (r: Record<string, unknown>) => { h.events.push(r); } }) }));
@@ -72,6 +73,7 @@ describe('daily-bar fill (R18)', () => {
         h.basket = ['QQQI'];
         h.watched = ['VOO'];
         h.rows = [bar('2026-12-07')].map((b) => ({ ...b, symbol: 'QQQI' }));
+        h.status.set('QQQI', { volumeFilledAt: NOW }); // R71: its volume is already stored
         h.fetchHistory.mockImplementation(async () => ok());
         const r = await syncStoredBars(NOW);
         expect(h.fetchHistory).toHaveBeenCalledTimes(1); // QQQI is current

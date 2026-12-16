@@ -61,8 +61,8 @@ export async function readWithholding(userId: string): Promise<number> {
     return validWithholding(pref?.withholdingRate) ?? DEFAULT_WITHHOLDING;
 }
 
-const toSeries = (b: { date: string; open: number; high: number; low: number; close: number; divCash: number; splitFactor: number }): SeriesBar =>
-    ({ date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, divCash: b.divCash || 0, splitFactor: b.splitFactor || 1 });
+const toSeries = (b: { date: string; open: number; high: number; low: number; close: number; divCash: number; splitFactor: number; volume?: number | null }): SeriesBar =>
+    ({ date: b.date, open: b.open, high: b.high, low: b.low, close: b.close, divCash: b.divCash || 0, splitFactor: b.splitFactor || 1, volume: typeof b.volume === 'number' ? b.volume : null });
 
 // σ for a symbol with under a year of history: k × the reference's last-year σ (R5's volatility ratio)
 async function estimator(symbol: string) {
@@ -82,10 +82,13 @@ async function estimator(symbol: string) {
 
 // Rounded for the page payload: ten years of daily points go to the browser per symbol (four on /market), and
 // float noise in the total-return lines (e.g. 523.1234567891234) was most of their size. Cents to 1/10,000 of a
-// dollar is far below anything a chart or a percentage shows.
+// dollar is far below anything a chart or a percentage shows. Volume (R71) in whole shares, and only where stored.
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
 const compact = (points: ChartPoint[]): ChartPoint[] =>
-    points.map((p) => ({ date: p.date, open: r4(p.open), high: r4(p.high), low: r4(p.low), price: r4(p.price), trPre: r4(p.trPre), trPost: r4(p.trPost) }));
+    points.map((p) => ({
+        date: p.date, open: r4(p.open), high: r4(p.high), low: r4(p.low), price: r4(p.price), trPre: r4(p.trPre), trPost: r4(p.trPost),
+        ...(typeof p.volume === 'number' ? { volume: Math.round(p.volume) } : {}),
+    }));
 
 // What both views share: the bars and the market facts of the symbol, plus the user's withholding rate, confirmed
 // events and (R47) the symbol's distributions and withholding in the ledger, so the after-tax line uses what was

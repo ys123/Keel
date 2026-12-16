@@ -45,6 +45,10 @@ export type DailyBar = {
     adjClose: number;
     divCash: number;
     splitFactor: number;
+    /** R71: shares traded that day (Tiingo, all US exchanges) and the same restated for later splits as of fetchedAt.
+     *  null/absent = not stored yet (a row from before R71 that the volume backfill hasn't reached). */
+    volume?: number | null;
+    adjVolume?: number | null;
     source: 'tiingo';
     fetchedAt: string; // ISO time the row was fetched
 };
@@ -203,7 +207,8 @@ export async function noteViewed(rawSymbol: string, userId?: string, now = new D
 type Row = Omit<DailyBar, 'fetchedAt'> & { fetchedAt: Date | string };
 const toBar = (r: Row): DailyBar => ({
     date: r.date, open: r.open, high: r.high, low: r.low, close: r.close, adjClose: r.adjClose,
-    divCash: r.divCash ?? 0, splitFactor: r.splitFactor ?? 1, source: 'tiingo',
+    divCash: r.divCash ?? 0, splitFactor: r.splitFactor ?? 1,
+    volume: typeof r.volume === 'number' ? r.volume : null, adjVolume: typeof r.adjVolume === 'number' ? r.adjVolume : null, source: 'tiingo',
     fetchedAt: r.fetchedAt instanceof Date ? r.fetchedAt.toISOString() : String(r.fetchedAt),
 });
 
@@ -246,13 +251,14 @@ const reasonOf = (e: TiingoError): BarFailureReason =>
 
 // Remembers the outcome of a request for Profile (R18), and on success (R54) when the symbol was first stored, why,
 // and its newest stored bar. Best effort: the bars matter, the note doesn't.
-async function noteAttempt(symbol: string, at: Date, reason: BarFailureReason | null, lastDate?: string | null) {
+// volumeFilled (R71): the stored rows came from a full ten-year fetch, so every one has its volume.
+async function noteAttempt(symbol: string, at: Date, reason: BarFailureReason | null, lastDate?: string | null, volumeFilled = false) {
     try {
         const db = await connectToDatabase();
         const Status = marketBarStatusModel(db);
         await Status.updateOne(
             { symbol },
-            { $set: reason ? { lastAttemptAt: at, lastError: reason, lastErrorAt: at } : { lastAttemptAt: at, lastSuccessAt: at, lastError: null, ...(lastDate ? { lastDate } : {}) } },
+            { $set: reason ? { lastAttemptAt: at, lastError: reason, lastErrorAt: at } : { lastAttemptAt: at, lastSuccessAt: at, lastError: null, ...(lastDate ? { lastDate } : {}), ...(volumeFilled ? { volumeFilledAt: at } : {}) } },
             { upsert: true },
         );
         if (!reason && lastDate) {
@@ -324,11 +330,11 @@ async function syncSymbol(symbol: string, limit?: RequestLimit, now = new Date()
         if (!full.ok) return failed(full.error);
         const bars = complete(full.bars);
         if (bars.length) await storeBars(symbol, bars, true);
-        await noteAttempt(symbol, now, null, bars.at(-1)?.date ?? null);
+        await noteAttempt(symbol, now, null, bars.at(-1)?.date ?? null, bars.length > 0);
         return { status: 'stored' };
     }
     await storeBars(symbol, fresh, false);
-    await noteAttempt(symbol, now, latest || fresh.length ? null : 'noData', fresh.at(-1)?.date ?? latest);
+    await noteAttempt(symbol, now, latest || fresh.length ? null : 'noData', fresh.at(-1)?.date ?? latest, !latest && fresh.length > 0);
     if (!latest && !fresh.length) await forgetUnknownViewed(symbol);
     if (fresh.some((b) => b.date >= expected)) lastAttempt.delete(symbol);
     return latest || fresh.length ? { status: 'stored' } : { status: 'failed', reason: 'noData' };
@@ -347,6 +353,65 @@ export async function ensureBars(symbol: string, limit?: RequestLimit, now?: Dat
     return run;
 }
 
+// ---- volume backfill (R71) -----------------------------------------------------------------------------------------
+//
+// Rows stored before R71 have no volume. Each such symbol's history is fetched once more (one request, from its oldest
+// stored date) and only volume/adjVolume are $set on the rows already there: close, adjClose, divCash, splitFactor
+// and fetchedAt stay as they were, and no row is added (B274). market_bar_status.volumeFilledAt marks a symbol done,
+// so a run that stops (the hourly cap, the run's limit, a restart) resumes with the symbols not done yet. sync-bars
+// does this after bringing the bars up to date; scripts/backfill-volume.mjs calls sync-bars until nothing is left.
+
+/** 'stop': Tiingo's 429 or a bad key, which every other symbol would meet as well. */
+export type VolumeOutcome = 'filled' | 'budget' | 'failed' | { stop: BarFailureReason };
+
+/** Symbols of `symbols` whose rows may still lack volume, in the order given. */
+export async function symbolsMissingVolume(symbols: readonly string[]): Promise<string[]> {
+    if (!symbols.length) return [];
+    const db = await connectToDatabase();
+    const done = await marketBarStatusModel(db)
+        .find({ symbol: { $in: [...symbols] }, volumeFilledAt: { $ne: null } }, { _id: 0, symbol: 1 })
+        .lean() as { symbol: string }[];
+    const filled = new Set(done.map((r) => r.symbol));
+    return symbols.filter((s) => !filled.has(s));
+}
+
+async function markVolumeFilled(symbol: string, at: Date) {
+    const db = await connectToDatabase();
+    await marketBarStatusModel(db).updateOne({ symbol }, { $set: { volumeFilledAt: at } }, { upsert: true });
+}
+
+/** Fills the volume of one symbol's stored rows. One Tiingo request (none when nothing is stored). */
+export async function fillVolume(symbol: string, limit?: RequestLimit, now = new Date()): Promise<VolumeOutcome> {
+    const db = await connectToDatabase();
+    const Bars = marketDailyBarModel(db);
+    const [oldest, newest] = await Promise.all([
+        Bars.findOne({ symbol }, { date: 1 }).sort({ date: 1 }).lean(),
+        Bars.findOne({ symbol }, { date: 1 }).sort({ date: -1 }).lean(),
+    ]);
+    if (!oldest || !newest) { await markVolumeFilled(symbol, now); return 'filled'; }
+    if (limit && limit.left <= 0) return 'budget';
+    if (limit) limit.left--;
+    const res = await fetchTiingoHistory(symbol, oldest.date, !!limit?.background);
+    if (!res.ok) {
+        if (res.error === 'budget') { if (limit) limit.left++; return 'budget'; }
+        // Tiingo has nothing for it any more (delisted): there is no volume to get, so don't ask again every run
+        if (res.error === 'no-data') { await markVolumeFilled(symbol, now); return 'filled'; }
+        const reason = reasonOf(res.error);
+        return STOPS_RUN.has(reason) ? { stop: reason } : 'failed';
+    }
+    const ops = res.bars
+        .filter((b) => b.date >= oldest.date && b.date <= newest.date && typeof b.volume === 'number')
+        .map((b) => ({
+            updateOne: {
+                filter: { symbol, date: b.date },
+                update: { $set: { volume: b.volume, adjVolume: typeof b.adjVolume === 'number' ? b.adjVolume : b.volume } },
+            },
+        }));
+    if (ops.length) await Bars.bulkWrite(ops, { ordered: false });
+    await markVolumeFilled(symbol, now);
+    return 'filled';
+}
+
 // ---- background fill (R18) -----------------------------------------------------------------------------------------
 
 /** Starter's requests per background run; a Power key's is in lib/tiingo-plan.ts. */
@@ -357,6 +422,9 @@ export type SyncBarsResult = {
     failures: Record<string, BarFailureReason>;
     /** Why the run ended before the last symbol: Tiingo's shared budget, the run's own limit, or a failure that stops it. */
     stoppedBy?: 'budget' | BarFailureReason;
+    /** R71: symbols whose old rows got their volume this run, and those still waiting for it. */
+    volumeFilled: number;
+    volumeRemaining: number;
 };
 
 /**
@@ -405,7 +473,7 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
     const { key, plan } = await getBackgroundTiingoCredentials();
     const maxRequests = tiingoLimits(plan).syncMaxRequests;
     const limit: RequestLimit = { left: maxRequests, background: true };
-    const out: SyncBarsResult = { stored: symbols.length, behind: behind.length, added: 0, updated: 0, failed: 0, remaining: 0, requests: 0, failures: {} };
+    const out: SyncBarsResult = { stored: symbols.length, behind: behind.length, added: 0, updated: 0, failed: 0, remaining: 0, requests: 0, failures: {}, volumeFilled: 0, volumeRemaining: 0 };
     // No key at all (none in .env, none saved in Profile): say so once instead of failing every symbol
     if (behind.length && !key) {
         out.remaining = behind.length;
@@ -439,9 +507,26 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
     await Promise.all(Array.from({ length: Math.min(workers, behind.length) }, work));
     const k = done.size;
     out.remaining = behind.length - k;
+
+    // R71: then the volume of rows stored before R71, with what is left of the run's requests. A new symbol's ten-year
+    // backfill above already brought it, so this only touches older symbols, once each.
+    let missing: string[] = [];
+    try { missing = await symbolsMissingVolume(symbols); } catch { /* status only: try next run */ }
+    let vNext = 0;
+    const vWork = async () => {
+        while (!stop && vNext < missing.length) {
+            const s = missing[vNext++];
+            const r = await fillVolume(s, limit, now).catch((): VolumeOutcome => 'failed');
+            if (r === 'budget') { out.stoppedBy ??= 'budget'; stop = true; }
+            else if (r === 'filled') out.volumeFilled++;
+            else if (typeof r === 'object') { out.stoppedBy ??= r.stop; stop = true; }
+        }
+    };
+    if (missing.length) await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, vWork));
+    out.volumeRemaining = missing.length - out.volumeFilled;
     out.requests = maxRequests - limit.left;
     const why = Object.entries(out.failures).map(([sym, r]) => `${sym}:${r}`).join(',');
-    console.log(`[sync-bars] stored=${out.stored} behind=${out.behind} added=${out.added} updated=${out.updated} failed=${out.failed}${why ? ` (${why})` : ''} remaining=${out.remaining} requests=${out.requests}${out.stoppedBy ? ` stoppedBy=${out.stoppedBy}` : ''}`);
+    console.log(`[sync-bars] stored=${out.stored} behind=${out.behind} added=${out.added} updated=${out.updated} failed=${out.failed}${why ? ` (${why})` : ''} remaining=${out.remaining} volumeFilled=${out.volumeFilled} volumeRemaining=${out.volumeRemaining} requests=${out.requests}${out.stoppedBy ? ` stoppedBy=${out.stoppedBy}` : ''}`);
     await recordFillRun(out, trigger, now);
     return out;
 }

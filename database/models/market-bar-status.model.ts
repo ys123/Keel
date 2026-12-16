@@ -26,6 +26,9 @@ export interface IMarketBarStatus {
     lastViewedAt?: Date | null;
     /** Accounts that looked at the symbol, so Profile lists only the viewer's own (other accounts' never leak). */
     viewedBy?: string[];
+    /** R71: when every stored bar of the symbol got its volume (a ten-year fetch). null = rows from before R71 may lack
+     *  it; sync-bars and scripts/backfill-volume.mjs fill those and set this, so an interrupted backfill resumes here. */
+    volumeFilledAt?: Date | null;
 }
 
 const MarketBarStatusSchema = new Schema<IMarketBarStatus>(
@@ -40,6 +43,7 @@ const MarketBarStatusSchema = new Schema<IMarketBarStatus>(
         lastDate: { type: String, default: null },
         lastViewedAt: { type: Date, default: null },
         viewedBy: { type: [String], default: undefined },
+        volumeFilledAt: { type: Date, default: null },
     },
     { collection: 'market_bar_status', versionKey: false }
 );
