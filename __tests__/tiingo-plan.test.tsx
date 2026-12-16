@@ -28,7 +28,7 @@ describe('Tiingo plan (Starter / Power)', () => {
         const power = tiingoLimits('power');
         expect(power.hourly).toBeLessThan(10_000);
         expect(power.daily).toBeLessThan(100_000);
-        expect(power.maxStored).toBe(2_000);
+        expect(power.maxStored).toBe(6_000);
     });
 
     it('caps the stored set by plan', () => {
