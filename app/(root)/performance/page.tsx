@@ -17,6 +17,7 @@ import AnnualReviewPanel from '@/components/review/AnnualReviewPanel';
 import CycleReviewPanel from '@/components/review/CycleReviewPanel';
 import ProtocolPanel from '@/components/review/ProtocolPanel';
 import { getReviewProtocol } from '@/lib/review/protocol-store';
+import { SESSION_MODES } from '@/lib/watch';
 
 export async function generateMetadata() {
     const t = await getTranslations('Performance');
@@ -131,12 +132,13 @@ export default async function PerformancePage() {
             <Panel title={t('watchTitle')} info={<><TipText>{t('watchSub')}</TipText><TipText>{t('watchInfo')}</TipText></>}>
                 {!behavior || behavior.watch.every((w) => w.sessions === 0) ? <p className="p-4 text-[13px] text-faint">{t('watchNone')}</p> : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[520px] text-[13px] tabular-nums" data-watch-weeks>
+                        <table className="w-full min-w-[640px] text-[13px] tabular-nums" data-watch-weeks>
                             <thead className="text-[12px] text-faint">
                                 <tr>
                                     <th className="px-3.5 py-2 text-start font-medium">{t('week')}</th>
                                     <th className="px-3.5 py-2 text-end font-medium">{t('watchSessions')}</th>
                                     <th className="px-3.5 py-2 text-end font-medium">{t('watchMinutes')}</th>
+                                    <th className="px-3.5 py-2 text-end font-medium">{t('watchByMode')}</th>
                                     <th className="px-3.5 py-2 text-end font-medium">{t('offPlan')}</th>
                                     <th className="px-3.5 py-2 text-end font-medium">{t('policyChanges')}</th>
                                 </tr>
@@ -147,6 +149,7 @@ export default async function PerformancePage() {
                                         <td className="px-3.5 py-2">{w.start}</td>
                                         <td className="px-3.5 py-2 text-end">{w.sessions}</td>
                                         <td className="px-3.5 py-2 text-end">{w.minutes}</td>
+                                        <td className="px-3.5 py-2 text-end text-[12px] text-faint" data-by-mode>{SESSION_MODES.map((m) => `${t(`watchModes.${m}`)} ${w.byMode[m]}`).join(' · ')}</td>
                                         <td className="px-3.5 py-2 text-end">{w.offPlanFills}</td>
                                         <td className="px-3.5 py-2 text-end">{w.policyChanges}</td>
                                     </tr>

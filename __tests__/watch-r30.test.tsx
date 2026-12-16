@@ -22,7 +22,8 @@ vi.mock('@/lib/actions/behavior.actions', () => ({ getMarketState: vi.fn(async (
 vi.mock('@/components/FocusNotice', () => ({ default: function FocusNotice() { return <p data-focus-notice />; } }));
 vi.mock('next-intl/server', () => ({ getTranslations: vi.fn(async () => (k: string) => k) }));
 
-import WatchChart from '@/components/chart/WatchChart';
+import WatchWorkspace from '@/components/chart/WatchWorkspace';
+import { DEFAULT_LAYOUT } from '@/lib/chart/watch-layout';
 import { watchClock } from '@/components/chart/WatchSessionBeacon';
 import { POST } from '@/app/api/behavior/watch-session/route';
 import MarketPage from '@/app/(root)/market/page';
@@ -115,16 +116,16 @@ describe('max drawdown (B90)', () => {
 
 describe('the watch chart (B91, B94)', () => {
     it('has the 1-day button on either Tiingo plan (the user\'s rule: Starter may use Tiingo too) and the period table', () => {
-        const html = render(<WatchChart data={QQQI} peers={[QQQ]} />);
+        const html = render(<WatchWorkspace context="market" data={QQQI} peers={[QQQ]} layout={DEFAULT_LAYOUT} save={async () => ({ ok: true })} />);
         expect(html).toContain('>1 天<');
         expect(html).toContain('data-stats');
         expect(html).toContain('data-compare');
         expect(html).toContain('起点归一到 0%');
     });
     it('no limit, shares, order card or order link on /market or the watch view', () => {
-        const html = render(<WatchChart data={QQQI} peers={[QQQ]} />);
+        const html = render(<WatchWorkspace context="market" data={QQQI} peers={[QQQ]} layout={DEFAULT_LAYOUT} save={async () => ({ ok: true })} />);
         for (const word of ['限价', '股数', '本周下单', '/plan', '下单卡']) expect(html).not.toContain(word);
-        const files = ['components/chart/WatchChart.tsx', 'components/chart/IntradayChart.tsx', 'components/market/MarketSearch.tsx', 'components/market/RecoveryPrompt.tsx', 'app/(root)/market/page.tsx'];
+        const files = ['components/chart/WatchWorkspace.tsx', 'components/chart/IntradayChart.tsx', 'components/market/MarketSearch.tsx', 'components/market/RecoveryPrompt.tsx', 'app/(root)/market/page.tsx'];
         for (const f of files) {
             const src = readFileSync(f, 'utf8');
             expect(src, f).not.toMatch(/Calculator|getStockLimit|readCardLimits|href=["'`]\/plan/);
@@ -187,8 +188,8 @@ describe('watch_session (B96)', () => {
             offPlanFills: [Date.parse('2026-12-08T21:00:00Z')], policyChanges: [Date.parse('2026-12-03T10:00:00Z')], now, weeks: 2,
         });
         expect(weeks).toEqual([
-            { start: '2026-12-07', sessions: 2, minutes: 15, offPlanFills: 1, policyChanges: 0 },
-            { start: '2026-11-30', sessions: 1, minutes: 2, offPlanFills: 0, policyChanges: 1 },
+            { start: '2026-12-07', sessions: 2, minutes: 15, offPlanFills: 1, policyChanges: 0, byMode: { single: 0, compare: 15, grid: 0, gallery: 0 } },
+            { start: '2026-11-30', sessions: 1, minutes: 2, offPlanFills: 0, policyChanges: 1, byMode: { single: 0, compare: 2, grid: 0, gallery: 0 } },
         ]);
     });
 });
@@ -217,7 +218,7 @@ describe('the recovery prompt (B97)', () => {
         const page = await MarketPage();
         const children = React.Children.toArray((page as React.ReactElement<{ children: React.ReactNode }>).props.children) as React.ReactElement[];
         expect(children.some((c) => c.type === FocusNotice)).toBe(true);
-        expect(JSON.stringify(children.map((c) => typeof c.type === 'function' ? c.type.name : c.type))).not.toMatch(/WatchChart|WatchSessionBeacon/);
+        expect(JSON.stringify(children.map((c) => typeof c.type === 'function' ? c.type.name : c.type))).not.toMatch(/WatchWorkspace|WatchSessionBeacon/);
         h.market = { hidden: false, ask: true, recent: ['SCHD'], compare: [] };
         const open = await MarketPage();
         const html = render(open);

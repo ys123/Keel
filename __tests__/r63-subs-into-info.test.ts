@@ -34,7 +34,8 @@ const MOVED: Record<string, string> = {
     financialsTableSub: 'app/(root)/stocks/[symbol]/page.tsx',
     viaAlphaVantage: 'app/(root)/stocks/[symbol]/page.tsx',
 };
-const KEPT = ['passwordSub', 'reconcileSub', 'entriesSub', 'lastImport', 'pendingEventsSub', 'alertsSubPaused', 'yearSub', 'protocolSub', 'decisionSub', 'compareSub', 'pendingSub'];
+// R68: compareSub went with the compare Panel (WatchWorkspace's compare note says it)
+const KEPT = ['passwordSub', 'reconcileSub', 'entriesSub', 'lastImport', 'pendingEventsSub', 'alertsSubPaused', 'yearSub', 'protocolSub', 'decisionSub', 'pendingSub'];
 const subUses = (key: string) => sources.filter(({ s }) => new RegExp(`sub=\\{[a-z]+\\('${key.replace('.', '\\.')}'`).test(s)).map(({ p }) => p);
 const esc = (k: string) => k.replace('.', '\\.');
 

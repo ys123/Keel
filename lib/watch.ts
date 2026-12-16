@@ -16,11 +16,16 @@ export function sessionSeconds(start: number, end: number): number | null {
     return Math.min(s, MAX_SESSION_SECONDS);
 }
 
-export type WatchSession = { path: string; startedAt: Date; seconds: number };
+/** R68: the watch page's modes, as the beacon names them. A row from before R68 has none: it was the comparison. */
+export const SESSION_MODES = ['single', 'compare', 'grid', 'gallery'] as const;
+export type SessionMode = (typeof SESSION_MODES)[number];
+export const sessionMode = (v: unknown): SessionMode => (typeof v === 'string' && (SESSION_MODES as readonly string[]).includes(v) ? (v as SessionMode) : 'compare');
+
+export type WatchSession = { path: string; startedAt: Date; seconds: number; mode: SessionMode; fullscreen: boolean };
 
 /** What the browser sends when a watch page is left or goes to the background; null when it doesn't add up. */
 export function parseWatchSession(body: unknown, now: number): WatchSession | null {
-    const b = body as { path?: unknown; startedAt?: unknown; seconds?: unknown } | null;
+    const b = body as { path?: unknown; startedAt?: unknown; seconds?: unknown; mode?: unknown; fullscreen?: unknown } | null;
     if (!b || typeof b.path !== 'string' || !WATCH_PATH.test(b.path)) return null;
     const seconds = typeof b.seconds === 'number' && Number.isInteger(b.seconds) ? b.seconds : NaN;
     if (!(seconds >= MIN_SESSION_SECONDS && seconds <= MAX_SESSION_SECONDS)) return null;
@@ -28,15 +33,21 @@ export function parseWatchSession(body: unknown, now: number): WatchSession | nu
     // Started no later than now and no earlier than its own length allows (a minute of clock skew either way)
     if (!Number.isFinite(startedAt) || startedAt > now + 60_000 || startedAt + seconds * 1000 > now + 60_000) return null;
     if (startedAt < now - MAX_SESSION_SECONDS * 1000 - DAY_MS) return null;
-    return { path: b.path, startedAt: new Date(startedAt), seconds };
+    // R68: mode and fullscreen are new; a body without them (an older page still open) is the comparison, not fullscreen
+    if (b.mode !== undefined && !(SESSION_MODES as readonly unknown[]).includes(b.mode)) return null;
+    return { path: b.path, startedAt: new Date(startedAt), seconds, mode: sessionMode(b.mode), fullscreen: b.fullscreen === true };
 }
 
 // ---- the review page ----
 
-export type WatchWeek = { start: string; sessions: number; minutes: number; offPlanFills: number; policyChanges: number };
+export type WatchWeek = {
+    start: string; sessions: number; minutes: number; offPlanFills: number; policyChanges: number;
+    /** R68: minutes per mode (rounded per mode, so they may not add up to `minutes` exactly). */
+    byMode: Record<SessionMode, number>;
+};
 
 /** The last `weeks` weeks (Monday to Sunday, UTC dates), newest first: watching beside off-plan fills and policy changes. */
-export function watchWeeks(input: { sessions: { at: number; seconds: number }[]; offPlanFills: number[]; policyChanges: number[]; now: number; weeks?: number }): WatchWeek[] {
+export function watchWeeks(input: { sessions: { at: number; seconds: number; mode?: SessionMode }[]; offPlanFills: number[]; policyChanges: number[]; now: number; weeks?: number }): WatchWeek[] {
     const n = input.weeks ?? 8;
     const today = new Date(input.now);
     const monday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - ((today.getUTCDay() + 6) % 7) * DAY_MS;
@@ -52,6 +63,7 @@ export function watchWeeks(input: { sessions: { at: number; seconds: number }[];
             minutes: Math.round(s.reduce((sum, x) => sum + x.seconds, 0) / 60),
             offPlanFills: input.offPlanFills.filter(inWeek).length,
             policyChanges: input.policyChanges.filter(inWeek).length,
+            byMode: Object.fromEntries(SESSION_MODES.map((m) => [m, Math.round(s.filter((x) => (x.mode ?? 'compare') === m).reduce((sum, x) => sum + x.seconds, 0) / 60)])) as Record<SessionMode, number>,
         });
     }
     return out;

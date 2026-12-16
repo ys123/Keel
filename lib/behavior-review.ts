@@ -8,7 +8,7 @@ import { nowInNewYork } from '@/lib/nyse-calendar';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { basketAt } from '@/lib/policy';
 import { readPolicyVersions } from '@/lib/policy-store';
-import { watchWeeks, type WatchWeek } from '@/lib/watch';
+import { sessionMode, watchWeeks, type WatchWeek } from '@/lib/watch';
 import { roleAccount } from '@/lib/portfolio';
 
 export type BehaviorReview = { blocks: Block[]; summary: ReturnType<typeof summarize>; since: number | null; watch: WatchWeek[] };
@@ -60,7 +60,7 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
     const blocks = since === null ? [] : blocksOf(events, toggles, since, Date.now());
     // R30: watching per week, beside off-plan fills and policy changes
     const sessions = (await Events.find({ userId, type: 'watch_session', at: { $gte: new Date(Date.now() - 9 * 7 * 24 * 3600_000) } }, { at: 1, data: 1 }).lean())
-        .map((r) => ({ at: new Date(r.at).getTime(), seconds: Number((r.data as { seconds?: number })?.seconds) || 0 }));
+        .map((r) => ({ at: new Date(r.at).getTime(), seconds: Number((r.data as { seconds?: number })?.seconds) || 0, mode: sessionMode((r.data as { mode?: unknown })?.mode) }));
     const watch = watchWeeks({
         sessions,
         offPlanFills: rows.filter((r) => r.type === 'off_plan_fill').map((r) => new Date(r.at).getTime()),

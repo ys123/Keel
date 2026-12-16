@@ -27,6 +27,6 @@ export async function POST(req: NextRequest) {
     // Switching tabs back and forth sends one beacon each time; this only stops a runaway loop
     if (await isRateLimited(`watch-session:user:${session.user.id}`, 120, 3600)) return new Response(null, { status: 429 });
     const db = await connectToDatabase();
-    await behaviorEventModel(db).create({ userId: session.user.id, type: 'watch_session', at: parsed.startedAt, path: parsed.path, data: { seconds: parsed.seconds } });
+    await behaviorEventModel(db).create({ userId: session.user.id, type: 'watch_session', at: parsed.startedAt, path: parsed.path, data: { seconds: parsed.seconds, mode: parsed.mode, ...(parsed.fullscreen ? { fullscreen: true } : {}) } });
     return new Response(null, { status: 204 });
 }
