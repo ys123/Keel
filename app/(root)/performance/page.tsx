@@ -22,7 +22,7 @@ import { SESSION_MODES } from '@/lib/watch';
 
 export async function generateMetadata() {
     const t = await getTranslations('Performance');
-    return { title: `${t('title')} | OpenStock` };
+    return { title: `${t('title')} | Keel` };
 }
 
 const pct = (x: number | null, digits = 2) => (x === null ? '—' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(digits)}%`);

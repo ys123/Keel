@@ -4,7 +4,7 @@
  * Environment Variables Checker
  * Run: node scripts/check-env.mjs
  *
- * Checks your .env file against the requirements for OpenStock.
+ * Checks your .env file against the requirements for Keel.
  * Provides detailed feedback on missing, present, and deprecated variables,
  * along with guidance on how to fix common issues.
  */
@@ -72,7 +72,7 @@ const optionalVars = {
  * Warns if these are set so you can migrate away.
  */
 const deprecatedVars = {
-    'FINNHUB_BASE_URL': 'Not used: OpenStock always calls https://finnhub.io/api/v1. Safe to delete.',
+    'FINNHUB_BASE_URL': 'Not used: Keel always calls https://finnhub.io/api/v1. Safe to delete.',
 };
 
 // =============================================
@@ -205,7 +205,7 @@ function getHint(key) {
         'NODEMAILER_EMAIL': 'Your Gmail address',
         'NODEMAILER_PASSWORD': 'Generate Gmail App Password: myaccount.google.com → Security → App passwords',
     };
-    return hints[key] || 'Check the OpenStock API_DOCS.md for setup instructions';
+    return hints[key] || 'Check the Keel API_DOCS.md for setup instructions';
 }
 
 // Display Present Required Variables
