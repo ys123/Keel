@@ -16,6 +16,8 @@ export const SHORTCUTS: Shortcut[] = [
     { keys: ['4'], label: '4', action: 'mode:gallery', group: 'modes' },
     { keys: ['f', 'F'], label: 'F', action: 'fullscreen', group: 'other' },
     { keys: ['Escape'], label: 'Esc', action: 'escape', group: 'other' },
+    // R70: removes the selected drawing (Esc also cancels a line half drawn)
+    { keys: ['Delete', 'Backspace'], label: 'Delete', action: 'delete', group: 'drawing' },
 ];
 
 /** Whether a key press belongs to the page and not to a field being typed in. */

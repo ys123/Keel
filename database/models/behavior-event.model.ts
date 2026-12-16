@@ -11,7 +11,8 @@ import { modelOn, type DbHandle } from '@/database/request-connection';
 //   stock_review   the 30%-under-cost review of a stock (R26; data: symbol, verdict holds|broken, decisionVersion, drawdown)
 //   view_switch    the decision/watch switch on a stock page (R29; data: symbol, to plan|watch)
 //   watch_session  time on /market or a watch view (R30; at = when it started, path, data.seconds)
-export const BEHAVIOR_TYPES = ['page_view', 'off_plan_fill', 'regret_score', 'rule_change', 'order_placed', 'boundary_choice', 'stock_review', 'view_switch', 'watch_session'] as const;
+//   watch_note     a text note drawn on a watch chart (R70; ref = the drawing's id, data: symbol, time, text)
+export const BEHAVIOR_TYPES = ['page_view', 'off_plan_fill', 'regret_score', 'rule_change', 'order_placed', 'boundary_choice', 'stock_review', 'view_switch', 'watch_session', 'watch_note'] as const;
 export type BehaviorType = (typeof BEHAVIOR_TYPES)[number];
 
 export interface IBehaviorEvent {

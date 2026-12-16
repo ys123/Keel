@@ -7,6 +7,7 @@ import StockHeader, { StockHeaderSkeleton } from "@/components/stocks/StockHeade
 import DecisionChart, { CHART_HEIGHT } from "@/components/chart/DecisionChart";
 import WatchWorkspace from "@/components/chart/WatchWorkspace";
 import { readLayerRefs, readWatchLayout } from "@/lib/chart/watch-layout-store";
+import { readDrawings } from "@/lib/chart/drawings-store";
 import ViewToggle from "@/components/chart/ViewToggle";
 import Panel from "@/components/Panel";
 import { TipText } from "@/components/ui/info-tip";
@@ -139,8 +140,8 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
     const load = view === 'watch'
         ? requireUserIdForRead().then(async (userId) => {
             const [d, layout] = await Promise.all([readWatchData(userId, symbol), readWatchLayout(userId)]);
-            const refs = d ? await readLayerRefs(userId, layout) : [];
-            return d ? { kind: 'watch' as const, d, layout, refs } : null;
+            const [refs, drawings] = d ? await Promise.all([readLayerRefs(userId, layout), readDrawings(userId, symbol)]) : [[], []];
+            return d ? { kind: 'watch' as const, d, layout, refs, drawings } : null;
         }).catch(() => null)
         : getChartData(symbol).then((d) => (d ? { kind: 'plan' as const, d } : null));
     const [loaded, t] = await Promise.all([load, getTranslations('Chart')]);
@@ -161,7 +162,7 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
         const etf = data.isFund ? await getEtfProfile(symbol).catch(() => null) : null;
         return (
             <Panel title={t('title')} sub={t('watchSub')} action={toggle}>
-                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} />
+                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} />
             </Panel>
         );
     }

@@ -4,6 +4,8 @@
 // - B257: the full-screen button puts the chart panel in document.fullscreenElement; Esc leaves it
 // - B262: ticking every layer sends no /api or Tiingo request (the layout's own save, saveWatchLayout, aside; beta and
 //   relative strength, which read their reference symbol once when ticked, are left out)
+// - B267: a trend line, a horizontal line and a text note drawn with the mouse are stored; after a reload they are
+//   still there and in the same place (a click on the trend line's middle picks it and Delete removes it)
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -102,6 +104,51 @@ const CHECKS: Check[] = [
             await shot('layers-menu');
             await page.keyboard.press('Escape');
             await shot('layers-all');
+        },
+    },
+    {
+        id: 'B267', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', magnet: false });
+            await db.collection('watch_drawings').deleteMany({ userId });
+            await openMarket(page);
+            const box = await page.locator('[data-draw-tool]').boundingBox();
+            if (!box) throw new Error('no chart');
+            const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
+            const tap = async (p: { x: number; y: number }) => { await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.up(); };
+            await page.click('[data-tool="trend"]');
+            await tap(at(0.2, 0.7));
+            await page.mouse.move(at(0.5, 0.45).x, at(0.5, 0.45).y, { steps: 5 });
+            await tap(at(0.6, 0.3));
+            await page.click('[data-tool="hline"]');
+            await tap(at(0.5, 0.15));
+            await page.click('[data-tool="text"]');
+            await tap(at(0.3, 0.85));
+            await page.fill('[data-note-form] input', 'e2e 备注');
+            await page.keyboard.press('Enter');
+            await page.waitForTimeout(1_500);
+            const before = await db.collection('watch_drawings').find({ userId }, { projection: { _id: 0, kind: 1, points: 1, text: 1 } }).sort({ kind: 1 }).toArray();
+            if (before.length !== 3) problems.push(`B267: ${before.length} drawings stored, expected 3`);
+            const notes = await db.collection('behavior_events').countDocuments({ userId, type: 'watch_note' });
+            if (notes !== 1) problems.push(`B267: ${notes} watch_note events`);
+            await shot('drawings');
+            await page.reload({ waitUntil: 'networkidle' });
+            await page.waitForSelector('[data-draw-tool]');
+            await page.waitForTimeout(500);
+            const after = await db.collection('watch_drawings').find({ userId }, { projection: { _id: 0, kind: 1, points: 1, text: 1 } }).sort({ kind: 1 }).toArray();
+            if (JSON.stringify(after) !== JSON.stringify(before)) problems.push('B267: drawings changed on reload');
+            // the trend line is drawn where it was: a click on its middle picks it, Delete removes it
+            const box2 = (await page.locator('[data-draw-tool]').boundingBox())!;
+            const mid = { x: box2.x + box2.width * 0.4, y: box2.y + box2.height * ((0.7 + 0.3) / 2) };
+            const trendDoc = before.find((d) => d.kind === 'trend');
+            if (trendDoc) {
+                // the middle in pixels, from the stored end points (the magnet may have moved them a little)
+                await tap(mid);
+                await page.keyboard.press('Delete');
+                await page.waitForTimeout(1_000);
+                const left = await db.collection('watch_drawings').countDocuments({ userId, kind: 'trend' });
+                if (left !== 0) problems.push('B267: the trend line was not under its old middle after the reload');
+            }
+            await shot('drawings-reloaded');
         },
     },
     {

@@ -11,6 +11,7 @@ import { getMarketState } from "@/lib/actions/behavior.actions";
 import { readWatchData, type WatchData } from "@/lib/chart/store";
 import { requireUserIdForRead } from "@/lib/better-auth/auth";
 import { readLayerRefs, readWatchLayout } from "@/lib/chart/watch-layout-store";
+import { readDrawings } from "@/lib/chart/drawings-store";
 
 export async function generateMetadata() {
     const t = await getTranslations('Market');
@@ -30,7 +31,8 @@ async function Workspace({ defaults, noData }: { defaults: string[]; noData: str
         readLayerRefs(userId, layout),
     ]);
     const [main, ...peers] = series.length ? series : single ? [single] : [];
-    return main ? <WatchWorkspace context="market" data={main} peers={peers} singleData={single} layout={layout} refs={refs} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
+    const drawings = main ? await readDrawings(userId, (single ?? main).symbol) : [];
+    return main ? <WatchWorkspace context="market" data={main} peers={peers} singleData={single} layout={layout} refs={refs} drawings={drawings} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
 }
 
 // R30/R68: the watch page. A symbol search and the last eight symbols opened (each to its stock page's watch view), and
