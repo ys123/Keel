@@ -265,7 +265,11 @@ IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年
 
 #### 盘中图 {#market}
 
-盘中 5 分钟线来自 Tiingo IEX（需要 Power）。IEX 只是一家交易所，价格接近全市场，成交量只占很小一部分，所以不显示成交量。不做盘前盘后。
+盘中 5 分钟线来自 Tiingo IEX（需要 Power）。IEX 只是一家交易所，价格接近全市场，成交量只占很小一部分，所以 1 天视图不显示成交量。不做盘前盘后。
+
+#### 成交量 {#market-volume}
+
+日线、周线、月线的成交量来自 Tiingo 日线（全美各交易所合计，2026-12-16 起和日线一起入库，R71）。拆股之前的成交量按之后的拆股比例换算成今天的股数（和价格除以拆股比例对应），所以拆股那天不会突然放量。周线的成交量是当周每天之和，月线是当月每天之和。R71 之前存的日线没有成交量，由每天的 `sync-bars` 用剩下的请求逐个补上（见[数据存储规则](#data-storage)），补好之前这个代码的成交量、OBV、价量分布和锚定 VWAP 图层显示“还没有成交量数据”。
 
 ### 个股页 `/stocks/<代码>` {#page-stocks}
 
@@ -664,6 +668,7 @@ SEC 要求每个自动访问 EDGAR 的程序注明联系人。事件采集会把
 | 账本（成交、现金流水、对账）和设置 | 存 | 存 | MongoDB | 导入或保存时 |
 
 - Power 的上限默认 6,000 个（够放标普 500、罗素 2000、纳指 100 和自选），可以用路由器 `.env` 的 `TIINGO_MAX_STORED` 改（只对 Power 生效，范围 30–20,000，超出取边界）。新代码一次性回补 10 年时按每小时 8,000 次封顶排队，一次 `sync-bars` 就能补完；数据源状态里的“存储占用”显示日线行数、数据和索引大小，超过 3 GB 时提示检查路由器磁盘。存到几千个代码后建议把 `.env` 的 `MONGO_CACHE_GB` 调到 0.5–1、`MONGO_MEM_LIMIT` 调到 1–1.5g。
+- 日线每行带当天的成交量 `volume` 和拆股调整后的 `adjVolume`（R71）。R71 之前存的行没有成交量：每天的 `sync-bars` 先把日线补到最新，再用这次剩下的请求给这些代码补成交量，每个代码一次请求（重新取一遍它的历史），只写 `volume`、`adjVolume`，收盘价、复权价、分红、拆股和取数时间都不动，也不加行。补完的代码在 `market_bar_status.volumeFilledAt` 记一笔，中断（每小时封顶、重启）后从没补完的继续。想一次补完可以在路由器上跑 `docker exec openstock node scripts/backfill-volume.mjs`：它反复调用 `sync-bars`，碰到每小时封顶就等 10 分钟再继续，随时可以停、再跑接着补。
 - 切换计划后已存的日线不删（降到 Starter 时多出来的代码标“停更”）。
 - Power 下查过的代码如果 Tiingo 根本没有日线（打错的代码、已退市或非美股），第一次取不到就移出存储名单，不占存储名额，也不在每天的后台补齐里反复请求。
 - 不入库的代码临时取的日线约两年（够限价窗口 500 个开盘跳空），仍然是一次请求、内存里放 6 小时。
@@ -698,8 +703,8 @@ Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个�
 | `portfolios` | 每个用户的 Portfolio（id、名字、数据来源、用途、顺序、归档时间） | Profile → Portfolio；第一次读时自动建两个 | 所有页面 |
 | `ledger_fills`、`ledger_cash_flows` | 成交和现金流水（`account` = Portfolio id） | 嘉信导入、IBKR 拉取、手动添加 | 账本、复盘、下单卡 |
 | `ledger_imports`、`ledger_statements`、`ledger_action_rules` | 导入记录、对账报表、Action 归类规则 | 账本 | 账本、下单卡（35 天检查） |
-| `market_daily_bars` | 日线（唯一索引 `symbol + date`） | `sync-bars`、打开页面时补齐 | 下单卡、图表、复盘、体检 |
-| `market_bar_status` | 每个代码的存储状态（开始存的日期、来源、最新日期、最近查看） | 日线补齐、查看记录 | Profile 数据来源、存储规则 |
+| `market_daily_bars` | 日线，含成交量 `volume` / `adjVolume`（R71）（唯一索引 `symbol + date`） | `sync-bars`、打开页面时补齐 | 下单卡、图表、复盘、体检 |
+| `market_bar_status` | 每个代码的存储状态（开始存的日期、来源、最新日期、最近查看、成交量补完的时间） | 日线补齐、查看记录 | Profile 数据来源、存储规则 |
 | `review_fill_quality` | 每笔成交当天的 IEX 均价（一个数） | 复盘页（Power） | 成交质量 |
 | `policy_versions` | 策略版本（含加新 ETF 时的体检快照） | Profile 投资政策 | 下单卡、复盘 |
 | `user_prefs`、`order_settings` | 到账日、预扣率、专注模式、看盘布局和图表模板、下单卡设置 | Profile、下单页 | 全部 |
@@ -716,7 +721,7 @@ Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个�
 路由器 crontab 两条（新加坡时间），都用 `.env` 里的 `CRON_SECRET` 调用接口：
 
 - `ibkr-sync.sh`：每天 09:00，`POST /api/ledger/ibkr-sync`，拉 IBKR Flex 最近 30 天。
-- `sync-bars.sh`：每天 09:30（2026-12-13 从 06:00 改来：Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST；06:00 新加坡时间在冬令时只是美东 17:00，太早。09:30 = 美东 20:30 / 夏令时 21:30），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码（Starter 每次最多 20 个请求，Power 每次最多等于存储上限，默认 6,000 个）。
+- `sync-bars.sh`：每天 09:30（2026-12-13 从 06:00 改来：Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST；06:00 新加坡时间在冬令时只是美东 17:00，太早。09:30 = 美东 20:30 / 夏令时 21:30），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码，再用剩下的请求给 R71 之前存的日线补成交量（Starter 每次最多 20 个请求，Power 每次最多等于存储上限，默认 6,000 个）。日志多两个数：`volumeFilled`（这次补好的代码）和 `volumeRemaining`（还没补的）。
 - 另外 `backup-mongo.sh` 每天 03:00 备份 MongoDB，`restore-check.sh` 做恢复演练（见 README）。
 
 ### 密钥怎么存 {#secrets}
@@ -827,6 +832,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 | 第十一批 R70（2026-12-16） | 看盘单图左侧[画线工具](#watch-drawings)：趋势线、射线、水平线、竖线、矩形、斐波那契、文字，拖动改、Delete 删、全部清除要确认、磁吸；线只在画它的线型下显示；文字备注进复盘页“看盘备注” | #119 |
 | 第十一批 R69（2026-12-16） | 看盘页[指标图层](#watch-layers)：“图层 · n”弹框三列（主图叠加 / 副图 / 长周期统计），一项一个勾选和参数，SMA / EMA 可加多条，最多 4 个副图，对比模式只看回撤和滚动统计；每项有 (i)，公式见[看盘图层](#formula-watch-layers)；全部在浏览器里算，不加请求 | #118 |
 | 第十一批 R68（2026-12-16） | 看盘页改成一个图表面板：[模式图标](#watch-modes)（单图 / 对比 / 多图 / 多周期，键盘 1–4）、全屏（F）、记住上次的模式和区间、看盘时长按模式记（复盘页“按模式”一列）；个股页看盘视图用同一个面板 | #117 |
+| 第十一批 R71（2026-12-16） | 日线成交量入库：`market_daily_bars` 加 `volume`、`adjVolume`；`sync-bars` 用剩下的请求给旧日线补量，只写量、可断点续跑，一次补完用 `scripts/backfill-volume.mjs`；图表的点带成交量（拆股换算），周线 / 月线为区间之和；1 天 IEX 视图仍不显示成交量（[成交量](#market-volume)） | #120 |
 | 第十一批 R72（2026-12-16） | Tiingo Power 存储上限默认 6,000（`.env` 的 `TIINGO_MAX_STORED` 可改，30–20,000）；新代码回补按每小时封顶排队，一次补完；数据源状态加“存储占用”（[数据存储规则](#data-storage)） | #114 |
 | 项目改名 Keel（2026-12-16） | 仓库已脱离 OpenStock 的 fork 网络，改名 `ys123/keel`；README 开头按新名字 Keel 重写（做什么、不做什么、来历），致谢一节注明最初基于 OpenStock（AGPL-3.0）；界面标题、侧栏和登录页换成 Keel 标志（`components/brand/KeelLogo.tsx`、`app/icon.svg`），登录页去掉上游作者的推荐语；`package.json` 名字、镜像名改为 `ghcr.io/ys123/keel`、源代码链接改为 `github.com/ys123/keel`。容器名、数据库名和 `.env` 变量名不变（[部署](#dev-deploy)） | #116 |
 | 测试报告修复（2026-12-16） | 按 2026-12-15 测试报告：`/api/background` 在路由器上全部 403（来源校验拿服务器监听地址 0.0.0.0 比，现在和浏览器的 Host 比，`ALLOWED_ORIGINS` 可加）；下单卡读不到策略时不出卡、手填价偏离 ±10% 要确认、金额校验、清空后清掉图上限价；搜索恢复原版并区分失败和没结果；限价净效果只算计划内且在限价内的成交；窗口说明带日期；IBKR 定时任务和手动拉取分开、换汇出和转账入账、未入账记录可见；不存在的代码 404；时间统一新加坡时间；页面标题；看盘图骨架；移动端标签和表头；中文用词；关注中行高；`scripts/e2e-test-report.ts` | #115 |

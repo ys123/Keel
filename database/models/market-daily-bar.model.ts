@@ -14,6 +14,9 @@ export interface IMarketDailyBar {
     adjClose: number;
     divCash: number;
     splitFactor: number;
+    /** R71: shares traded that day, raw and split-adjusted. null on rows stored before R71 until the backfill reaches them. */
+    volume?: number | null;
+    adjVolume?: number | null;
     source: 'tiingo';
     fetchedAt: Date;
 }
@@ -29,6 +32,8 @@ const MarketDailyBarSchema = new Schema<IMarketDailyBar>(
         adjClose: { type: Number, required: true },
         divCash: { type: Number, default: 0 },
         splitFactor: { type: Number, default: 1 },
+        volume: { type: Number, default: null },
+        adjVolume: { type: Number, default: null },
         source: { type: String, enum: ['tiingo'], required: true },
         fetchedAt: { type: Date, required: true },
     },

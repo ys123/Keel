@@ -6,7 +6,7 @@
 // R30: the watch chart's one-day view also uses IEX intraday prices: GET /iex/{ticker}/prices?startDate=<New York
 // today>&resampleFreq=5min&columns=open,high,low,close, regular hours only (parsed in lib/chart/intraday.ts, fetched
 // by getTiingoIntraday). IEX is one exchange: prices close to the whole market, a small slice of its volume, so the
-// app shows no intraday volume. The stock pages draw their charts themselves (lib/chart, components/chart) from
+// app shows no intraday volume (B92). Daily rows carry the whole market's volume, stored since R71. The stock pages draw their charts themselves (lib/chart, components/chart) from
 // these bars; no chart is embedded from another site.
 
 import type { DailyBar } from '@/lib/market/daily-bars';
@@ -31,19 +31,25 @@ export type TiingoEodRow = {
     adjClose?: number;
     divCash?: number;
     splitFactor?: number;
+    /** R71: shares traded that day (all US exchanges), and the same restated for later splits. */
+    volume?: number;
+    adjVolume?: number;
 };
 
 export type TiingoPayout = { exDate: string; payDate: null; amount: number };
 
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// R71: a volume is a whole number of shares, 0 allowed (a halted day); anything else is "not sent" (null)
+const volumeOf = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : null);
 // "2026-12-03T00:00:00.000Z" -> "2026-12-03". Tiingo stamps each row with the exchange date at UTC midnight.
 const rowDate = (row: TiingoEodRow) => (typeof row?.date === 'string' ? row.date.slice(0, 10) : '');
 
 const rowsOf = (json: unknown): TiingoEodRow[] | null => (Array.isArray(json) ? (json as TiingoEodRow[]) : null);
 
 // Daily bars oldest first, one per date: raw (unadjusted) open, high, low and close, plus Tiingo's split- and
-// dividend-adjusted close, the cash dividend whose ex-date is that day and the split factor. A row without a high
+// dividend-adjusted close, the cash dividend whose ex-date is that day, the split factor and (R71) the day's volume,
+// raw and split-adjusted (null when the row has none). A row without a high
 // or low (rare, early history) takes them from its open and close. null = not a price list.
 export function barsFromTiingo(json: unknown, fetchedAt = new Date().toISOString()): DailyBar[] | null {
     const rows = rowsOf(json);
@@ -63,6 +69,8 @@ export function barsFromTiingo(json: unknown, fetchedAt = new Date().toISOString
             adjClose: positive(row.adjClose) ? row.adjClose : row.close,
             divCash: positive(row.divCash) ? row.divCash : 0,
             splitFactor: positive(row.splitFactor) ? row.splitFactor : 1,
+            volume: volumeOf(row.volume),
+            adjVolume: volumeOf(row.adjVolume),
             source: 'tiingo',
             fetchedAt,
         });

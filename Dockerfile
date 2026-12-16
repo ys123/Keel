@@ -46,6 +46,8 @@ COPY --from=build --chown=node:node /app/scripts/check-total-return.mjs ./script
 COPY --from=build --chown=node:node /app/lib/market/total-return-check.mjs ./lib/market/total-return-check.mjs
 COPY --from=build --chown=node:node /app/scripts/markup-window-check.mjs ./scripts/
 COPY --from=build --chown=node:node /app/lib/review/markup-window-check.mjs ./lib/review/markup-window-check.mjs
+COPY --from=build --chown=node:node /app/scripts/backfill-volume.mjs ./scripts/
+COPY --from=build --chown=node:node /app/lib/market/backfill-volume-loop.mjs ./lib/market/backfill-volume-loop.mjs
 USER node
 EXPOSE 3000
 # /api/health answers 200 without touching the database, so a slow MongoDB start doesn't mark the app unhealthy

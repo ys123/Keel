@@ -41,8 +41,8 @@ describe('tiingo parsers', () => {
         const at = '2026-12-04T22:00:00.000Z';
         const bars = barsFromTiingo([EOD[5], EOD[4], { date: 'bad', open: 1, close: 1 }, { ...EOD[3], open: 0 }], at);
         expect(bars).toEqual([
-            { date: '2026-11-20', open: 53.5, high: 55, low: 53, close: 54, adjClose: 54, divCash: 0.5, splitFactor: 1, source: 'tiingo', fetchedAt: at },
-            { date: '2026-12-03', open: 54.5, high: 56, low: 54, close: 55, adjClose: 55, divCash: 0, splitFactor: 1, source: 'tiingo', fetchedAt: at },
+            { date: '2026-11-20', open: 53.5, high: 55, low: 53, close: 54, adjClose: 54, divCash: 0.5, splitFactor: 1, volume: null, adjVolume: null, source: 'tiingo', fetchedAt: at },
+            { date: '2026-12-03', open: 54.5, high: 56, low: 54, close: 55, adjClose: 55, divCash: 0, splitFactor: 1, volume: null, adjVolume: null, source: 'tiingo', fetchedAt: at },
         ]);
         expect(barsFromTiingo({ detail: 'Not found.' })).toBeNull();
     });
