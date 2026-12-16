@@ -1,4 +1,4 @@
-# OpenStock（个人版）接口说明
+# Keel 接口说明
 
 页面上的读写都通过 Next.js server actions（`lib/actions/*`），不对外开放。对外的 HTTP 接口只有下面几个，都在 `app/api/` 下。除了 `/api/health`，每个接口要么需要登录会话，要么需要 `CRON_SECRET`。
 

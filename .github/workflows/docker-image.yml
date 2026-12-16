@@ -1,5 +1,5 @@
 # Builds the self-hosting image for linux/arm64 on GitHub's native arm64 runner (no QEMU emulation) and publishes
-# it to GitHub Container Registry as ghcr.io/ys123/openstock. The build needs no secrets (every variable is read at
+# it to GitHub Container Registry as ghcr.io/ys123/keel. The build needs no secrets (every variable is read at
 # runtime), so nothing private ends up in the image.
 # The image is built only after the CI checks (type check, lint, tests, build) pass for the same commit: the
 # `checks` job below runs ci.yml, and `publish` needs it. A failed check means no image is pushed.
@@ -37,7 +37,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           # ghcr.io names must be lowercase
-          images: ghcr.io/ys123/openstock
+          images: ghcr.io/ys123/keel
           tags: |
             type=ref,event=branch
             type=sha,format=short
