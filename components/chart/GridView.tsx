@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, List } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import SheetPopover from '@/components/ui/sheet-popover';
 import { GRID_RANGES, GRID_SIZES, GRID_SORTS, INDEX_SOURCES, isGridRange, isGridSort, parseSource, type GridLine, type GridRange, type GridSize, type GridSort, type IndexSource } from '@/lib/chart/grid';
 import type { GridSettings } from '@/lib/chart/watch-layout';
 import type { GridMenu, GridPage } from '@/lib/market/grid';
 import { shortcutFor } from '@/lib/chart/shortcuts';
+import { useNarrow } from '@/hooks/useNarrow';
 import { getGridPage } from '@/lib/background/client';
 import { cn } from '@/lib/utils';
 
@@ -19,24 +20,10 @@ const GridCellChart = dynamic(() => import('@/components/chart/GridCellChart'), 
 
 /** While a source is filling, the grid asks again this often (through /api/background). */
 export const GRID_POLL_MS = 8_000;
-/** Under this width the grid is always 2×2 (R73: no separate phone design). */
-export const NARROW_PX = 900;
 
 const pct = (x: number | null | undefined, digits = 1) => (x === null || x === undefined || !Number.isFinite(x) ? '—' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(digits)}%`);
 const money = (x: number | null) => (x === null ? '—' : x >= 1000 ? x.toFixed(0) : x.toFixed(2));
 
-function useNarrow() {
-    const [narrow, setNarrow] = useState(false);
-    useEffect(() => {
-        if (typeof window === 'undefined' || !window.matchMedia) return;
-        const mq = window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
-        const on = () => setNarrow(mq.matches);
-        on();
-        mq.addEventListener?.('change', on);
-        return () => mq.removeEventListener?.('change', on);
-    }, []);
-    return narrow;
-}
 
 export type GridViewProps = {
     settings: GridSettings;
@@ -50,11 +37,14 @@ export type GridViewProps = {
     onOpen: (symbol: string) => void;
     /** Tests: the page reader. */
     load?: (query: unknown) => Promise<GridPage | null>;
+    /** R80: the page a link asked for (from 0), and each page turned to, for the address bar. */
+    initialPage?: number;
+    onPage?: (page: number) => void;
 };
 
 /** R73: "Lots of Charts". 2×2, 3×3 or 4×4 small charts of a source's symbols, one page at a time, ordered by the period
  *  table (market_period_stats); ← → turn pages. Only the page shown carries bars. */
-export default function GridView({ settings, onSettings, line, fixedSource, height, full, onOpen, load = getGridPage }: GridViewProps) {
+export default function GridView({ settings, onSettings, line, fixedSource, height, full, onOpen, load = getGridPage, initialPage = 0, onPage }: GridViewProps) {
     const t = useTranslations('Watch.grid');
     const narrow = useNarrow();
     const source = fixedSource ?? settings.source;
@@ -63,9 +53,12 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
     const size: GridSize = narrow ? 2 : settings.size;
     // A new source, range, order or size starts at the first page
     const key = `${source}|${range}|${sort}|${settings.dir}|${size}|${line}`;
-    const [at, setAt] = useState({ key, page: 0 });
+    const [at, setAt] = useState({ key, page: initialPage });
     const page = at.key === key ? at.page : 0;
     const setPage = useCallback((p: number) => setAt({ key, page: p }), [key]);
+    const onPageRef = useRef(onPage);
+    onPageRef.current = onPage;
+    useEffect(() => { onPageRef.current?.(page); }, [page]);
     const [data, setData] = useState<GridPage | null>(null);
     const [failed, setFailed] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -234,15 +227,14 @@ export function SourceMenu({ source, menu, onChange }: { source: string; menu: G
         setEtf('');
     };
     return (
-        <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
+        <SheetPopover open={open} onOpenChange={setOpen} title={t('sourceButton', { source: label })} align="start" className="max-h-[70vh] w-80 overflow-auto p-1.5" data={{ 'source-menu': true }}
+            trigger={(
                 <button type="button" className="btn btn-ghost h-8 gap-1.5 border border-line px-2.5" data-source-button={source} aria-label={t('sourceButton', { source: label })}>
                     <List className="size-3.5" aria-hidden />
                     <span className="max-w-60 truncate text-[12.5px]">{label}</span>
                     <ChevronDown className="size-3.5 text-faint" aria-hidden />
                 </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="max-h-[70vh] w-80 overflow-auto p-1.5" data-source-menu>
+            )}>
                 <p className="px-2.5 pb-0.5 pt-1 text-[12px] font-semibold">{t('groups.index')}</p>
                 <ul role="menu" className="flex flex-col">
                     {(Object.keys(INDEX_SOURCES) as IndexSource[]).map((k) => {
@@ -267,8 +259,7 @@ export function SourceMenu({ source, menu, onChange }: { source: string; menu: G
                     {row('star', t('star'))}
                     {(menu?.lists ?? []).map((l) => row(`list:${l.id}`, `${l.name} · ${l.count}`))}
                 </ul>
-            </PopoverContent>
-        </Popover>
+        </SheetPopover>
     );
 }
 

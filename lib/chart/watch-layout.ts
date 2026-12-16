@@ -85,7 +85,8 @@ function parseGrid(v: unknown): GridSettings {
     const source = typeof g.source === 'string' && /^[a-z]+(:[A-Za-z0-9._-]{1,40})?$/.test(g.source) ? g.source : DEFAULT_GRID.source;
     const sort = typeof g.sort === 'string' && KEY.test(g.sort) ? g.sort : DEFAULT_GRID.sort;
     const size = g.size === 2 || g.size === 3 || g.size === 4 ? g.size : DEFAULT_GRID.size;
-    const range = typeof g.range === 'string' && KEY.test(g.range) ? g.range : DEFAULT_GRID.range;
+    // R80: grid ranges start with a digit ('1y', '10y', '3m'); KEY (a letter first) dropped every one but 'mtd' / 'qtd' / 'ytd'
+    const range = typeof g.range === 'string' && /^[a-z0-9]{2,6}$/.test(g.range) ? g.range : DEFAULT_GRID.range;
     return { source, sort, dir: g.dir === 'asc' ? 'asc' : 'desc', size, range };
 }
 

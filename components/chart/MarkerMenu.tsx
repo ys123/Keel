@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Flag } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import SheetPopover from '@/components/ui/sheet-popover';
 import InfoTip from '@/components/ui/info-tip';
 import { MARKER_KINDS, markerShown, type MarkerToggle } from '@/lib/chart/watch-tools';
 
@@ -12,13 +12,12 @@ export default function MarkerMenu({ markers, onChange }: { markers: Record<stri
     const t = useTranslations('Watch.markers');
     const on = MARKER_KINDS.filter((k) => markerShown(markers, k)).length;
     return (
-        <Popover>
-            <PopoverTrigger asChild>
+        <SheetPopover title={t('title')} align="start" className="w-56 p-2" data={{ 'markers-menu': true }}
+            trigger={(
                 <button type="button" className="btn btn-ghost h-6 gap-1 px-1.5 text-[11.5px]" data-markers-button>
                     <Flag className="size-3" aria-hidden />{t('button')} · {on}
                 </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-56 p-2" data-markers-menu>
+            )}>
                 <p className="mb-1 flex items-center gap-1 text-[12.5px] font-semibold">{t('title')}<InfoTip label={t('title')} guide="watch-tools">{t('info')}</InfoTip></p>
                 <ul className="flex flex-col gap-0.5 text-[12.5px]">
                     {MARKER_KINDS.map((k: MarkerToggle) => (
@@ -31,7 +30,6 @@ export default function MarkerMenu({ markers, onChange }: { markers: Record<stri
                         </li>
                     ))}
                 </ul>
-            </PopoverContent>
-        </Popover>
+        </SheetPopover>
     );
 }

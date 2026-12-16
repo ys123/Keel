@@ -16,6 +16,9 @@ export type DrawingsApi = {
     clear: () => void;
 };
 
+/** R80: a text note carries the address it was written on (the review page links back to that view). */
+const withView = (d: Drawing) => (d.kind === 'text' && typeof window !== 'undefined' ? { ...d, view: `${window.location.pathname}${window.location.search}` } : d);
+
 type Fns = { get: typeof getWatchDrawings; save: typeof saveWatchDrawing; del: typeof deleteWatchDrawing; clear: typeof clearWatchDrawings };
 const DEFAULT_FNS: Fns = { get: getWatchDrawings, save: saveWatchDrawing, del: deleteWatchDrawing, clear: clearWatchDrawings };
 
@@ -36,7 +39,7 @@ export function useDrawings(symbol: string, initial: Drawing[] = [], fns: Fns = 
         setNote(null);
         const before = items.current;
         set(symbol, [...before, d]);
-        fns.save(d).then((r) => {
+        fns.save(withView(d)).then((r) => {
             if (r.ok) return;
             setState((cur) => ({ ...cur, items: cur.items.filter((x) => x.id !== d.id) }));
             setNote(r.reason === 'full' ? 'full' : 'failed');
@@ -47,7 +50,7 @@ export function useDrawings(symbol: string, initial: Drawing[] = [], fns: Fns = 
         const prev = items.current.find((x) => x.id === d.id);
         set(symbol, items.current.map((x) => (x.id === d.id ? d : x)));
         const undo = () => { if (prev) setState((cur) => ({ ...cur, items: cur.items.map((x) => (x.id === d.id ? prev : x)) })); setNote('failed'); };
-        fns.save(d).then((r) => { if (!r.ok) undo(); }, undo);
+        fns.save(withView(d)).then((r) => { if (!r.ok) undo(); }, undo);
     };
     const remove = (id: string) => {
         setNote(null);

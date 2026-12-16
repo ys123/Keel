@@ -99,6 +99,8 @@ export function logicalToDate(dates: readonly string[], logical: number): string
 
 export type XY = { x: number; y: number };
 export const HIT_PX = 6;
+/** R80: on a touch screen an end point is grabbed within 12 px (a 24 px target). */
+export const TOUCH_POINT_PX = 12;
 
 export function distToSegment(p: XY, a: XY, b: XY, ray = false): number {
     const dx = b.x - a.x;
@@ -111,10 +113,10 @@ export function distToSegment(p: XY, a: XY, b: XY, ray = false): number {
 
 /** What the pointer is on: an end point (to drag it), the shape (to move it), or nothing. `xy` are the drawing's
  *  points in pixels (null when off the chart); hline / vline use the pointer's own other coordinate. */
-export function hitTest(d: Drawing, xy: (XY | null)[], p: XY, extra: { fibYs?: number[]; textBox?: { w: number; h: number } } = {}): { part: 'point'; index: number } | { part: 'body' } | null {
+export function hitTest(d: Drawing, xy: (XY | null)[], p: XY, extra: { fibYs?: number[]; textBox?: { w: number; h: number }; pointPx?: number } = {}): { part: 'point'; index: number } | { part: 'body' } | null {
     for (let i = 0; i < xy.length; i++) {
         const q = xy[i];
-        if (q && d.kind !== 'hline' && d.kind !== 'vline' && d.kind !== 'text' && Math.hypot(p.x - q.x, p.y - q.y) <= HIT_PX + 2) return { part: 'point', index: i };
+        if (q && d.kind !== 'hline' && d.kind !== 'vline' && d.kind !== 'text' && Math.hypot(p.x - q.x, p.y - q.y) <= (extra.pointPx ?? HIT_PX + 2)) return { part: 'point', index: i };
     }
     const [a, b] = xy;
     switch (d.kind) {

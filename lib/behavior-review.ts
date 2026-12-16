@@ -8,10 +8,11 @@ import { nowInNewYork } from '@/lib/nyse-calendar';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { basketAt } from '@/lib/policy';
 import { readPolicyVersions } from '@/lib/policy-store';
+import { parseView } from '@/lib/chart/watch-url';
 import { sessionMode, watchWeeks, type WatchWeek } from '@/lib/watch';
 import { roleAccount } from '@/lib/portfolio';
 
-export type WatchNote = { id: string; at: string; symbol: string; time: string; text: string };
+export type WatchNote = { id: string; at: string; symbol: string; time: string; text: string; view: string | null };
 export type BehaviorReview = { blocks: Block[]; summary: ReturnType<typeof summarize>; since: number | null; watch: WatchWeek[]; notes: WatchNote[] };
 export const MAX_NOTES_SHOWN = 50;
 
@@ -71,8 +72,8 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
     });
     // R70: the notes written on watch charts, newest first
     const notes: WatchNote[] = rows.filter((r) => r.type === 'watch_note').reverse().slice(0, MAX_NOTES_SHOWN).map((r) => {
-        const d = (r.data ?? {}) as { symbol?: unknown; time?: unknown; text?: unknown };
-        return { id: String(r.ref ?? ''), at: new Date(r.at).toISOString(), symbol: String(d.symbol ?? ''), time: String(d.time ?? ''), text: String(d.text ?? '') };
+        const d = (r.data ?? {}) as { symbol?: unknown; time?: unknown; text?: unknown; view?: unknown };
+        return { id: String(r.ref ?? ''), at: new Date(r.at).toISOString(), symbol: String(d.symbol ?? ''), time: String(d.time ?? ''), text: String(d.text ?? ''), view: parseView(d.view) };
     });
     return { blocks, summary: summarize(blocks), since, watch, notes };
 }

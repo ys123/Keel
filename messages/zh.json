@@ -1133,7 +1133,8 @@
       "gallery": "多周期"
     },
     "watchNotes": "看盘备注",
-    "watchNotesNone": "还没有看盘备注。在看盘页用“文字”工具在图上写一句，就会列在这里。"
+    "watchNotesNone": "还没有看盘备注。在看盘页用“文字”工具在图上写一句，就会列在这里。",
+    "watchNoteView": "打开当时的视图 ↗"
   },
   "FocusMode": {
     "label": "专注模式",
@@ -1482,7 +1483,6 @@
     "withholdingLink": "去个人资料核对",
     "source": "Tiingo 日线 · 截至 {date} 收盘",
     "sourceStale": "Tiingo 日线 · 截至 {date} 收盘（落后于最近一个交易日）",
-    "watchSub": "看盘 · 长周期 · Tiingo 日线",
     "viewLabel": "视图",
     "viewPlan": "决策",
     "viewWatch": "看盘",
@@ -1535,7 +1535,7 @@
   "Market": {
     "metaTitle": "看盘",
     "title": "看盘",
-    "sub": "长周期走势和对比。这里只看，不下单，也不做提醒和推送。",
+    "sub": "长周期走势、指标、画线和多图。这里只看，不下单，也不做提醒和推送。",
     "search": "搜索代码",
     "recent": "最近看过",
     "recentNone": "还没有看过的代码。",
@@ -1544,7 +1544,12 @@
       "text": "过去 4 周看盘后出现了计划外操作，要不要把看盘页也放进专注模式？",
       "yes": "是",
       "no": "不用"
-    }
+    },
+    "results": "搜索结果",
+    "searching": "正在搜索…",
+    "searchFailed": "搜索失败，稍后再试。",
+    "noMatch": "没有找到“{query}”。",
+    "recentHint": "开始打字就变成搜索结果"
   },
   "InfoTip": {
     "label": "说明：{label}",
@@ -1811,7 +1816,8 @@
       "full": "{symbol} 已经有 200 条，先删掉一些再画",
       "failed": "没存上，再试一次",
       "notePlaceholder": "写一句备注，回车保存",
-      "info": "画在哪条线上（税后 / 税前 / 价格）就只在那条线上显示。文字备注会进复盘页“看盘”区块。每个代码最多 200 条。"
+      "info": "画在哪条线上（税后 / 税前 / 价格）就只在那条线上显示。文字备注会进复盘页“看盘”区块。每个代码最多 200 条。",
+      "button": "画线"
     },
     "measure": {
       "change": "涨跌",
@@ -1862,8 +1868,7 @@
     "ratio": {
       "button": "比值",
       "hint": "画一条 A ÷ B（税后总回报），起点 = 1.00；往上 = 前一个跑赢",
-      "twoOnly": "恰好对比 2 个代码时才能看比值",
-      "note": "税后总回报之比，起点 = 1.00；只是相对强弱的读数，不进复盘统计"
+      "twoOnly": "恰好对比 2 个代码时才能看比值"
     },
     "gallery": {
       "d1y": "1 年 · 日线",
@@ -1968,6 +1973,45 @@
       "nextPage": "下一页",
       "lastPage": "末页",
       "shown": "第 {first}–{last} 个，共 {total} 个"
+    },
+    "shortcuts": {
+      "button": "快捷键",
+      "title": "快捷键",
+      "typing": "在输入框里打字时不响应。",
+      "groups": {
+        "modes": "模式",
+        "drawing": "画线",
+        "grid": "多图",
+        "other": "其他"
+      },
+      "actions": {
+        "mode_single": "单图",
+        "mode_compare": "对比",
+        "mode_grid": "多图",
+        "mode_gallery": "多周期",
+        "fullscreen": "全屏 / 退出全屏",
+        "escape": "退出全屏、取消正在画的线或测量",
+        "delete": "删除选中的线",
+        "measure": "测量（再按一次关）",
+        "dataWindow": "数据窗口开关",
+        "pagePrev": "上一页",
+        "pageNext": "下一页",
+        "pageFirst": "首页",
+        "pageLast": "末页",
+        "help": "本列表"
+      }
+    },
+    "caption": {
+      "compare": "对比 · 起点归一到 0%",
+      "ratio": "比值 A ÷ B · 起点 = 1.00",
+      "withholding": "{w}% 预扣",
+      "ledger": "{n} 笔按账本",
+      "source": "Tiingo 日线截至 {date} 收盘",
+      "stale": "（落后于最近一个交易日）",
+      "label": "图表口径",
+      "priceInfo": "价格：Tiingo 日线收盘价（拆股已调整），不含分配。",
+      "ratioInfo": "两边税后总回报之比，只用两边都交易的日子，可见区间第一天 = 1.00；往上 = 前一个跑赢。只是相对强弱的读数，不进复盘统计。",
+      "where": "预扣率在个人资料里改；有账本记录的分配按实际到账算。"
     }
   },
   "WatchLayers": {

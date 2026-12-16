@@ -12,10 +12,12 @@
 // - B292: a stock's "Owners & peers" tab (R77) shows the stored 13F holders and peers; a peer opens its watch view
 // - R73 (B284, B286 in a browser; E2E_POWER=1 runs the server on a fake Power key so the index source opens): an index
 //   source's grid from seeded holdings and period stats, "ready n / N", → to page 2, a click opens the single chart
+// - R80: B303 one caption line, B304 ?, B306 recent in the search box, B307 390 / 820 wide, B308 a link's view
+// - GUIDE (only with E2E_ONLY=GUIDE, scripts/guide-screenshots.mjs): the user guide's six watch-page pictures
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 import { MongoClient, type Db } from 'mongodb';
 import { chromium, type BrowserContext, type Page } from 'playwright';
@@ -29,7 +31,7 @@ const UNSET = ['FINNHUB_API_KEY', 'FINNHUB_API_KEYS', 'NEXT_PUBLIC_FINNHUB_API_K
 const ONLY = (process.env.E2E_ONLY ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 type Ctx = { page: Page; context: BrowserContext; db: Db; userId: string; width: number; problems: string[]; shot: (name: string) => Promise<void> };
-type Check = { id: string; widths: number[]; run: (c: Ctx) => Promise<void> };
+type Check = { id: string; widths: number[]; height?: number; run: (c: Ctx) => Promise<void> };
 
 async function waitForServer(url: string, timeoutMs = 60_000) {
     const until = Date.now() + timeoutMs;
@@ -289,6 +291,120 @@ const CHECKS: Check[] = [
         },
     },
     {
+        // R80 in a browser: B303 one line under the chart, B306 the recent list in the search box, B308 a link's view
+        // (not saved; the address follows the view), B307 at 390 and 820 wide: no sideways scroll, the layers sheet
+        // and the drawing button work
+        id: 'R80', widths: [1280, 820, 390], run: async ({ page, db, userId, width, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI' });
+            if (width === 1280) {
+                await openMarket(page, '?s=QQQ&mode=grid&range=10y');
+                const mode = await page.locator('[data-chart="watch"]').getAttribute('data-watch-mode');
+                if (mode !== 'grid') problems.push(`B308: the link opened ${mode}, not the grid`);
+                const grid = await page.locator('[data-grid-range]').first().getAttribute('data-grid-range').catch(() => null);
+                const pressed = await page.locator('[aria-pressed="true"]', { hasText: '10 年' }).count();
+                if (grid !== '10y' && !pressed) problems.push(`B308: grid range ${grid}`);
+                await page.waitForTimeout(900);
+                const stored = (await db.collection('user_prefs').findOne({ userId }))?.watchLayout as { mode?: string } | undefined;
+                if (stored?.mode !== 'single') problems.push(`B308: opening a link changed the stored mode to ${stored?.mode}`);
+                await page.keyboard.press('2');
+                await page.waitForTimeout(300);
+                if (!page.url().includes('mode=compare')) problems.push(`B308: the address did not follow the mode: ${page.url()}`);
+                await openMarket(page);
+                if (await page.locator('[data-recent]').count()) problems.push('B306: the recently viewed row is still on the page');
+                await page.click('[data-market-search-input]');
+                const menu = await page.locator('[data-market-search-menu]').getAttribute('data-market-search-menu').catch(() => null);
+                if (menu !== 'recent') problems.push(`B306: focused empty search shows ${menu}`);
+                await page.keyboard.press('Escape');
+                await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+                const captions = await page.locator('[data-caption]').count();
+                if (captions !== 1) problems.push(`B303: ${captions} caption lines`);
+                await page.keyboard.press('?');
+                if (!(await page.locator('[data-shortcuts-sheet]').count())) problems.push('B304: ? did not open the shortcut list');
+                await shot('r80-shortcuts');
+                await page.keyboard.press('Escape');
+                // B302: the guide shows its watch-page pictures, each captioned as demo data
+                await page.goto(`${BASE}/guide#watch-layers`, { waitUntil: 'networkidle' });
+                const imgs = await page.$$eval('[data-guide-img] img', (els) => els.map((e) => ({ ok: (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0, alt: e.getAttribute('alt') ?? '' })));
+                if (imgs.length < 6) problems.push(`B302: ${imgs.length} pictures in the guide`);
+                for (const i of imgs) if (!i.ok || !i.alt.includes('示例数据')) problems.push(`B302: picture "${i.alt}" ${i.ok ? '' : 'did not load'}`);
+                return;
+            }
+            await openMarket(page);
+            const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            if (over > 1) problems.push(`B307@${width}: ${over}px sideways scroll`);
+            await page.click('[data-layers-button]');
+            await page.waitForSelector('[data-layers-menu][data-sheet]', { timeout: 5_000 }).catch(() => problems.push(`B307@${width}: the layers sheet did not open`));
+            await page.locator('[data-layers-menu] [data-layer-toggle="sma"]').first().check().catch(() => problems.push(`B307@${width}: could not tick SMA`));
+            await shot('r80-layers-sheet');
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(300);
+            await page.click('[data-draw-toggle]').catch(() => problems.push(`B307@${width}: no drawing button`));
+            if (!(await page.locator('[data-draw-toolbar] [data-tool="trend"]').count())) problems.push(`B307@${width}: the drawing button did not show the tools`);
+            await shot('r80-narrow');
+        },
+    },
+    {
+        // R80 (B302): the user guide's six watch-page pictures, demo data, 1280 wide at 2×, WebP ≤ 300 KB, into
+        // public/guide/ (GUIDE_OUT). Only with E2E_ONLY=GUIDE (scripts/guide-screenshots.mjs).
+        id: 'GUIDE', widths: [1280], height: 1500, run: async ({ page, db, userId, problems }) => {
+            const out = process.env.GUIDE_OUT || 'public/guide';
+            mkdirSync(out, { recursive: true });
+            const sharp = (await import('sharp')).default;
+            const save = async (name: string, png: Buffer) => {
+                let q = 82;
+                let webp = await sharp(png).webp({ quality: q }).toBuffer();
+                while (webp.length > 300 * 1024 && q > 40) { q -= 10; webp = await sharp(png).webp({ quality: q }).toBuffer(); }
+                if (webp.length > 300 * 1024) problems.push(`GUIDE: ${name} is ${Math.round(webp.length / 1024)} KB`);
+                writeFileSync(`${out}/${name}.webp`, webp);
+                console.log(`[batch11] ${out}/${name}.webp ${Math.round(webp.length / 1024)} KB`);
+            };
+            const panel = () => page.locator('[data-chart="watch"]');
+            const six = [
+                { uid: 'sma-1', kind: 'sma', params: { n: 50 } }, { uid: 'bollinger-1', kind: 'bollinger', params: { n: 20, k: 2 } }, { uid: 'range52-1', kind: 'range52', params: { n: 252 } },
+                { uid: 'drawdown-1', kind: 'drawdown', params: {} }, { uid: 'rsi-1', kind: 'rsi', params: { n: 14 } }, { uid: 'macd-1', kind: 'macd', params: { fast: 12, slow: 26, signal: 9 } },
+            ];
+            const bars = await db.collection('market_daily_bars').find({ symbol: 'QQQI' }, { projection: { date: 1, close: 1 } }).sort({ date: 1 }).toArray();
+            const at = (i: number) => bars[Math.max(0, Math.min(bars.length - 1, i))];
+            await db.collection('watch_drawings').deleteMany({ userId });
+            await db.collection('watch_drawings').insertMany([
+                { userId, drawingId: 'dguide1', symbol: 'QQQI', kind: 'trend', basis: 'post', points: [{ time: at(40).date, price: at(40).close }, { time: at(220).date, price: at(220).close }] },
+                { userId, drawingId: 'dguide2', symbol: 'QQQI', kind: 'text', basis: 'post', points: [{ time: at(150).date, price: at(150).close * 1.05 }], text: '示例备注' },
+            ]);
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', layers: six });
+            await openMarket(page);
+            await page.waitForSelector('[data-pane-label="macd"]', { timeout: 15_000 });
+            await page.waitForTimeout(600);
+            await save('watch-single', await panel().screenshot());
+            await page.click('[data-layers-button]');
+            await page.waitForSelector('[data-layers-menu]');
+            await page.waitForTimeout(400);
+            await save('watch-layers', await page.screenshot());
+            await page.keyboard.press('Escape');
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await page.click('[data-fullscreen-button]');
+            await page.waitForTimeout(1_200);
+            await save('watch-fullscreen', await page.screenshot());
+            await page.keyboard.press('Escape');
+            await page.setViewportSize({ width: 1280, height: 1500 });
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'compare', compare: ['QQQI', 'QQQ'], ratio: true });
+            await openMarket(page);
+            await page.waitForSelector('[data-ratio-title]', { timeout: 15_000 }).catch(() => problems.push('GUIDE: no ratio chart'));
+            await page.waitForTimeout(500);
+            await save('watch-compare', await panel().screenshot());
+            await seedGrid(db, 2);
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'iwm', sort: 'ret', dir: 'desc', size: 3, range: '1y' } });
+            await openMarket(page);
+            await page.waitForSelector('[data-grid-cell]', { timeout: 20_000 }).catch(() => problems.push('GUIDE: no grid cells (run with E2E_POWER=1)'));
+            await page.waitForTimeout(1_000);
+            await save('watch-grid', await panel().screenshot());
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'gallery', symbol: 'QQQI', layers: [six[0]] });
+            await openMarket(page);
+            await page.locator('[data-gallery-pane="mAll"] canvas').first().waitFor({ timeout: 15_000 });
+            await page.waitForTimeout(600);
+            await save('watch-gallery', await panel().screenshot());
+        },
+    },
+    {
         id: 'B266', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
             await seedTenYears(db);
             const layers = [
@@ -340,12 +456,12 @@ async function main(extra: Check[] = []) {
     const server = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT), '-H', '127.0.0.1'], { env, stdio: 'ignore', detached: true });
     const problems: string[] = [];
     const browser = await chromium.launch();
-    const checks = [...CHECKS, ...extra].filter((c) => !ONLY.length || ONLY.includes(c.id));
+    const checks = [...CHECKS, ...extra].filter((c) => (!ONLY.length && c.id !== 'GUIDE') || ONLY.includes(c.id));
     try {
         await waitForServer(`${BASE}/sign-in`);
         for (const check of checks) {
             for (const width of check.widths) {
-                const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : width < 1000 ? 1180 : 900 }, locale: 'zh-CN', timezoneId: 'Asia/Singapore', deviceScaleFactor: 2 });
+                const context = await browser.newContext({ viewport: { width, height: check.height ?? (width < 600 ? 844 : width < 1000 ? 1180 : 900) }, locale: 'zh-CN', timezoneId: 'Asia/Singapore', deviceScaleFactor: 2 });
                 await context.route(() => true, (route) => (new URL(route.request().url()).origin !== BASE ? route.fulfill({ status: 204, body: '' }) : route.continue()));
                 const page = await context.newPage();
                 const errors: string[] = [];

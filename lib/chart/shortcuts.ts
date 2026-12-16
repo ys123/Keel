@@ -26,7 +26,11 @@ export const SHORTCUTS: Shortcut[] = [
     { keys: ['ArrowRight'], label: '→', action: 'pageNext', group: 'grid' },
     { keys: ['Home'], label: 'Home', action: 'pageFirst', group: 'grid' },
     { keys: ['End'], label: 'End', action: 'pageLast', group: 'grid' },
+    // R80: this list as a sheet (the keyboard button at the toolbar's end does the same)
+    { keys: ['?'], label: '?', action: 'help', group: 'other' },
 ];
+
+export const SHORTCUT_GROUPS: ShortcutGroup[] = ['modes', 'drawing', 'grid', 'other'];
 
 /** Whether a key press belongs to the page and not to a field being typed in. */
 export function isTyping(target: EventTarget | null): boolean {

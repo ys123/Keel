@@ -79,6 +79,13 @@ function components(markdown: string): Components {
             const external = !!href && /^https?:/.test(href);
             return <a href={href} className="text-brand-ink underline-offset-2 hover:underline" {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>;
         },
+        // R80: screenshots in the guide: full width at most, rounded, a click opens the picture itself
+        img: ({ src, alt }) => (typeof src === 'string' && src.startsWith('/guide/') ? (
+            <a href={src} target="_blank" rel="noopener" className="my-4 block" data-guide-img>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a static file under public/guide, shown as is */}
+                <img src={src} alt={alt ?? ''} loading="lazy" className="h-auto max-w-full rounded-lg border border-line" />
+            </a>
+        ) : null),
         code: ({ children }) => <code className="mono rounded bg-hover px-1 py-0.5 text-[0.88em] text-foreground">{children}</code>,
         pre: ({ children }) => <pre className="card my-4 overflow-x-auto p-4 text-[13px] [&_code]:bg-transparent [&_code]:p-0">{children}</pre>,
         ul: ({ node, children }: React.ComponentProps<'ul'> & ExtraProps) => {

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Layers, Plus, Settings2 } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import SheetPopover from '@/components/ui/sheet-popover';
 import InfoTip from '@/components/ui/info-tip';
 import {
     COMPARE_KINDS, LAYERS, LAYER_BY_KIND, LAYER_COLORS, MAX_PANES, canAdd, newLayer, paramText, paramsOf, validParam, type LayerGroup, type LayerOut,
@@ -94,21 +94,20 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
     };
 
     return (
-        <Popover onOpenChange={(o) => { if (!o) { setNote(null); setGear(null); } }}>
-            <PopoverTrigger asChild>
+        <SheetPopover onOpenChange={(o) => { if (!o) { setNote(null); setGear(null); } }} title={t('title')} align="end" className="w-[min(92vw,960px)] p-3" data={{ 'layers-menu': true }}
+            trigger={(
                 <button type="button" className="btn btn-ghost h-7 gap-1 border border-line px-2" data-layers-button aria-label={t('buttonLabel', { n: shown.length })}>
                     <Layers className="size-3.5" aria-hidden />
                     <span>{t('button', { n: shown.length })}</span>
                 </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-[min(92vw,960px)] p-3" data-layers-menu>
+            )}>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                     <p className="text-[13px] font-semibold">{t('title')}</p>
                     {templates && <span className="ms-auto"><TemplateBar {...templates} /></span>}
                 </div>
                 {note && <p className="mb-2 rounded-md bg-warn/10 px-2 py-1 text-[12px] text-warn" role="alert" data-layers-note>{note}</p>}
                 {compare && <p className="mb-2 text-[12px] text-muted-foreground" data-compare-only>{t('compareOnly')}</p>}
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 min-[900px]:grid-cols-2 lg:grid-cols-4">
                     {GROUPS.map((g) => (
                         <section key={g} aria-label={t(`groups.${g}`)} className="min-w-0">
                             <h3 className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-faint">{t(`groups.${g}`)}</h3>
@@ -149,8 +148,7 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
                     ))}
                 </div>
                 <p className="mt-2 text-[11.5px] text-faint">{t('foot')}</p>
-            </PopoverContent>
-        </Popover>
+        </SheetPopover>
     );
 }
 

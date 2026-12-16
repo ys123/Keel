@@ -8,7 +8,7 @@ import {
 import type { ChartSpec, LineKind, MarkerKind, PriceLineSpec } from '@/lib/chart/spec';
 import { LAYER_COLORS, PANE_HEIGHT, drawsPane, type LayerLine, type LayerOut } from '@/lib/chart/layers';
 import { measure } from '@/lib/chart/watch-tools';
-import { hitTest, logicalToDate, newDrawingId, pointsOf, shifted, snapPrice, type DrawPoint, type DrawTool, type Drawing, type DrawingKind, type XY } from '@/lib/chart/drawings';
+import { TOUCH_POINT_PX, hitTest, logicalToDate, newDrawingId, pointsOf, shifted, snapPrice, type DrawPoint, type DrawTool, type Drawing, type DrawingKind, type XY } from '@/lib/chart/drawings';
 import type { Basis } from '@/lib/chart/spec';
 import { DrawingsPrimitive } from '@/components/chart/drawing-primitive';
 import { cn } from '@/lib/utils';
@@ -314,12 +314,12 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         const d = drawRef.current!;
         return { id: newDrawingId(), symbol: d.symbol, kind, basis: d.basis, points, ...(text ? { text } : {}) };
     };
-    const hitAt = (x: number, y: number) => {
+    const hitAt = (x: number, y: number, touch = false) => {
         const p = prim.current;
         if (!p) return null;
         for (let i = p.items.length - 1; i >= 0; i--) {
             const d = p.items[i];
-            const h = hitTest(d, d.points.map((q) => p.toXY(q)), { x, y }, { fibYs: p.fibYs(d), textBox: d.text ? { w: p.textWidth(d.text), h: 16 } : undefined });
+            const h = hitTest(d, d.points.map((q) => p.toXY(q)), { x, y }, { fibYs: p.fibYs(d), textBox: d.text ? { w: p.textWidth(d.text), h: 16 } : undefined, pointPx: touch ? TOUCH_POINT_PX : undefined });
             if (h) return { d, h };
         }
         return null;
@@ -332,7 +332,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         const { x, y } = local(e);
         if (!inMain(y)) return;
         if (d.tool === 'select') {
-            const hit = hitAt(x, y);
+            const hit = hitAt(x, y, e.pointerType === 'touch');
             p.selected = hit?.d.id ?? null;
             if (hit) {
                 chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });

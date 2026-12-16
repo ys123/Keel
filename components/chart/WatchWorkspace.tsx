@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, Columns3, PanelRight, GitCompareArrows, LayoutGrid, Maximize2, Minimize2, Square, X, type LucideIcon } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ChevronDown, Columns3, PanelRight, PenLine, GitCompareArrows, LayoutGrid, Maximize2, Minimize2, Square, X, type LucideIcon } from 'lucide-react';
+import SheetPopover from '@/components/ui/sheet-popover';
 import ChartBoundary from '@/components/chart/ChartBoundary';
 import StatsTable from '@/components/chart/StatsTable';
 import GridView from '@/components/chart/GridView';
@@ -14,6 +14,8 @@ import type { ChartLayer, DrawProps } from '@/components/chart/PriceChart';
 import DrawToolbar from '@/components/chart/DrawToolbar';
 import DataWindow, { type DataWindowPoint } from '@/components/chart/DataWindow';
 import MarkerMenu from '@/components/chart/MarkerMenu';
+import ShortcutSheet from '@/components/chart/ShortcutSheet';
+import ChartCaption from '@/components/chart/ChartCaption';
 import SeasonalityCard from '@/components/chart/SeasonalityCard';
 import { applyTemplate, markerShown, type WatchTemplate } from '@/lib/chart/watch-tools';
 import { deleteWatchTemplate, saveWatchTemplate } from '@/lib/background/client';
@@ -32,8 +34,10 @@ import { resample, type Interval } from '@/lib/chart/series';
 import type { WatchData } from '@/lib/chart/store';
 import { WATCH_MODES, WATCH_RANGE_KEYS, type LayerSetting, type WatchLayout, type WatchMode, type WatchRangeKey } from '@/lib/chart/watch-layout';
 import { shortcutFor } from '@/lib/chart/shortcuts';
+import { queryOf } from '@/lib/chart/watch-url';
 import { useWatchLayout } from '@/hooks/useWatchLayout';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { useNarrow } from '@/hooks/useNarrow';
 import { cn } from '@/lib/utils';
 import { getFundamentalSeries, getWatchData } from '@/lib/background/client';
 
@@ -68,15 +72,14 @@ export function ModeMenu({ mode, modes, onChange }: { mode: WatchMode; modes: re
     const [open, setOpen] = useState(false);
     const Icon = MODE_ICONS[mode];
     return (
-        <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
+        <SheetPopover open={open} onOpenChange={setOpen} title={t('modeLabel')} align="start" className="w-80 p-1.5" data={{ 'mode-menu': true }}
+            trigger={(
                 <button type="button" className="btn btn-ghost h-8 gap-1.5 border border-line px-2.5" aria-label={t('modeButton', { mode: t(`modes.${mode}.name`) })} data-mode-button={mode}>
                     <Icon className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">{t(`modes.${mode}.name`)}</span>
                     <ChevronDown className="size-3.5 text-faint" aria-hidden />
                 </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-80 p-1.5" data-mode-menu>
+            )}>
                 <ul role="menu" aria-label={t('modeLabel')} className="flex flex-col gap-0.5">
                     {modes.map((m) => {
                         const MIcon = MODE_ICONS[m];
@@ -96,8 +99,7 @@ export function ModeMenu({ mode, modes, onChange }: { mode: WatchMode; modes: re
                     })}
                 </ul>
                 <p className="px-2.5 pb-1 pt-1.5 text-[11.5px] text-faint">{t('modeFoot')}</p>
-            </PopoverContent>
-        </Popover>
+        </SheetPopover>
     );
 }
 
@@ -112,6 +114,8 @@ export type WatchWorkspaceProps = {
     layout: WatchLayout;
     /** Persist changes to user_prefs.watchLayout (R80: false when the URL carries its own view). */
     persist?: boolean;
+    /** R80: the grid page a link asked for (from 0). */
+    gridPage?: number;
     /** The ETF holdings tab on a fund's stock page. */
     holdings?: ReactNode;
     /** R77: a company's 13F holders and peers tab on a stock's page (not a fund). */
@@ -136,7 +140,7 @@ type Funds = Record<string, FundamentalsResult | undefined>;
 // interval, line type and full screen at the top right, the chart under it. The same component on /market and on a
 // stock page's watch view. Only the watch page: the decision chart (DecisionChart) gets none of this (B260). Still no
 // limit, order card, order link, alert or notification here (R30, B294).
-export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, ownership, save, refs: refsInit = [], drawings: drawingsInit, templates: templatesInit = [], fundamentals: fundInit }: WatchWorkspaceProps) {
+export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, ownership, save, refs: refsInit = [], drawings: drawingsInit, templates: templatesInit = [], fundamentals: fundInit, gridPage }: WatchWorkspaceProps) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const locale = useLocale();
@@ -159,7 +163,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     // The compared symbols (the first is the stock page's own); the single chart's symbol: the stock page's own, on
     // /market the one picked there, else the first compared one
     const [compare, setCompare] = useState<WatchData[]>(() => peers.filter((p) => p.symbol !== data.symbol).slice(0, MAX_COMPARE - 1));
-    const [single, setSingle] = useState<WatchData>(singleData ?? data);
+    const [single, setSingle] = useState<WatchData>(() => singleData ?? [data, ...peers].find((d) => d.symbol === initial.symbol) ?? data);
     // R70: the single chart's drawings and the tool picked
     const drawings = useDrawings(single.symbol, drawingsInit);
     const [tool, setTool] = useState<DrawTool>('select');
@@ -200,13 +204,24 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
         }, () => {}).finally(() => setOpening(null));
     }, [context, router, drawings, update]);
 
-    // Keyboard: 1–4 modes, F full screen (lib/chart/shortcuts.ts); never while typing in a field
+    // R80: /market's address follows the view (history.replaceState: no history entries pile up, no server round trip)
+    const [gridAt, setGridAt] = useState(gridPage ?? 0);
+    const viewSymbols = mode === 'compare' ? [data, ...compare].map((d) => d.symbol) : [single.symbol];
+    const viewQuery = context === 'market' ? queryOf({ ...layout, mode }, { symbols: viewSymbols, page: gridAt }) : null;
+    useEffect(() => {
+        if (viewQuery === null || window.location.search === `?${viewQuery}`) return;
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}?${viewQuery}`);
+    }, [viewQuery]);
+
+    // Keyboard: 1–4 modes, F full screen, ? the list (lib/chart/shortcuts.ts); never while typing in a field
+    const [sheet, setSheet] = useState(false);
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             const a = shortcutFor(e);
             if (!a) return;
             if (a.startsWith('mode:')) { const m = a.slice(5) as WatchMode; if (modes.includes(m)) { e.preventDefault(); setMode(m); } }
             else if (a === 'fullscreen') { e.preventDefault(); void fs.toggle(); }
+            else if (a === 'help') { e.preventDefault(); setSheet((o) => !o); }
             else if (a === 'measure' && mode === 'single') { e.preventDefault(); setTool((x) => (x === 'measure' ? 'select' : 'measure')); }
             else if (a === 'dataWindow' && mode === 'single') { e.preventDefault(); update({ dataWindow: !layoutRef.current.dataWindow }); }
             // Browsers leave real full screen on Esc themselves; this covers the overlay and a browser that passes the key on
@@ -307,6 +322,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                     <Icon className="size-3.5" aria-hidden />
                     {fs.full && <span>{tw('exitFullscreen')}</span>}
                 </button>
+                <ShortcutSheet open={sheet} onOpenChange={setSheet} />
             </div>
         </div>
     );
@@ -316,7 +332,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     else if (mode === 'grid') body = (
         <>
             {opening && <p className="text-[12px] text-faint" aria-live="polite">{tw('grid.opening', { symbol: opening })}</p>}
-            <GridView settings={layout.grid} onSettings={(p) => update((l) => ({ grid: { ...l.grid, ...p } }))} line={line} height={height} full={fs.full} onOpen={openFromGrid}
+            <GridView settings={layout.grid} onSettings={(p) => update((l) => ({ grid: { ...l.grid, ...p } }))} line={line} height={height} full={fs.full} onOpen={openFromGrid} initialPage={gridPage} onPage={setGridAt}
                 fixedSource={context === 'stock' ? `etf:${data.symbol}` : undefined} />
         </>
     );
@@ -349,7 +365,10 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 <>
                     {toolbar}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
-                    {mode !== 'grid' && <p className="text-end text-[12px] text-faint" data-source>{main.stale ? t('sourceStale', { date: main.lastDate }) : t('source', { date: main.lastDate })}</p>}
+                    {mode !== 'grid' && (
+                        <ChartCaption kind={mode === 'compare' ? (layout.ratio && compare.length === 1 ? 'ratio' : 'compare') : 'line'} line={line} w={w}
+                            kept={mode === 'compare' ? 0 : main.keptCount} lastDate={main.lastDate} stale={main.stale} />
+                    )}
                 </>
             )}
         </div>
@@ -438,6 +457,9 @@ const mainHeight = (height: number, full: boolean, outs: LayerOut[]) =>
 function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, fundamentals, drawings, tool, setTool, magnet, setMagnet, markers, setMarkers, dataWindow }: SingleProps) {
     const td = useTranslations('Watch.draw');
     const t = useTranslations('Chart');
+    // R80: under 900 px the drawing tools hide behind a "Draw" button
+    const narrow = useNarrow();
+    const [drawOpen, setDrawOpen] = useState(false);
     const sessionDates = useMemo(() => data.points.map((p) => p.date), [data.points]);
     const tw = useTranslations('Watch');
     const labels = useWatchLabels(postLabel);
@@ -476,14 +498,20 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
             {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
             {intraday ? <IntradayChart symbol={data.symbol} points={data.points} /> : (
                 <>
-                    <p className="text-[12px] text-faint">{line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price')}</p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {narrow && (
+                            <button type="button" onClick={() => setDrawOpen((o) => !o)} aria-expanded={drawOpen} data-draw-toggle
+                                className={cn('btn h-6 gap-1 px-1.5 text-[11.5px]', drawOpen || tool !== 'select' ? 'btn-primary' : 'btn-ghost')}>
+                                <PenLine className="size-3" aria-hidden />{td('button')}
+                            </button>
+                        )}
                         <MarkerMenu markers={markers} onChange={setMarkers} />
                         <LayerLegend outs={outs} settings={layers} />
                     </div>
+                    {narrow && drawOpen && <DrawToolbar horizontal tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
                     <ChartBoundary fallback={empty}>
                         <div className="flex items-start gap-1.5">
-                            <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />
+                            {!narrow && <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
                             <div className="min-w-0 flex-1">
                                 <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw}
                                     onHover={dataWindow ? setHover : undefined} />
@@ -511,7 +539,6 @@ type CompareProps = {
 /** R30/R68: up to four symbols as after-tax total return from 0% on the same day, with the period table. */
 function CompareView({ main, compare, setCompare, range, interval, height, full, locale, onSymbols, layers, ratio }: CompareProps) {
     const t = useTranslations('Chart');
-    const tw = useTranslations('Watch');
     const [note, setNote] = useState<string | null>(null);
     const all = useMemo(() => [main, ...compare], [main, compare]);
     const spec = useMemo(() => compareSpec(all, { range, interval }), [all, range, interval]);
@@ -553,8 +580,7 @@ function CompareView({ main, compare, setCompare, range, interval, height, full,
                 <span className="ms-auto"><SymbolInput onPick={add} label={t('compare.add')} placeholder={t('compare.placeholder')} /></span>
             </div>
             {note && <p className="text-[12px] text-warn">{note}</p>}
-            {ratioChart ? <p className="text-[12px] font-semibold" data-ratio-title>{ratioLabel} <span className="font-normal text-faint">{tw('ratio.note')}</span></p>
-                : <p className="text-[12px] text-faint">{t('compare.note', { w })}</p>}
+            {ratioChart && <p className="text-[12px] font-semibold" data-ratio-title>{ratioLabel}</p>}
             <LayerLegend outs={outs} settings={layers} />
             <ChartBoundary fallback={empty}>
                 <PriceChart spec={ratioChart ?? spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} />
@@ -586,11 +612,10 @@ function GalleryView({ data, line, candles, locale, postLabel, canChange, onSymb
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const overlays = useMemo(() => layers.filter((l) => LAYER_BY_KIND.get(l.kind)?.group === 'overlay'), [layers]);
-    const lineLabel = line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price');
+    const lineLabel = line === 'post' ? t('basisPost') : line === 'pre' ? t('basisPre') : t('price');
     return (
         <>
             {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
-            <p className="text-[12px] text-faint">{lineLabel}</p>
             <div className="grid gap-2 lg:grid-cols-3" data-gallery>
                 {GALLERY_PANES.map((p) => (
                     <GalleryPane key={p.key} pane={p} data={data} line={line} candles={candles} locale={locale} postLabel={postLabel}
