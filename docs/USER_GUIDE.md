@@ -625,6 +625,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
+| 项目改名 Cadence（2026-12-16） | 仓库已脱离 OpenStock 的 fork 网络；README 开头按新名字 Cadence 重写（做什么、不做什么、来历），致谢一节注明最初基于 OpenStock（AGPL-3.0）。应用界面、代码和镜像名暂不改 | 本 PR |
 | 点击无反应修复（2026-12-13） | 页面自己发起的读取和计数不再用 Server Action（[原因](#nav-hang)）；账本 Portfolio 卡片在页面内切换，修卡片边框被裁；Profile tab 切换立即显示骨架、等待时不锁页面；Portfolio 数据来源锁定时显示“已锁定”和原因；“用途”“数据来源”“Cash Position”“持仓”“亏损预算”“失效条件”“总回报”的长说明收进 ⓘ；数据源 tab 改为上下排列；`npm run e2e:clicks` | #113 |
 | 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | #112 |
 | IBKR 对账修复（2026-12-13） | Flex 文件里有多个报表时只取每个账户最新的那个作期末持仓和现金（以前全加起来，对账一直“不一致”）；只读诊断脚本 `scripts/ibkr-statement-debug.mjs`（[对账](#reconcile)） | #111 |
