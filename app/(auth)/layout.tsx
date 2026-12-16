@@ -1,6 +1,6 @@
 import Link from "next/link";
 import React from "react";
-import Image from "next/image";
+import { KeelLogo } from "@/components/brand/KeelLogo";
 import {redirect} from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -28,7 +28,7 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
         <main className="auth-layout">
             <section className="auth-left-section scrollbar-hide-default">
                 <Link href="/" className="auth-logo flex items-center gap-2">
-                    <Image src="/assets/images/logo.png" alt="OpenStock" width={140} height={35} priority />
+                    <KeelLogo size={28} />
                 </Link>
 
                 <div className="pb-6 lg:pb-8 flex-1">
@@ -40,17 +40,6 @@ const Layout = async ({ children }: { children : React.ReactNode }) => {
                     <blockquote className="auth-blockquote">
                         {t('testimonialQuote')}
                     </blockquote>
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <cite className="auth-testimonial-author">- Ravi Pratap Singh (@ravixalgorithm)</cite>
-                            <p className="max-md:text-xs text-gray-500">{t('founderRole', { org: '@opendevsociety' })}</p>
-                        </div>
-                        <div className="flex items-center gap-0.5">
-                            {[1,2,3,4,5].map((star) => (
-                                <Image src="/assets/icons/star.svg" alt={t('starAlt')} key={star} width={20} height={20} className="w-4 h-4"/>
-                            ))}
-                        </div>
-                    </div>
                 </div>
             </section>
 

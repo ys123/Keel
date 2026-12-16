@@ -1,6 +1,6 @@
 # Market support
 
-What OpenStock can show depends on its data sources: Finnhub (free plan) for search, profiles and quotes, and Tiingo for daily bars (US listings only). Charts are drawn by the app from the stored Tiingo bars, so only US listings have one (R28, December 2026).
+What Keel can show depends on its data sources: Finnhub (free plan) for search, profiles and quotes, and Tiingo for daily bars (US listings only). Charts are drawn by the app from the stored Tiingo bars, so only US listings have one (R28, December 2026).
 
 | Market | Chart (Tiingo daily bars) | Our quotes, watchlist prices, alerts (Finnhub free) |
 |---|---|---|

@@ -187,10 +187,10 @@ function PriceSectionSkeleton() {
     );
 }
 
-// Test report BUG-19: "<symbol> | OpenStock"
+// Test report BUG-19: "<symbol> | Keel"
 export async function generateMetadata({ params }: { params: Promise<{ symbol: string }> }) {
     const { symbol } = await params;
-    return { title: `${decodeURIComponent(symbol).toUpperCase().slice(0, 20)} | OpenStock` };
+    return { title: `${decodeURIComponent(symbol).toUpperCase().slice(0, 20)} | Keel` };
 }
 
 // The stock page holds only what a buy decision needs: the header with the live price, the chart (decision view for a
