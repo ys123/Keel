@@ -34,7 +34,7 @@ const MAX_CACHE_ENTRIES = 1000;
 // Alpha Vantage's free key also allows only one request a second
 const ALPHA_VANTAGE_SPACING_MS = 1100;
 
-type Outcome = { ok: true; body: unknown } | { ok: false; error: ProviderError };
+export type Outcome = { ok: true; body: unknown } | { ok: false; error: ProviderError };
 
 // Not the Next data cache: Alpha Vantage answers errors (quota, plan) with HTTP 200, which it would keep for a day.
 // Keyed by key fingerprint (8 hex of its SHA-256, never the key) and request, so users don't share failures.
@@ -74,7 +74,7 @@ export async function alphaVantageUsedToday(now = new Date()): Promise<number> {
     return usedToday.date === nyDate(now) ? usedToday.count : 0;
 }
 
-async function request(apiKey: string, fn: string, params: Record<string, string>): Promise<Outcome> {
+async function request(apiKey: string, fn: string, params: Record<string, string>, timeoutMs = FETCH_TIMEOUT_MS): Promise<Outcome> {
     countRequest();
     // Alpha Vantage only takes the key in the query string, so this URL is never logged
     const url = new URL(ALPHA_VANTAGE_URL);
@@ -83,7 +83,7 @@ async function request(apiKey: string, fn: string, params: Record<string, string
     url.searchParams.set('apikey', apiKey);
     const what = `alphavantage ${fn} ${params.symbol ?? ''}`;
     try {
-        const response = await fetch(url.toString(), { cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        const response = await fetch(url.toString(), { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
         if (response.status === 401 || response.status === 403) return fail('invalid');
         if (response.status === 429) return fail('quota');
         if (!response.ok) {
@@ -160,6 +160,15 @@ export async function refetchEtfProfile(symbol: string): Promise<'ok' | Provider
     cache.delete(`${fingerprint(apiKey)}:ETF_PROFILE:${new URLSearchParams(params).toString()}`);
     const outcome = await fetchCached(apiKey, 'ETF_PROFILE', params, ETF_PROFILE_TTL_MS);
     return outcome.ok ? 'ok' : outcome.error;
+}
+
+// R77: one Alpha Vantage request with the same spacing, daily count and error handling, but kept out of the memory
+// cache: the caller keeps only what it needs (INSTITUTIONAL_HOLDINGS answers every 13F filer, about 2 MB for a large
+// company) in its own weekly store. null = no Alpha Vantage key.
+export async function fetchAlphaVantageUncached(fn: string, params: Record<string, string>, timeoutMs = FETCH_TIMEOUT_MS): Promise<Outcome | null> {
+    const apiKey = await getApiKey('alphavantage');
+    if (!apiKey) return null;
+    return spaced(() => request(apiKey, fn, params, timeoutMs));
 }
 
 // Tests only

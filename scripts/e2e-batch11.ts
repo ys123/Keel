@@ -6,6 +6,7 @@
 //   relative strength, which read their reference symbol once when ticked, are left out)
 // - B267: a trend line, a horizontal line and a text note drawn with the mouse are stored; after a reload they are
 //   still there and in the same place (a click on the trend line's middle picks it and Delete removes it)
+// - B292: a stock's "Owners & peers" tab (R77) shows the stored 13F holders and peers; a peer opens its watch view
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -66,6 +67,30 @@ async function seedTenYears(db: Db) {
 }
 
 const CHECKS: Check[] = [
+    {
+        id: 'B292', widths: [1280, 390], run: async ({ page, db, problems, shot }) => {
+            const now = new Date();
+            const until = new Date(now.getTime() + 7 * 86_400_000);
+            const holders = [['VANGUARD GROUP INC', 717942580, 15955898, 2.27, 'increased', '2025-12-31'], ['BLACKROCK', 607119181, -247932, -0.04, 'decreased', '2026-09-30'],
+                ['STATE STREET CORP', 300112334, 1200400, 0.4, 'increased', '2026-09-30'], ['FMR LLC', 210554120, -3200100, -1.5, 'decreased', '2026-09-30'],
+                ['GEODE CAPITAL MANAGEMENT', 160220981, 2100332, 1.33, 'increased', '2026-09-30'], ['NEW HORIZON ADVISORS', 5000000, 5000000, null, 'new', '2026-09-30']]
+                .map(([name, shares, change, changePct, changeType, reported]) => ({ name, shares, change, changePct, changeType, reported }));
+            await db.collection('company_relations').deleteMany({ symbol: 'MSFT' });
+            await db.collection('company_relations').insertMany([
+                { symbol: 'MSFT', kind: 'institutions', data: { totalHolders: 6751, ownershipPct: 86, holdersIncreased: 3260, holdersDecreased: 3087, holders }, error: null, fetchedAt: now, until },
+                { symbol: 'MSFT', kind: 'peers', data: ['ORCL', 'NOW', 'CRWD', 'PANW', 'FTNT', 'ZS'], error: null, fetchedAt: now, until },
+            ]);
+            await page.goto(`${BASE}/stocks/MSFT?view=watch`, { waitUntil: 'networkidle' });
+            await page.click('[data-tab-button="ownership"]');
+            await page.waitForSelector('[data-ownership="ready"]', { timeout: 15_000 });
+            const rows = await page.locator('[data-ownership-institutions] tbody tr').count();
+            if (rows !== holders.length) problems.push(`B292: ${rows} holder rows, expected ${holders.length}`);
+            await page.locator('[data-tab="ownership"]').scrollIntoViewIfNeeded();
+            await shot('r77-ownership');
+            await page.click('[data-peer="ORCL"]');
+            await page.waitForURL(/\/stocks\/ORCL\?view=watch/, { timeout: 15_000 }).catch(() => problems.push(`B292: peer click went to ${page.url()}`));
+        },
+    },
     {
         id: 'B257', widths: [1280], run: async ({ page, problems, shot }) => {
             await openMarket(page);

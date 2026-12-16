@@ -1528,7 +1528,8 @@
     },
     "trPostLedger": "After-tax total return: {n} payments as actually received per the ledger, the rest assuming {w}% withholding",
     "basisAssumed": "{w}% withholding",
-    "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding"
+    "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding",
+    "tabOwnership": "Owners & peers"
   },
   "Market": {
     "metaTitle": "Watch",
@@ -1899,5 +1900,20 @@
       "name": "Each distribution",
       "info": "What: the cash per share on each ex-date. How: Tiingo's divCash, split-adjusted to today's shares, before tax, on the ex-date. Reading: whether payments are growing, shrinking or uneven. Historical numbers, not a forecast."
     }
+  },
+  "Ownership": {
+    "topHolders": "Top {count} institutional holders",
+    "ownership": "{pct}% held by institutions",
+    "holders": "{count} institutions",
+    "moves": "{up} added · {down} trimmed this quarter",
+    "colHolder": "Holder",
+    "colShares": "Shares",
+    "colChange": "Quarterly change",
+    "colReported": "13F as of",
+    "new": "New",
+    "source": "Source: Alpha Vantage (13F filings, quarterly; holders report different quarters). Fetched once a week per symbol.",
+    "peers": "Peers",
+    "peersSource": "Source: Finnhub peers. Click to open its watch view.",
+    "empty": "No institutional holders or peers for this symbol."
   }
 }
