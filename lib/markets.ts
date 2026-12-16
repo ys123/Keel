@@ -1,4 +1,4 @@
-// Markets OpenStock can show for free. Coverage was tested against the free data sources:
+// Markets Keel can show for free. Coverage was tested against the free data sources:
 //   - Finnhub free: US stocks and crypto only (every other exchange returns 403).
 //   - Tiingo: daily bars for US listings only; the stock page's chart is drawn from them (R28), so a listing
 //     outside the US has no chart.

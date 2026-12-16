@@ -32,9 +32,7 @@
     "storedCloseHint": "Newest stored close; replaced when a quote arrives"
   },
   "AuthLayout": {
-    "testimonialQuote": "“For me, OpenStock isn’t just another stock app. It’s about giving people clarity and control in the market, without barriers or subscriptions.”",
-    "founderRole": "Founder {org}",
-    "starAlt": "star"
+    "testimonialQuote": "A keel keeps a ship on course in rough water. Keel keeps one weekly buy on course in a noisy market: a clean ledger, the right order, and an honest check on whether the rules help."
   },
   "AuthFields": {
     "email": "Email",
@@ -680,7 +678,7 @@
     }
   },
   "Sidebar": {
-    "homeAria": "OpenStock dashboard",
+    "homeAria": "Keel dashboard",
     "overview": "Overview",
     "watchlist": "Watchlist",
     "signOut": "Sign out",
@@ -1590,7 +1588,7 @@
   },
   "Guide": {
     "kicker": "User guide",
-    "title": "OpenStock: a ledger, order card and review for one weekly buy",
+    "title": "Keel: a ledger, order card and review for one weekly buy",
     "sub": "Why each page exists, how to use it and in what order, the formulas behind it, the decisions taken and the version history.",
     "version": "Version {version} · {sha}",
     "updated": "Last updated {date}",
