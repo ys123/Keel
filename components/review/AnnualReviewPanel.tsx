@@ -19,7 +19,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
             {years.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('yearNone')}</p> : (
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[960px] text-[13px] tabular-nums" data-annual-review>
-                        <thead className="text-[12px] text-faint">
+                        <thead className="whitespace-nowrap text-[12px] text-faint">
                             <tr>
                                 <th className="px-3.5 py-2 text-start font-medium">{t('year')}</th>
                                 {scopes.map((s) => <th key={s} className="px-3.5 py-2 text-end font-medium">{t('yearXirr', { scope: label(s) })}</th>)}

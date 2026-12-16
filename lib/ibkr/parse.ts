@@ -4,8 +4,12 @@
 //   Open Positions    → the statement's share counts, for reconciliation
 //   Cash Report       → the statement's USD ending cash
 //   Corporate Actions → share changes (splits and the like) as zero-cost fills
+//   Transfers         → cash moved in or out (a deposit row, signed), shares moved in or out (a fill at the transfer price,
+//                       no cash); anything it can't book is a warning, never dropped silently (test report BUG-08)
 // Only USD is booked. A deposit in another currency is skipped; when it is converted, the FX trade's USD amount is the
-// deposit (requirements §8.3: book what arrived in dollars, not the SGD balance).
+// deposit (requirements §8.3: book what arrived in dollars, not the SGD balance). The other way round, dollars sold for
+// another currency leave the USD ledger: a negative deposit row (before 2026-12-16 only a warning, so the ledger kept
+// cash IBKR no longer held, test report BUG-08).
 // Field names follow IBKR's documented Flex attributes; dates may be yyyyMMdd or yyyy-MM-dd, with ";HHmmss" after.
 
 import { isCashFlowType, type CashFlowRow, type CashFlowType, type FillRow } from '@/lib/ledger/types';
@@ -119,13 +123,13 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             // FX: buying USD with another currency is money arriving in dollars
             const [base, quote] = String(t.symbol ?? '').split('.');
             const usd = base === 'USD' ? qty : quote === 'USD' ? -num(t.proceeds) : NaN;
-            if (Number.isFinite(usd) && usd > 0 && (base === 'USD' || quote === 'USD')) {
+            if (Number.isFinite(usd) && usd !== 0 && (base === 'USD' || quote === 'USD')) {
                 rows.push({
                     kind: 'cash_flow', account: 'ibkr', postedDate: flexDate(t.settleDateTarget) || date, effectiveDate: date, type: 'deposit',
-                    symbol: '', amountCents: cents(usd), action: 'FX', description: `${t.symbol} @ ${t.tradePrice}`,
+                    symbol: '', amountCents: cents(usd), action: usd > 0 ? 'FX' : 'FX OUT', description: `${t.symbol} @ ${t.tradePrice}`,
                     sourceRef: `ibkr:trade:${id}`, source: 'ibkr_flex',
                 });
-            } else warnings.push(`FX trade ${t.symbol} ${t.quantity} not booked: no USD bought`);
+            } else warnings.push(`FX trade ${t.symbol} ${t.quantity} not booked: no USD bought or sold`);
             continue;
         }
         if ((t.currency ?? 'USD') !== 'USD') { warnings.push(`Trade ${id} in ${t.currency} not booked`); continue; }
@@ -184,6 +188,39 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             qty, price: 0, feesCents: 0, amountCents: Number.isFinite(amount) ? cents(amount) : 0,
             action: `CA ${a.type ?? ''}`.trim(), description: a.description ?? '',
             sourceRef: `ibkr:ca:${id}`, source: 'ibkr_flex',
+        });
+    }
+
+    // ---- Transfers (internal, ACATS, …) ----
+    for (const x of elements(xml, 'Transfer')) {
+        if (!detailOk(x, ['DETAIL', 'TRANSFER'])) continue;
+        const id = x.transactionID || x.tradeID;
+        const date = flexDate(x.date || x.reportDate || x.dateTime || x.settleDate);
+        const out = String(x.direction ?? '').toUpperCase().startsWith('OUT');
+        const label = `Transfer ${x.type ?? ''} ${x.direction ?? ''} ${x.symbol ?? ''} ${x.quantity ?? x.cashTransfer ?? ''}`.replace(/\s+/g, ' ').trim();
+        if (!id || !date) { warnings.push(`${label} not booked: no transactionID or date`); continue; }
+        if ((x.currency ?? 'USD') !== 'USD') { warnings.push(`${label} ${x.currency} not booked (only USD is)`); continue; }
+        const isCash = x.assetCategory === 'CASH' || !x.symbol || x.symbol === '--';
+        if (isCash) {
+            const raw = num(x.cashTransfer ?? x.amount ?? x.quantity);
+            if (!Number.isFinite(raw) || raw === 0) { warnings.push(`${label} not booked: no amount`); continue; }
+            const amount = out ? -Math.abs(raw) : raw;
+            rows.push({
+                kind: 'cash_flow', account: 'ibkr', postedDate: date, effectiveDate: date, type: 'deposit', symbol: '',
+                amountCents: cents(amount), action: `TRANSFER ${x.type ?? ''}`.trim(), description: x.description ?? label,
+                sourceRef: `ibkr:transfer:${id}`, source: 'ibkr_flex',
+            });
+            continue;
+        }
+        const q = num(x.quantity);
+        if (!Number.isFinite(q) || q === 0) { warnings.push(`${label} not booked: no quantity`); continue; }
+        const qty = out ? -Math.abs(q) : q;
+        const price = num(x.transferPrice ?? x.price);
+        rows.push({
+            kind: 'fill', account: 'ibkr', postedDate: date, effectiveDate: date, symbol: String(x.symbol).trim().toUpperCase(),
+            qty, price: Number.isFinite(price) && price > 0 ? price : 0, feesCents: 0, amountCents: 0,
+            action: `TRANSFER ${x.type ?? ''}`.trim(), description: x.description ?? label,
+            sourceRef: `ibkr:transfer:${id}`, source: 'ibkr_flex',
         });
     }
 

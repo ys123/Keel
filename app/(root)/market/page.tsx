@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import Panel from "@/components/Panel";
 import FocusNotice from "@/components/FocusNotice";
+import { Suspense } from "react";
 import WatchChart from "@/components/chart/WatchChart";
 import WatchSessionBeacon from "@/components/chart/WatchSessionBeacon";
 import MarketSearch from "@/components/market/MarketSearch";
@@ -14,6 +15,15 @@ import { requireUserIdForRead } from "@/lib/better-auth/auth";
 export async function generateMetadata() {
     const t = await getTranslations('Market');
     return { title: `${t('metaTitle')} | OpenStock` };
+}
+
+// Read here, not through the getWatchData action: a page view isn't a lookup the browser made, so it doesn't count
+// against that action's rate limit
+async function CompareChart({ symbols, noData }: { symbols: string[]; noData: string }) {
+    const userId = await requireUserIdForRead();
+    const series = (await Promise.all(symbols.map((s) => readWatchData(userId, s).catch(() => null)))).filter((d): d is WatchData => d !== null);
+    const [main, ...peers] = series;
+    return main ? <WatchChart data={main} peers={peers} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
 }
 
 // R30: the watch page. A symbol search and the last eight symbols opened (each to its stock page's watch view), and
@@ -29,11 +39,6 @@ export default async function MarketPage() {
             </>
         );
     }
-    // Read here, not through the getWatchData action: a page view isn't a lookup the browser made, so it doesn't count
-    // against that action's rate limit
-    const userId = await requireUserIdForRead();
-    const series = (await Promise.all(state.compare.map((s) => readWatchData(userId, s).catch(() => null)))).filter((d): d is WatchData => d !== null);
-    const [main, ...peers] = series;
 
     return (
         <>
@@ -56,7 +61,10 @@ export default async function MarketPage() {
                 </section>
 
                 <Panel title={t('compareTitle')} sub={t('compareSub')}>
-                    {main ? <WatchChart data={main} peers={peers} /> : <p className="p-6 text-[13px] text-faint">{t('noData')}</p>}
+                    {/* Test report BUG-20: the page shows at once, the chart area pulses until the series are read */}
+                    <Suspense fallback={<div style={{ height: 420 /* WATCH_HEIGHT, a client module's constant */ }} className="m-3.5 animate-pulse rounded-lg bg-hover/60" aria-busy="true" data-compare-loading />}>
+                        <CompareChart symbols={state.compare} noData={t('noData')} />
+                    </Suspense>
                 </Panel>
             </div>
         </>

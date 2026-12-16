@@ -76,9 +76,10 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
         focus: { on: side(summary?.on), off: side(summary?.off) },
         withholding: { actual: gross > 0 ? withheld / gross : null, setting },
         idle: { waitDays: input.cycles?.idleTotals.waitDays ?? null },
-        limitNet: input.quality && (input.quality.rows.length || input.quality.missed.length) ? {
+        // Only cycles with something counted (a plan buy within its limit, or a settled missed buy) are the sample (BUG-05)
+        limitNet: input.quality && input.quality.total.counted > 0 ? {
             netCents: input.quality.total.netCents, savingsCents: input.quality.total.savingsCents, missedCents: input.quality.total.missedCents,
-            pending: input.quality.total.pending, cycles: input.quality.cycles.length,
+            pending: input.quality.total.pending, cycles: input.quality.cycles.filter((c) => c.counted > 0).length,
         } : null,
     });
     return { reviewDate: REVIEW_DATE, version: versions.at(-1)?.version ?? PROTOCOL_VERSION, questions, versions };

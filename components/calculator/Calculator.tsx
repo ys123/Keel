@@ -26,7 +26,7 @@ import { setBoundaryChoice } from '@/lib/actions/boundary.actions';
 import { boundaryLocked, boundaryOf, orderCycle, withMerges, type BoundaryChoice as Choice, type BoundaryChoices } from '@/lib/boundary';
 import OrderNotes, { type NoteLine } from '@/components/calculator/OrderNotes';
 import CopyField from '@/components/calculator/CopyField';
-import { publishCardLimits } from '@/lib/chart/card-limits';
+import { publishCardLimits, readCardLimits } from '@/lib/chart/card-limits';
 import BoundaryChoice from '@/components/calculator/BoundaryChoice';
 import MonthCalendar from '@/components/calendar/MonthCalendar';
 import { fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchReference, getBoundaryChoices, getFundingState, getOrderGuide, getOrderSettings, getPolicyState, getRegretPrompt, saveOrderSettings } from '@/lib/background/client';
@@ -41,8 +41,18 @@ const KEY = 'openstock.calculator.v1';
 const DEFAULTS: Settings = DEFAULT_ORDER_SETTINGS;
 const SYM = SYMBOL_RE;
 const usd = (c: number) => `${c < 0 ? '-' : ''}$${(Math.abs(c) / 100).toFixed(2)}`;
-const cents = (v: string | undefined) => (v && Number(v) > 0 ? Math.round(Number(v) * 100) : 0);
+const cents = (v: string | undefined) => (v && !moneyProblem(v) && Number(v) > 0 ? Math.round(Number(v) * 100) : 0);
 const SAVE_DELAY_MS = 800;
+const MANUAL_TOLERANCE = 0.10;
+/** A dollar input: '' (not filled) or a number > 0 with at most two decimals. The message key when it isn't. */
+export function moneyProblem(v: string | undefined): null | 'notPositive' | 'notNumber' | 'tooManyDecimals' {
+    const s = (v ?? '').trim();
+    if (!s) return null;
+    if (!/^-?\d*\.?\d*$/.test(s) || !Number.isFinite(Number(s))) return 'notNumber';
+    if (!(Number(s) > 0)) return 'notPositive';
+    if (/\.\d{3,}$/.test(s)) return 'tooManyDecimals';
+    return null;
+}
 
 function loadLocal(): Settings {
     try {
@@ -124,8 +134,16 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
 
     // The investment policy in force (T11) decides the order type and share mode, and the ETF basket (R7). A change
     // saved in Profile waits out its cooling-off period; until then the old version keeps applying here.
+    // Test report BUG-02: a failed read is not "no policy saved". Until the policy is read there is no order at all
+    // (the defaults — single limit, whole shares — would be the wrong order); a failure says so and offers a retry.
     const [policy, setPolicy] = useState<PolicyState | null | undefined>(undefined);
-    useEffect(() => { if (synced) getPolicyState().then(setPolicy).catch(() => setPolicy(null)); }, [synced]);
+    const [policyFailed, setPolicyFailed] = useState(false);
+    const loadPolicy = useCallback(() => {
+        setPolicyFailed(false);
+        getPolicyState().then(setPolicy).catch(() => setPolicyFailed(true));
+    }, []);
+    useEffect(() => { if (synced) loadPolicy(); }, [synced, loadPolicy]);
+    const policyReady = policy !== undefined && !policyFailed;
     const ruled = policy?.current ?? null;
     const inForce = ruled?.settings ?? DEFAULT_POLICY;
     const basket = useMemo(() => basketOf(inForce), [inForce]);
@@ -221,7 +239,13 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const manual = st.manual[sym];
     // Bars more than one session old: no limit and no quantity, unless the close was typed in by hand (A3)
     const stale = !manual && !!fetched?.freshness.stale;
-    const P = manual ? cents(manual) : stale ? 0 : fetched?.closeCents ?? 0;
+    // Test report BUG-04: a typed close far (over ±10%) from the fetched close or today's price makes no order until
+    // it is confirmed once (a typo here would be a wrong limit at the broker).
+    const [confirmedManual, setConfirmedManual] = useState<Record<string, string>>({});
+    const manualRefCents = fetched?.closeCents || (live ? Math.round(live.price * 100) : 0);
+    const manualOff = manual && cents(manual) > 0 && manualRefCents > 0 ? cents(manual) / manualRefCents - 1 : 0;
+    const manualSuspect = !!manual && Math.abs(manualOff) > MANUAL_TOLERANCE && confirmedManual[sym] !== manual;
+    const P = manual ? (manualSuspect ? 0 : cents(manual)) : stale ? 0 : fetched?.closeCents ?? 0;
     const mk = fetched?.markup ?? DEFAULT_MARKUP;
     const cap = P > 0 ? capOf(P, mk) : 0;
 
@@ -244,7 +268,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     type Shown = (Order | OrderFail) & Partial<LegInfo>;
     let orders: Shown[] = [];
     let fallback = false;
-    if (C > 0 && P > 0 && (me || over != null)) {
+    if (policyReady && C > 0 && P > 0 && (me || over != null)) {
         if (planType === 'ladder') { const l = ladderFor(C, P, shareMode, mk); orders = l.legs; fallback = l.fallback; }
         else orders = [orderFor(C, P, shareMode, mk)];
     }
@@ -260,11 +284,18 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const liveCmp = live && topLimit ? compareLive(Math.round(live.price * 100), topLimit) : null;
     // R28: the decision chart on the stock page draws these limits as they are; it never works them out itself
     const limitsKey = next && today && okOrders.length && !gate ? `${sym}|${next}|${today}|${okOrders.map((o) => o.L).join(',')}` : '';
+    // Test report BUG-13: once the card has no order for this symbol (amount or close cleared, a typed close not yet
+    // confirmed, policy unread), the stored limits go too, so the stock page stops drawing an old "this week's limit".
+    const cardSettled = ready && r !== 'loading' && policy !== undefined;
     useEffect(() => {
-        if (!ready || !limitsKey) return;
+        if (!cardSettled) return;
+        if (!limitsKey) {
+            if (readCardLimits()?.symbol === sym) publishCardLimits(null);
+            return;
+        }
         const [symbol, buyDate, computedOn, list] = limitsKey.split('|');
         publishCardLimits({ symbol, buyDate, computedOn, limits: list.split(',').map(Number) });
-    }, [ready, limitsKey]);
+    }, [cardSettled, limitsKey, sym]);
 
     const pick = (raw: string) => {
         const s = raw.trim().toUpperCase();
@@ -318,6 +349,12 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
 
     if (!ready) return <div className="card h-64 animate-pulse" aria-busy="true" />;
 
+    // Test report BUG-12: min=0 on a number input is not enforced while typing; say what is wrong under the field
+    const fieldError = (v: string | undefined) => {
+        const problem = moneyProblem(v);
+        return problem ? <span className="text-[12px] text-down" role="alert">{t(`money.${problem}`)}</span> : null;
+    };
+
     // One order as the card shows it. `copy` false (R39, cash short): the numbers stay readable, with no copy buttons.
     const orderBox = (o: Shown, i: number, opts: { ladder: boolean; gate: CardGate; amountC: number }) => {
         const copy = !opts.gate;
@@ -360,7 +397,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
 
     const steps = !compact && cyc ? [
         { key: 'amount', done: M > 0, text: M > 0 ? t('stepAmountDone', { amount: usd(M) }) : t('stepAmount') },
-        { key: 'placed', done: !!guide?.placed, text: guide?.placed ? t('stepPlacedDone', { date: guide.buyDate ? fmt(guide.buyDate) : '' }) : t('stepPlaced', { date: guide?.buyDate ? fmt(guide.buyDate) : '' }) },
+        { key: 'placed', done: !!guide?.placed, text: !guide?.buyDate ? t(guide?.placed ? 'stepPlacedDoneNoDate' : 'stepPlacedNoDate') : guide.placed ? t('stepPlacedDone', { date: fmt(guide.buyDate) }) : t('stepPlaced', { date: fmt(guide.buyDate) }) },
         { key: 'filled', done: !!guide?.filled, text: guide?.filled ? t('stepFilledDone', { symbol: sym }) : t('stepFilled', { symbol: sym }) },
     ] : [];
 
@@ -444,10 +481,22 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                     </div>
                 </div>
                 <div className="flex flex-col gap-2.5" aria-live="polite">
-                    {guide?.noPortfolio ? (
+                    {policyFailed ? (
+                        <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="policy_failed">
+                            <p>{t('policyFailed')}</p>
+                            <button type="button" className="btn btn-ghost h-7 self-start" onClick={loadPolicy}><RefreshCw className="size-3.5" /> {t('refresh')}</button>
+                        </div>
+                    ) : policy === undefined && C > 0 && P > 0 ? (
+                        <div className="card h-24 animate-pulse" aria-busy="true" />
+                    ) : guide?.noPortfolio ? (
                         <div className="card flex flex-col gap-1.5 p-4 text-[14px]" data-guard="no_portfolio">
                             <p>{t('noEtfPortfolio')}</p>
                             <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
+                        </div>
+                    ) : manualSuspect ? (
+                        <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="manual_far">
+                            <p>{t('manualFar', { price: usd(cents(manual)), ref: usd(manualRefCents), pct: (manualOff * 100).toFixed(1) })}</p>
+                            <button type="button" className="btn btn-ghost h-7 self-start" onClick={() => setConfirmedManual((m) => ({ ...m, [sym]: manual! }))}>{t('manualFarConfirm')}</button>
                         </div>
                     ) : stale ? (
                         <div className="card p-4 text-[14px] text-down">{t('stale', { date: fetched?.freshness.lastDate ? fmt(fetched.freshness.lastDate) : '—' })}</div>
@@ -469,7 +518,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 </div>
             </section>
             {compact && boundaryRow}
-            {!stale && !guide?.noPortfolio && gate?.kind !== 'import_stale' && C > 0 && P > 0 && <OrderNotes lines={notes} label={t('notesTitle')} />}
+            {policyReady && !stale && !guide?.noPortfolio && gate?.kind !== 'import_stale' && C > 0 && P > 0 && <OrderNotes lines={notes} label={t('notesTitle')} />}
 
             {compact ? (<>
                 <p className="text-[13px] text-faint">
@@ -485,13 +534,17 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <span className="text-faint">{t('monthlyAmount', { month: cyc ? fmt(ymd(cyc.year, cyc.month, 1), { month: 'long' }) : '' })}</span>
                         <input className="num h-10 rounded-md border border-input bg-transparent px-3 text-[16px]" type="number" inputMode="decimal" min={0} step="0.01"
                             placeholder={guide?.prefill && cyc && guide.cycleKey === cyc.key ? guide.prefill.amount : undefined}
+                            aria-invalid={!!moneyProblem(cyc ? st.month[cyc.key] : '')}
                             value={cyc ? st.month[cyc.key] ?? '' : ''} onChange={(e) => cyc && update({ month: { ...st.month, [cyc.key]: e.target.value } })} />
+                        {fieldError(cyc ? st.month[cyc.key] : '')}
                     </label>
                     <label className="flex flex-col gap-1">
                         <span className="text-faint">{t('atClose')}</span>
                         <input className="num h-10 rounded-md border border-input bg-transparent px-3 text-[16px]" type="number" inputMode="decimal" min={0} step="0.01"
                             value={manual ?? (fetched && !stale ? (fetched.closeCents / 100).toFixed(2) : '')}
-                            onChange={(e) => update({ manual: { ...st.manual, [sym]: e.target.value } })} />
+                            aria-invalid={!!moneyProblem(manual)}
+                            onChange={(e) => { const m = { ...st.manual }; if (e.target.value === '') delete m[sym]; else m[sym] = e.target.value; update({ manual: m }); }} />
+                        {fieldError(manual)}
                     </label>
                 </div>
                 {cyc && !(M > 0) && guide?.prefill && guide.cycleKey === cyc.key && (
@@ -507,7 +560,9 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <span className="text-faint">{t('accountCash')}</span>
                         <input className="num h-10 rounded-md border border-input bg-transparent px-3 text-[16px]" type="number" inputMode="decimal" min={0} step="0.01"
                             value={next ? st.over[next] ?? '' : ''}
+                            aria-invalid={!!moneyProblem(next ? st.over[next] : '')}
                             onChange={(e) => { if (!next) return; const o = { ...st.over }; if (e.target.value === '') delete o[next]; else o[next] = e.target.value; update({ over: o }); }} />
+                        {fieldError(next ? st.over[next] : '')}
                     </label>
                 ) : null}
                 <p className="flex flex-wrap items-center gap-2 text-faint" aria-live="polite">
@@ -554,7 +609,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         shares: t(shareMode === 'frac' ? 'ruleShares.frac' : 'ruleShares.whole'),
                         closed: st.closed.length,
                     })}
-                    {ruled ? ` ${t('policyRules', { version: ruled.version })}` : ` ${t('noPolicy')}`}
+                    {policyFailed ? ` ${t('policyFailedShort')}` : policy === undefined ? '' : ruled ? ` ${t('policyRules', { version: ruled.version })}` : ` ${t('noPolicy')}`}
                     {ruled && policy!.pending.length > 0 ? ` ${t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) })}` : ''}
                 </span>
                 <Link href="/profile?tab=plan#policy" className="underline">{t('policyEdit')}</Link>

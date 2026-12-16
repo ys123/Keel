@@ -9,6 +9,7 @@ import { DEFAULT_POLICY, FULL_WEIGHT, MAX_COOLING_DAYS, MAX_ETFS, MAX_SINGLE_STO
 import { cn } from '@/lib/utils';
 import EtfPreCheckCard from '@/components/etf/EtfPreCheckCard';
 import { checkPolicyEtf } from '@/lib/background/client';
+import { WHEN_FORMAT } from '@/lib/display-time';
 
 // Investment policy (T11): the plan's settings as numbered versions. A change needs a reason and takes effect after
 // the cooling-off period of the version in force; the old rules apply until then. The ETF basket is the list of
@@ -21,7 +22,7 @@ export default function PolicyCard({ state }: { state: PolicyState }) {
     const [draft, setDraft] = useState<PolicySettings>(base);
     const [reason, setReason] = useState('');
     const [pending, start] = useTransition();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
     const describe = (s: PolicySettings) => `${t('summary', { symbol: s.symbol, orderType: t(`orderTypes.${s.orderType}`), shares: t(`shareModes.${s.shares}`), days: s.coolingDays })} · ${t('summaryMore', {
         limit: +(s.singleStockLimit * 100).toFixed(2),
         targets: s.etfTargets.map((x) => `${x.symbol} ${+(x.weight / 100).toFixed(2)}%`).join(' / '),
