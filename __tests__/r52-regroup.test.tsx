@@ -32,6 +32,14 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
     {
         file: 'app/(root)/ledger/page.tsx',
         before: ['audit.stockTitle', 'audit.title', 'entriesTitle', 'holdingsTitle', 'ibkrPullTitle', 'importTitle', 'manualTitle', 'pendingEventsTitle', 'rulesTitle', 'statementTitle'],
+        // backlog 2026-12-16: data comes in on Profile → Brokers & records; the ledger only shows
+        merged: {
+            ibkrPullTitle: 'Profile broker tab (IbkrConnectionForm: pull now + XML upload)',
+            importTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
+            rulesTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
+            statementTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
+            manualTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
+        },
     },
     {
         file: 'app/(root)/performance/page.tsx',
@@ -76,21 +84,28 @@ describe('no block lost (B179)', () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
 
-    it('/ledger: per Portfolio holdings → data in → reconcile → entries → audits; manual and pending events last (R60)', () => {
+    it('/ledger: per Portfolio data status → holdings → reconcile → entries → audits; pending events last (backlog 2026-12-16)', () => {
         const src = read('app/(root)/ledger/page.tsx');
         const at = (s: string, from = 0) => { const i = src.indexOf(s, from); expect(i, s).toBeGreaterThan(-1); return i; };
         const sec = at('<h2 id={`portfolio-${v.account}`}');
-        expect(sec).toBeLessThan(at('{holdingsPanel(v)}', sec));
-        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{await dataIn(v)}', sec));
-        expect(at('{await dataIn(v)}', sec)).toBeLessThan(at('{reconcilePanel(v', sec));
+        expect(sec).toBeLessThan(at('{dataStatus(v)}', sec));
+        expect(at('{dataStatus(v)}', sec)).toBeLessThan(at('{holdingsPanel(v)}', sec));
+        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{reconcilePanel(v', sec));
         expect(at('{reconcilePanel(v', sec)).toBeLessThan(at('{recordPanels(v', sec));
-        // data in for a CSV Portfolio: import → rules → statement
-        expect(at("t('importTitle')")).toBeLessThan(at("t('rulesTitle')"));
-        expect(at("t('rulesTitle')")).toBeLessThan(at('{statement}'));
-        // the cards first, then the sections, then manual entry and pending events
         expect(at('data-testid="account-cards"')).toBeLessThan(at('{sections}'));
-        expect(at('{sections}')).toBeLessThan(at("t('manualTitle')"));
-        expect(at("t('manualTitle')")).toBeLessThan(at('id="pending-events"'));
+        expect(at('{sections}')).toBeLessThan(at('id="pending-events"'));
+    });
+
+    it('/ledger only shows: no import, broker-number or hand-entry form; Profile has them (backlog 2026-12-16)', () => {
+        const ledger = read('app/(root)/ledger/page.tsx');
+        for (const form of ['LedgerImport', 'StatementForm', 'ManualEntryForm', 'IbkrSyncControls']) expect(ledger, form).not.toContain(form);
+        const entry = read('components/profile/DataEntryPanels.tsx');
+        const at = (s: string) => { const i = entry.indexOf(s); expect(i, s).toBeGreaterThan(-1); return i; };
+        // a CSV Portfolio: import → rules → broker numbers; hand-entered rows last
+        expect(at("t('importTitle')")).toBeLessThan(at("t('rulesTitle')"));
+        expect(at("t('rulesTitle')")).toBeLessThan(at("t('statementTitle')"));
+        expect(at("t('statementTitle')")).toBeLessThan(at('id="manual-entry"'));
+        expect(read('components/ibkr/IbkrConnectionForm.tsx')).toContain('<IbkrSyncControls status={status} upload />');
     });
 
     it('Profile: API keys above data sources in the data tab (R59; stacked since 2026-12-13, user decision)', () => {

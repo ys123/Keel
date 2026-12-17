@@ -139,7 +139,8 @@
     "dataSourcesInfo": "Tiingo 日线存储只有两条规则。Power：查过的都存（个股页、/market 对比、搜索里选中过的代码，加上自选、持仓、篮子），第一次回补 10 年，之后每个交易日收盘后更新，一直更新，安全上限默认 6,000 个（.env 的 TIINGO_MAX_STORED 可改）。Starter：持仓和篮子必存（即使超过 30 个）；自选的才存，与持仓和篮子合计最多 30 个，先加入的先存；其他代码只临时显示 6 小时。切换计划不删已存的日线，降到 Starter 时多出来的标“停更”。",
     "stockPlansTitle": "股票计划",
     "stockPlansSub": "每只股票的亏损预算、分几笔买和理由卡。计划改动按冷静期生效，理由卡每次保存为新版本。个股页只显示摘要。",
-    "marketClosuresSub": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。"
+    "marketClosuresSub": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。",
+    "manualEntryInfo": "账本只看不改：导入、对账数字和手动记录都在这里录入，账本页显示结果。"
   },
   "LedgerPage": {
     "metaTitle": "账本",
@@ -264,7 +265,7 @@
       "allSub": "{count} 个 Portfolio"
     },
     "ibkrPullTitle": "自动拉取",
-    "ibkrNotConnected": "未连接：在个人资料 → 券商连接 填入 Flex 令牌和 Query ID",
+    "ibkrNotConnected": "未连接：在个人资料 → 券商与记账 填入 Flex 令牌和 Query ID",
     "notReconciledThisMonth": "本月还没对账：这个月还没有导入，也没有填报表数字。",
     "reconcileAsOf": "账本按报表日期截止（生效日在报表日期当天及以前的记录）计算。",
     "markGapTitle": "报表期末价与日线收盘价相差超过 0.1%：",
@@ -283,6 +284,19 @@
       "ibkr_flex": "IBKR Flex 自动拉取",
       "schwab_csv": "嘉信 CSV 导入",
       "manual": "只手动录入"
+    },
+    "dataStatus": {
+      "label": "数据状态",
+      "pulled": "{time} 拉取",
+      "pullFailed": "{time} 拉取失败",
+      "neverPulled": "还没有拉取",
+      "imported": "{time} 导入",
+      "neverImported": "还没有导入",
+      "manual": "手动录入",
+      "reconciled": "已核对",
+      "reconcileBad": "核对有差",
+      "notReconciled": "本月未核对",
+      "goProfile": "去个人资料录入 →"
     }
   },
   "Calculator": {
@@ -440,7 +454,7 @@
     "lastImported": "{time} 导入",
     "reconciledOk": "与 Schwab 一致",
     "reconciledBad": "与 Schwab 不一致",
-    "goImport": "打开账本",
+    "goImport": "导入 CSV ↓",
     "tiingoHow": "日线、分红和实时价（IEX WebSocket）。在 API keys 里设置 key。",
     "finnhubHow": "代码搜索、公司资料、Tiingo 推送中断时的实时报价。服务器 key（.env）。",
     "alphaVantageHow": "ETF 持仓（每周）和年度利润表。在 API keys 里设置 key。",
@@ -633,7 +647,7 @@
     "ibkrTokenExpiring": "IBKR Flex 令牌还有 {days, plural, other {# 天}}到期。请在 Client Portal 生成新令牌，再到个人资料保存。",
     "ibkrTokenExpired": "IBKR Flex 令牌已过期，每天的自动拉取已停止。请在个人资料保存新令牌。",
     "statusLabel": "需要处理",
-    "statusIbkrNotConnected": "IBKR 没有连接：到个人资料 → 券商连接填入 Flex 令牌和 Query ID",
+    "statusIbkrNotConnected": "IBKR 没有连接：到个人资料 → 券商与记账填入 Flex 令牌和 Query ID",
     "statusPendingEvents": "{count, plural, other {# 条事件}}等你确认：去账本处理"
   },
   "DataFreshness": {
@@ -1620,7 +1634,7 @@
     "label": "个人资料分区",
     "plan": "定投",
     "portfolio": "Portfolio",
-    "broker": "券商连接",
+    "broker": "券商与记账",
     "data": "数据源",
     "prefs": "偏好",
     "security": "登录与安全"

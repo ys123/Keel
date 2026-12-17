@@ -8,8 +8,8 @@ import type { AuditRow } from '@/lib/audit';
 import { WHEN_FORMAT } from '@/lib/display-time';
 
 // The brokers only (R16): IBKR (R10) is pulled every day through the Flex Web Service, its row holds the token form,
-// the last pull and "Pull now" (setup steps folded). Schwab has no usable API: its row says how data gets in (CSV
-// import on /ledger), when it last did, and whether the ledger matched the latest Schwab numbers. Data sources and
+// the last pull, "Pull now" and the XML upload (setup steps folded). Schwab has no usable API: its row says how data gets
+// in (CSV import, further down this tab), when it last did, and whether the ledger matched the latest Schwab numbers. Data sources and
 // daily bars are system status and live in DataSourcesCard, in the right column.
 export type LedgerSummary = { lastImportAt: string | null; reconciled: boolean | null; lastReconciledAsOf?: string | null; account?: string };
 
@@ -39,7 +39,7 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { led
                     <p className="text-[12px] text-faint" data-last-reconciled>
                         <Link href={ledger.account ? `/ledger?account=${encodeURIComponent(ledger.account)}#reconcile-${ledger.account}` : '/ledger'} className="underline underline-offset-2">{ledger.lastReconciledAsOf ? t('lastReconciled', { date: ledger.lastReconciledAsOf }) : t('neverReconciled')}</Link>
                     </p>
-                    <Link href="/ledger" className="btn btn-ghost mt-2 h-7">{t('goImport')}</Link>
+                    {ledger.account && <a href={`#data-in-${ledger.account}`} className="btn btn-ghost mt-2 h-7">{t('goImport')}</a>}
                 </div>
                 {ledger.reconciled !== null && (
                     <span className={`pill ${ledger.reconciled ? 'is-up' : 'is-down'}`}>{ledger.reconciled ? t('reconciledOk') : t('reconciledBad')}</span>

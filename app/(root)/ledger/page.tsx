@@ -1,9 +1,6 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
-import LedgerImport from '@/components/ledger/LedgerImport';
-import StatementForm from '@/components/ledger/StatementForm';
-import ManualEntryForm from '@/components/ledger/ManualEntryForm';
 import EntryList, { type FillMark } from '@/components/ledger/EntryList';
 import { getFillQuality } from '@/lib/review/store';
 import ValueTable from '@/components/ledger/ValueTable';
@@ -15,9 +12,6 @@ import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
 import { AccountCard, AccountSection, AccountSwitchProvider } from '@/components/ledger/AccountSwitch';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
-import IbkrSyncControls from '@/components/ibkr/IbkrSyncControls';
-import CronLastRun from '@/components/CronLastRun';
-import { basketInForce } from '@/lib/market/is-fund';
 import { formatCents } from '@/lib/ledger/money';
 import { getLedgerPrices } from '@/lib/ledger/prices';
 import { sumTotals, valueLedger } from '@/lib/ledger/value';
@@ -87,8 +81,6 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
 // one), its reconciliation, entries and entry audits. Nothing is mixed between Portfolios; "All" adds them up.
 export default async function LedgerPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
     const t = await getTranslations('LedgerPage');
-    const tIbkr = await getTranslations('Ibkr');
-    const tCron = await getTranslations('CronLastRun');
     const locale = await getLocale();
     const { account } = await searchParams;
     // R56: the fill quality marker on each buy (the same numbers as /performance; stored IEX averages only, no fetch)
@@ -157,43 +149,25 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             </div>
         </>
     );
-    const dataIn = async (v: LedgerView) => {
-        if (v.portfolio.source === 'ibkr_flex') {
-            return (
-                <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? <CronLastRun at={ibkrStatus.lastCronAt} usual={tCron('ibkrTime')} /> : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
-                    <div className="p-4">
-                        <IbkrSyncControls status={ibkrStatus} upload />
-                    </div>
-                </Panel>
-            );
-        }
-        const statement = (
-            <Panel title={t('statementTitle')} info={t('statementHelp')} guide="reconcile">
-                <StatementForm account={v.account} symbols={symbolsOf(v).length ? symbolsOf(v) : await basketInForce()} />
-            </Panel>
-        );
-        if (v.portfolio.source === 'manual') return statement;
+    // Backlog 2026-12-16: data comes in on Profile → Brokers & records; here one line says when it last came in and
+    // whether the last reconciliation matched, with a link to where it is entered.
+    const dataStatus = (v: LedgerView) => {
+        const src = v.portfolio.source;
+        const came = src === 'ibkr_flex'
+            ? (ibkrStatus.lastSyncAt ? t(ibkrStatus.lastSyncOk ? 'dataStatus.pulled' : 'dataStatus.pullFailed', { time: when(ibkrStatus.lastSyncAt) }) : (ibkrStatus.connected ? t('dataStatus.neverPulled') : t('ibkrNotConnected')))
+            : src === 'schwab_csv' ? (v.lastImport ? t('dataStatus.imported', { time: when(v.lastImport.at) }) : t('dataStatus.neverImported'))
+                : t('dataStatus.manual');
+        const bad = src === 'ibkr_flex' ? ibkrStatus.lastSyncOk === false || !ibkrStatus.connected : false;
+        const check = !v.reconciledThisMonth ? 'notReconciled' : v.reconcile && !v.reconcile.ok ? 'reconcileBad' : 'reconciled';
+        const href = src === 'ibkr_flex' ? '/profile?tab=broker#ibkr' : `/profile?tab=broker#data-in-${encodeURIComponent(v.account)}`;
         return (
-            <div className="flex min-w-0 flex-col gap-3">
-                <Panel
-                    title={t('importTitle')}
-                    sub={v.lastImport ? t('lastImport', { time: when(v.lastImport.at), added: v.lastImport.added, skipped: v.lastImport.skipped }) : t('neverImported')}
-                    info={t('importHelp')}
-                    guide="schwab-import"
-                >
-                    <LedgerImport portfolioId={v.account} />
-                </Panel>
-                {v.rules.length > 0 && (
-                    <Panel title={t('rulesTitle')}>
-                        <ul className="row-list text-[13px]">
-                            {v.rules.map((rule) => (
-                                <li key={rule.action} className="flex justify-between px-3.5 py-2"><span>{rule.action}</span><span className="text-faint">{t(`types.${rule.type}`)}</span></li>
-                            ))}
-                        </ul>
-                    </Panel>
-                )}
-                {statement}
-            </div>
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12.5px]" data-data-status={v.account}>
+                <span className="text-faint">{t('dataStatus.label')}</span>
+                <span className={bad ? 'text-down' : ''}>{came}</span>
+                <span className="text-faint">·</span>
+                <span className={check === 'reconciled' ? 'text-up' : 'text-down'} data-check={check}>{t(`dataStatus.${check}`)}</span>
+                <a href={href} className="ms-auto text-faint underline underline-offset-2">{t('dataStatus.goProfile')}</a>
+            </p>
         );
     };
     const sections = await Promise.all(shown.map(async (v, i) => (
@@ -201,11 +175,9 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             <h2 id={`portfolio-${v.account}`} className="section-title mt-2 flex items-baseline gap-2 px-1">
                 {v.portfolio.name}<span className="text-[12px] font-normal text-faint">{t(`sources.${v.portfolio.source}`)}</span>
             </h2>
+            {dataStatus(v)}
             {holdingsPanel(v)}
-            <div className="grid items-start gap-3 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
-                {await dataIn(v)}
-                {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
-            </div>
+            {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
             {recordPanels(v, audits[i], stockAudits[i])}
         </AccountSection>
     )));
@@ -234,15 +206,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
 
             {sections}
 
-            {/* Low-frequency: a hand-entered row, and events waiting for a yes (the Overview status bar says when) */}
-            <div className="mt-2 grid items-start gap-3 xl:grid-cols-2">
-                <Panel title={t('manualTitle')} info={t('manualSub')}>
-                    <ManualEntryForm portfolios={ledgers.map((v) => ({ id: v.account, name: v.portfolio.name }))} initial={selected?.account ?? ledgers.find((v) => v.portfolio.role === 'etf')?.account} />
-                </Panel>
-                <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
-                    <PendingEventsCard events={pendingEvents} />
-                </Panel>
-            </div>
+            {/* Events waiting for a yes stay here (the Overview status bar says when); everything else is entered on Profile */}
+            <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
+                <PendingEventsCard events={pendingEvents} />
+            </Panel>
         </div>
         </AccountSwitchProvider>
     );
