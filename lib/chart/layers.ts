@@ -11,6 +11,7 @@ import {
 import { weekKey, type DividendMarker, type Interval, type SplitMarker } from '@/lib/chart/series';
 import type { Basis } from '@/lib/chart/spec';
 import type { LayerSetting } from '@/lib/chart/watch-layout';
+import { dpsTtmArr, peTtmArr, revenueTtmArr, sharesArr, type FundamentalSeries, type FundamentalsResult } from '@/lib/fundamentals/series';
 
 export type LayerGroup = 'overlay' | 'pane' | 'long' | 'fund';
 export type ParamSpec = { key: string; min: number; max: number; step?: number; def: number };
@@ -29,6 +30,8 @@ export type LayerDef = {
     ref?: boolean;
     /** Stocks only (R76). */
     stock?: boolean;
+    /** Needs the stock's quarterly fundamentals from Alpha Vantage (R76; fundamental_series). */
+    fundamentals?: boolean;
     /** Allowed in compare mode (one line per symbol). */
     compare?: boolean;
     /** Part of the main chart that works in the one-day view? None do: daily data only. */
@@ -60,6 +63,11 @@ export const LAYERS: LayerDef[] = [
     { kind: 'beta', group: 'long', where: 'pane', params: [P('n', 252, 60, 1260)], ref: true },
     { kind: 'rs', group: 'long', where: 'pane', params: [], ref: true },
     { kind: 'dist', group: 'long', where: 'pane', params: [], payer: true },
+    // R76: a stock's fundamentals, one tick box and one pane each (B264a)
+    { kind: 'pe', group: 'fund', where: 'pane', params: [], stock: true, fundamentals: true },
+    { kind: 'shares', group: 'fund', where: 'pane', params: [], stock: true, fundamentals: true },
+    { kind: 'revenue', group: 'fund', where: 'pane', params: [], stock: true, fundamentals: true },
+    { kind: 'dps', group: 'fund', where: 'pane', params: [], stock: true, payer: true },
 ];
 
 export const LAYER_BY_KIND = new Map(LAYERS.map((d) => [d.kind, d]));
@@ -121,10 +129,10 @@ export type LayerOut = {
     /** Dotted levels on a pane (RSI 30 / 70). */
     levels?: number[];
     /** How a pane's numbers read: % or a plain number or shares. */
-    format?: 'pct' | 'num' | 'vol' | 'ratio';
+    format?: 'pct' | 'num' | 'vol' | 'ratio' | 'money';
     profile?: ProfileBin[];
     /** Why it shows nothing (too little history, no volume, not a payer, the reference not loaded yet). */
-    empty?: 'short' | 'noVolume' | 'payerOnly' | 'loading' | 'loadFailed' | 'priceOnly';
+    empty?: 'short' | 'noVolume' | 'payerOnly' | 'loading' | 'loadFailed' | 'priceOnly' | 'stockOnly' | 'fundLoading' | 'fundNoKey' | 'fundNone' | 'fundQuota' | 'fundFailed';
 };
 
 export type LayerContext = {
@@ -138,7 +146,11 @@ export type LayerContext = {
     refs?: Readonly<Record<string, readonly IndPoint[] | null | undefined>>;
     /** The first date shown (VWAP's default anchor, the volume profile's window, RS's start at 1). */
     from: string;
+    /** R76: the stock's quarterly fundamentals; undefined while not loaded yet. */
+    fundamentals?: FundamentalsResult;
 };
+
+const FUND_EMPTY = { fund: 'stockOnly', 'no-key': 'fundNoKey', 'no-data': 'fundNone', quota: 'fundQuota', failed: 'fundFailed' } as const;
 
 const pays = (c: LayerContext) => c.isFund || c.dividends.length > 0;
 
@@ -153,7 +165,14 @@ export function computeLayer(setting: LayerSetting, c: LayerContext): LayerOut {
     const price = c.points.map((p) => p.price);
     const line = (key: string, arr: readonly number[], extra: Partial<LayerLine> = {}): LayerLine => ({ key, data: toSeries(dates, arr), ...extra });
     if (def.volume && !hasVolume(c.points)) return { ...base, empty: 'noVolume' };
+    if (def.stock && c.isFund) return { ...base, empty: 'stockOnly' };
     if (def.payer && !pays(c)) return { ...base, empty: 'payerOnly' };
+    let fund: FundamentalSeries | null = null;
+    if (def.fundamentals) {
+        if (!c.fundamentals) return { ...base, empty: 'fundLoading' };
+        if (!c.fundamentals.ok) return { ...base, empty: FUND_EMPTY[c.fundamentals.reason] };
+        fund = c.fundamentals.series;
+    }
     let out: LayerOut;
     switch (setting.kind) {
         case 'sma': out = { ...base, lines: [line('sma', smaArr(v, pr.n))] }; break;
@@ -197,6 +216,11 @@ export function computeLayer(setting: LayerSetting, c: LayerContext): LayerOut {
             break;
         }
         case 'dist': out = { ...base, format: 'num', lines: [{ key: 'dist', kind: 'histogram', data: distributionAmounts(c.dividends, c.splits) }] }; break;
+        // R76: on the split-adjusted close, whatever the line type (a P/E of the after-tax line would mean nothing)
+        case 'pe': out = { ...base, format: 'num', lines: [line('pe', peTtmArr(c.points, fund!.eps))] }; break;
+        case 'shares': out = { ...base, format: 'vol', lines: [line('shares', sharesArr(dates, fund!.shares))] }; break;
+        case 'revenue': out = { ...base, format: 'money', lines: [line('revenue', revenueTtmArr(dates, fund!.revenue))] }; break;
+        case 'dps': out = { ...base, format: 'num', lines: [line('dps', dpsTtmArr(c.points, c.dividends, c.splits))] }; break;
         default: return base;
     }
     if (!out.profile && out.lines.every((l) => l.data.length === 0)) return { ...out, empty: 'short' };
@@ -231,6 +255,9 @@ export function sampleOn(out: LayerOut, shown: readonly string[], interval: Inte
 }
 
 // ---- what the menu and the labels show ----
+
+/** R76: whether the chosen layers need the stock's fundamentals from Alpha Vantage. */
+export const needsFundamentals = (layers: readonly LayerSetting[]) => layers.some((l) => LAYER_BY_KIND.get(l.kind)?.fundamentals);
 
 /** Kinds allowed in compare mode, one line per symbol (B265). */
 export const COMPARE_KINDS = LAYERS.filter((d) => d.compare).map((d) => d.kind);

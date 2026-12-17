@@ -17,7 +17,8 @@ import { deleteWatchTemplate, saveWatchTemplate } from '@/lib/background/client'
 import type { IndPoint } from '@/lib/chart/indicators';
 import { drawingsOn, type DrawTool, type Drawing } from '@/lib/chart/drawings';
 import { useDrawings, type DrawingsApi } from '@/hooks/useDrawings';
-import { PANE_HEIGHT, compareLayers, drawsPane, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
+import { PANE_HEIGHT, compareLayers, drawsPane, needsFundamentals, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
+import type { FundamentalsResult, StoredFundamentals } from '@/lib/fundamentals/series';
 import { hasVolume, valuesOf } from '@/lib/chart/indicators';
 import WatchSessionBeacon from '@/components/chart/WatchSessionBeacon';
 import {
@@ -31,7 +32,7 @@ import { shortcutFor } from '@/lib/chart/shortcuts';
 import { useWatchLayout } from '@/hooks/useWatchLayout';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { cn } from '@/lib/utils';
-import { getWatchData } from '@/lib/background/client';
+import { getFundamentalSeries, getWatchData } from '@/lib/background/client';
 
 export const WATCH_HEIGHT = 420;
 
@@ -118,15 +119,19 @@ export type WatchWorkspaceProps = {
     drawings?: Drawing[];
     /** R79: the user's chart templates, read on the server. */
     templates?: WatchTemplate[];
+    /** R76: the single chart's stock's stored fundamentals (read from MongoDB with the page when a fundamentals layer is
+     *  ticked); `due`: over a week old, so the browser asks for a fresh copy. */
+    fundamentals?: StoredFundamentals | null;
 };
 
 type Refs = Record<string, WatchData | null | undefined>;
+type Funds = Record<string, FundamentalsResult | undefined>;
 
 // R68: the watch page as one chart panel: a mode icon (single / compare / grid / gallery) at the top left, range,
 // interval, line type and full screen at the top right, the chart under it. The same component on /market and on a
 // stock page's watch view. Only the watch page: the decision chart (DecisionChart) gets none of this (B260). Still no
 // limit, order card, order link, alert or notification here (R30, B294).
-export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, save, refs: refsInit = [], drawings: drawingsInit, templates: templatesInit = [] }: WatchWorkspaceProps) {
+export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, save, refs: refsInit = [], drawings: drawingsInit, fundamentals: fundInit, templates: templatesInit = [] }: WatchWorkspaceProps) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const locale = useLocale();
@@ -214,6 +219,26 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
         asked.current.add(symbol);
         getWatchData(symbol).then((d) => setRefs((r) => ({ ...r, [symbol]: d ?? null })), () => setRefs((r) => ({ ...r, [symbol]: null })));
     }, []);
+    // R76: a stock's quarterly fundamentals (P/E, shares, revenue). Stored ones came with the page; the browser asks
+    // /api/background when a fundamentals layer is ticked, another stock is picked with one ticked, or the page came
+    // without a fresh copy. The server asks Alpha Vantage at most once a week per stock.
+    const [funds, setFunds] = useState<Funds>(() => (fundInit ? { [fundInit.symbol]: fundInit.result } : {}));
+    const fundAsked = useRef(new Set<string>());
+    const loadFund = useCallback((symbol: string) => {
+        if (fundAsked.current.has(symbol)) return;
+        fundAsked.current.add(symbol);
+        getFundamentalSeries(symbol).then(
+            (r) => setFunds((f) => ({ ...f, [symbol]: r })),
+            () => setFunds((f) => ({ ...f, [symbol]: f[symbol]?.ok ? f[symbol] : { ok: false, reason: 'failed' } })),
+        );
+    }, []);
+    const wantFund = needsFundamentals(layout.layers);
+    const fundSymbol = mode === 'single' && !single.isFund ? single.symbol : null;
+    const fundNeeded = wantFund && fundSymbol !== null && (funds[fundSymbol] === undefined || (fundInit?.symbol === fundSymbol && fundInit.due));
+    useEffect(() => {
+        // over /api/background, never a server action (see lib/background/registry.ts)
+        if (fundNeeded && fundSymbol) loadFund(fundSymbol);
+    }, [fundNeeded, fundSymbol, loadFund]);
     const setLayers = useCallback((l: LayerSetting[]) => update({ layers: l }), [update]);
     const pays = main.isFund || main.dividends.length > 0;
     const volume = useMemo(() => hasVolume(main.points), [main.points]);
@@ -236,7 +261,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                         <Group label={t('intervalLabel')} items={INTERVALS} value={intraday ? null : interval} onChange={(i: Interval) => update({ interval: i })} text={(i) => t(`intervals.${i}`)} disabled={intraday} />
                     </>
                 )}
-                {showLayers && <LayersMenu layers={layout.layers} onChange={setLayers} compare={mode === 'compare'} pays={pays} volume={volume} onRef={loadRef} templates={mode === 'single' ? templateProps : undefined} />}
+                {showLayers && <LayersMenu layers={layout.layers} onChange={setLayers} compare={mode === 'compare'} pays={pays} volume={volume} onRef={loadRef} stock={!main.isFund} onFundamentals={() => loadFund(main.symbol)} templates={mode === 'single' ? templateProps : undefined} />}
                 {mode === 'single' && !intraday && (
                     <button type="button" onClick={() => update({ dataWindow: !layout.dataWindow })} aria-pressed={layout.dataWindow} data-data-window-button
                         className={cn('btn h-7 gap-1 border border-line px-2', layout.dataWindow ? 'btn-primary' : 'btn-ghost')} title={`${tw('dataWindow.button')} (D)`}>
@@ -266,7 +291,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     else if (mode === 'gallery') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-gallery-pending>{tw('gallerySoon')}</p>;
     else body = (
         <SingleView data={main} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles} height={height} full={fs.full} locale={locale} postLabel={postLabel}
-            canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs}
+            canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} fundamentals={funds[main.symbol]}
             drawings={drawings} tool={tool} setTool={setTool} magnet={layout.magnet} setMagnet={(m) => update({ magnet: m })}
             markers={layout.markers} setMarkers={(m) => update({ markers: m })} dataWindow={layout.dataWindow} />
     );
@@ -328,7 +353,7 @@ function SymbolInput({ onPick, label, placeholder }: { onPick: (d: WatchData) =>
 
 type SingleProps = {
     data: WatchData; range: WatchRange; intraday: boolean; interval: Interval; line: Basis; candles: boolean; height: number; full: boolean; locale: string; postLabel: string;
-    canChange: boolean; onSymbol: (d: WatchData) => void; layers: LayerSetting[]; refs: Refs;
+    canChange: boolean; onSymbol: (d: WatchData) => void; layers: LayerSetting[]; refs: Refs; fundamentals?: FundamentalsResult;
     drawings: DrawingsApi; tool: DrawTool; setTool: (t: DrawTool) => void; magnet: boolean; setMagnet: (m: boolean) => void;
     markers: Record<string, boolean>; setMarkers: (m: Record<string, boolean>) => void; dataWindow: boolean;
 };
@@ -350,7 +375,7 @@ const mainHeight = (height: number, full: boolean, outs: LayerOut[]) =>
     full ? Math.max(200, height - outs.filter(drawsPane).length * PANE_HEIGHT) : height;
 
 /** R68: one symbol over a long span (R29's watch chart), with the period table. */
-function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, drawings, tool, setTool, magnet, setMagnet, markers, setMarkers, dataWindow }: SingleProps) {
+function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, fundamentals, drawings, tool, setTool, magnet, setMagnet, markers, setMarkers, dataWindow }: SingleProps) {
     const td = useTranslations('Watch.draw');
     const t = useTranslations('Chart');
     const sessionDates = useMemo(() => data.points.map((p) => p.date), [data.points]);
@@ -377,9 +402,9 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
         const refPoints = Object.fromEntries(Object.entries(refs).map(([k, v]) => [k, v ? v.points : v]));
         return watchLayers(layers, {
             points: data.points, basis: line, withholding: data.withholding, dividends: data.dividends, splits: data.splits, isFund: data.isFund,
-            refs: refPoints, shown, interval, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, priceShown: line === 'price',
+            refs: refPoints, shown, interval, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, priceShown: line === 'price', fundamentals,
         }).map((o) => (o.empty === 'loading' && refs[paramsOf(layers.find((l) => l.uid === o.uid)!).ref!] === null ? { ...o, empty: 'loadFailed' as const } : o));
-    }, [intraday, layers, spec, data, line, interval, refs]);
+    }, [intraday, layers, spec, data, line, interval, refs, fundamentals]);
     const chartLayers = useChartLayers(outs, layers);
     // R70: the drawings made on this line (candles are the price); the others are counted in a note (B269)
     const basis: Basis = candles && line === 'price' ? 'price' : line;
