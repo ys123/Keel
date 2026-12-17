@@ -37,7 +37,7 @@ const PANEL_SUBS = [
     'LedgerPage.reconcileSub', 'LedgerPage.reconcileNone',
     'LedgerPage.entriesSub', 'LedgerPage.ibkrNotConnected', 'LedgerPage.lastImport', 'LedgerPage.neverImported',
     'LedgerPage.pendingEventsSub',
-    'Chart.watchSub', 'Chart.decisionSub',
+    'Chart.decisionSub', // R80: Chart.watchSub deleted (the mode icon says what is shown)
     'ProfilePage.passwordSub',
     'Guide.sub',
 ];

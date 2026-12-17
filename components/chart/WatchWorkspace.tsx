@@ -3,29 +3,41 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
-import { ChevronDown, Columns3, GitCompareArrows, LayoutGrid, Maximize2, Minimize2, Square, X, type LucideIcon } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useRouter } from 'next/navigation';
+import { ChevronDown, Columns3, PanelRight, PenLine, GitCompareArrows, LayoutGrid, Maximize2, Minimize2, Square, X, type LucideIcon } from 'lucide-react';
+import SheetPopover from '@/components/ui/sheet-popover';
 import ChartBoundary from '@/components/chart/ChartBoundary';
 import StatsTable from '@/components/chart/StatsTable';
+import GridView from '@/components/chart/GridView';
 import LayersMenu, { LayerInfo, LayerLegend, useLayerName } from '@/components/chart/LayersMenu';
 import type { ChartLayer, DrawProps } from '@/components/chart/PriceChart';
 import DrawToolbar from '@/components/chart/DrawToolbar';
+import DataWindow, { type DataWindowPoint } from '@/components/chart/DataWindow';
+import MarkerMenu from '@/components/chart/MarkerMenu';
+import ShortcutSheet from '@/components/chart/ShortcutSheet';
+import ChartCaption from '@/components/chart/ChartCaption';
+import SeasonalityCard from '@/components/chart/SeasonalityCard';
+import { applyTemplate, markerShown, type WatchTemplate } from '@/lib/chart/watch-tools';
+import { deleteWatchTemplate, saveWatchTemplate } from '@/lib/background/client';
+import type { IndPoint } from '@/lib/chart/indicators';
 import { drawingsOn, type DrawTool, type Drawing } from '@/lib/chart/drawings';
 import { useDrawings, type DrawingsApi } from '@/hooks/useDrawings';
-import { PANE_HEIGHT, compareLayers, drawsPane, needsFundamentals, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
+import { LAYER_BY_KIND, PANE_HEIGHT, compareLayers, drawsPane, needsFundamentals, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
 import type { FundamentalsResult, StoredFundamentals } from '@/lib/fundamentals/series';
 import { hasVolume, valuesOf } from '@/lib/chart/indicators';
 import WatchSessionBeacon from '@/components/chart/WatchSessionBeacon';
 import {
-    INTERVALS, MAX_COMPARE, compareSpec, compareWindows, defaultInterval, watchSpec, type Basis, type WatchRange,
+    INTERVALS, MAX_COMPARE, compareSpec, ratioSpec, compareWindows, defaultInterval, watchSpec, type Basis, type WatchLabels, type WatchRange,
 } from '@/lib/chart/spec';
 import { periodStats, type PeriodStats } from '@/lib/chart/stats';
-import type { Interval } from '@/lib/chart/series';
+import { resample, type Interval } from '@/lib/chart/series';
 import type { WatchData } from '@/lib/chart/store';
 import { WATCH_MODES, WATCH_RANGE_KEYS, type LayerSetting, type WatchLayout, type WatchMode, type WatchRangeKey } from '@/lib/chart/watch-layout';
 import { shortcutFor } from '@/lib/chart/shortcuts';
+import { queryOf } from '@/lib/chart/watch-url';
 import { useWatchLayout } from '@/hooks/useWatchLayout';
 import { useFullscreen } from '@/hooks/useFullscreen';
+import { useNarrow } from '@/hooks/useNarrow';
 import { cn } from '@/lib/utils';
 import { getFundamentalSeries, getWatchData } from '@/lib/background/client';
 
@@ -60,15 +72,14 @@ export function ModeMenu({ mode, modes, onChange }: { mode: WatchMode; modes: re
     const [open, setOpen] = useState(false);
     const Icon = MODE_ICONS[mode];
     return (
-        <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger asChild>
+        <SheetPopover open={open} onOpenChange={setOpen} title={t('modeLabel')} align="start" className="w-80 p-1.5" data={{ 'mode-menu': true }}
+            trigger={(
                 <button type="button" className="btn btn-ghost h-8 gap-1.5 border border-line px-2.5" aria-label={t('modeButton', { mode: t(`modes.${mode}.name`) })} data-mode-button={mode}>
                     <Icon className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">{t(`modes.${mode}.name`)}</span>
                     <ChevronDown className="size-3.5 text-faint" aria-hidden />
                 </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-80 p-1.5" data-mode-menu>
+            )}>
                 <ul role="menu" aria-label={t('modeLabel')} className="flex flex-col gap-0.5">
                     {modes.map((m) => {
                         const MIcon = MODE_ICONS[m];
@@ -88,8 +99,7 @@ export function ModeMenu({ mode, modes, onChange }: { mode: WatchMode; modes: re
                     })}
                 </ul>
                 <p className="px-2.5 pb-1 pt-1.5 text-[11.5px] text-faint">{t('modeFoot')}</p>
-            </PopoverContent>
-        </Popover>
+        </SheetPopover>
     );
 }
 
@@ -104,14 +114,20 @@ export type WatchWorkspaceProps = {
     layout: WatchLayout;
     /** Persist changes to user_prefs.watchLayout (R80: false when the URL carries its own view). */
     persist?: boolean;
+    /** R80: the grid page a link asked for (from 0). */
+    gridPage?: number;
     /** The ETF holdings tab on a fund's stock page. */
     holdings?: ReactNode;
+    /** R77: a company's 13F holders and peers tab on a stock's page (not a fund). */
+    ownership?: ReactNode;
     /** Tests: the save function. */
     save?: (l: WatchLayout) => Promise<unknown>;
     /** R69: reference symbols' data for beta and RS, read on the server for the remembered layers. */
     refs?: WatchData[];
     /** R70: the single chart's symbol's drawings, read on the server. */
     drawings?: Drawing[];
+    /** R79: the user's chart templates, read on the server. */
+    templates?: WatchTemplate[];
     /** R76: the single chart's stock's stored fundamentals (read from MongoDB with the page when a fundamentals layer is
      *  ticked); `due`: over a week old, so the browser asks for a fresh copy. */
     fundamentals?: StoredFundamentals | null;
@@ -124,14 +140,16 @@ type Funds = Record<string, FundamentalsResult | undefined>;
 // interval, line type and full screen at the top right, the chart under it. The same component on /market and on a
 // stock page's watch view. Only the watch page: the decision chart (DecisionChart) gets none of this (B260). Still no
 // limit, order card, order link, alert or notification here (R30, B294).
-export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, save, refs: refsInit = [], drawings: drawingsInit, fundamentals: fundInit }: WatchWorkspaceProps) {
+export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, ownership, save, refs: refsInit = [], drawings: drawingsInit, templates: templatesInit = [], fundamentals: fundInit, gridPage }: WatchWorkspaceProps) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const locale = useLocale();
     const [layout, update] = useWatchLayout(initial, { persist, save });
+    const layoutRef = useRef(layout);
+    useEffect(() => { layoutRef.current = layout; });
     const panel = useRef<HTMLDivElement>(null);
     const fs = useFullscreen(panel);
-    const [tab, setTab] = useState<'chart' | 'holdings'>('chart');
+    const [tab, setTab] = useState<'chart' | 'holdings' | 'ownership'>('chart');
 
     // What can be shown here: a stock page has no grid unless the symbol is a fund (its holdings, R73)
     const modes: WatchMode[] = useMemo(() => (context === 'market' ? [...WATCH_MODES] : WATCH_MODES.filter((m) => m !== 'grid' || data.isFund)), [context, data.isFund]);
@@ -145,10 +163,23 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     // The compared symbols (the first is the stock page's own); the single chart's symbol: the stock page's own, on
     // /market the one picked there, else the first compared one
     const [compare, setCompare] = useState<WatchData[]>(() => peers.filter((p) => p.symbol !== data.symbol).slice(0, MAX_COMPARE - 1));
-    const [single, setSingle] = useState<WatchData>(singleData ?? data);
+    const [single, setSingle] = useState<WatchData>(() => singleData ?? [data, ...peers].find((d) => d.symbol === initial.symbol) ?? data);
     // R70: the single chart's drawings and the tool picked
     const drawings = useDrawings(single.symbol, drawingsInit);
     const [tool, setTool] = useState<DrawTool>('select');
+    // R79: chart templates (saved and deleted by a click, through /api/background)
+    const [templates, setTemplates] = useState<WatchTemplate[]>(templatesInit);
+    const [templateNote, setTemplateNote] = useState<'full' | 'failed' | null>(null);
+    const templateProps = {
+        list: templates, note: templateNote,
+        onSave: (name: string) => {
+            setTemplateNote(null);
+            saveWatchTemplate({ name, layers: layout.layers, range: layout.range, interval: layout.interval, line: layout.line })
+                .then((r) => (r.ok ? setTemplates(r.templates) : setTemplateNote(r.reason === 'full' ? 'full' : 'failed')), () => setTemplateNote('failed'));
+        },
+        onApply: (x: WatchTemplate) => { setTemplateNote(null); update(applyTemplate(x)); },
+        onDelete: (name: string) => { setTemplates((l) => l.filter((x) => x.name !== name)); deleteWatchTemplate(name).then(setTemplates, () => setTemplateNote('failed')); },
+    };
     const main = mode === 'compare' ? data : single;
 
     const range = layout.range;
@@ -158,19 +189,47 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const span: WatchRange = range === '1d' ? '1m' : range;
     const setRange = (r: WatchRangeKey) => update(r === '1d' ? { range: r } : { range: r, interval: defaultInterval(r) });
 
-    // Keyboard: 1–4 modes, F full screen (lib/chart/shortcuts.ts); never while typing in a field
+    // R73: a click on a grid cell opens that symbol's single chart (/market) or its stock page's watch view (a fund's
+    // holdings on a stock page)
+    const router = useRouter();
+    const [opening, setOpening] = useState<string | null>(null);
+    const openFromGrid = useCallback((symbol: string) => {
+        if (context === 'stock') { router.push(`/stocks/${encodeURIComponent(symbol)}?view=watch`); return; }
+        setOpening(symbol);
+        getWatchData(symbol).then((d) => {
+            if (!d) return;
+            setSingle(d);
+            drawings.load(d.symbol);
+            update({ mode: 'single', symbol: d.symbol });
+        }, () => {}).finally(() => setOpening(null));
+    }, [context, router, drawings, update]);
+
+    // R80: /market's address follows the view (history.replaceState: no history entries pile up, no server round trip)
+    const [gridAt, setGridAt] = useState(gridPage ?? 0);
+    const viewSymbols = mode === 'compare' ? [data, ...compare].map((d) => d.symbol) : [single.symbol];
+    const viewQuery = context === 'market' ? queryOf({ ...layout, mode }, { symbols: viewSymbols, page: gridAt }) : null;
+    useEffect(() => {
+        if (viewQuery === null || window.location.search === `?${viewQuery}`) return;
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}?${viewQuery}`);
+    }, [viewQuery]);
+
+    // Keyboard: 1–4 modes, F full screen, ? the list (lib/chart/shortcuts.ts); never while typing in a field
+    const [sheet, setSheet] = useState(false);
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             const a = shortcutFor(e);
             if (!a) return;
             if (a.startsWith('mode:')) { const m = a.slice(5) as WatchMode; if (modes.includes(m)) { e.preventDefault(); setMode(m); } }
             else if (a === 'fullscreen') { e.preventDefault(); void fs.toggle(); }
+            else if (a === 'help') { e.preventDefault(); setSheet((o) => !o); }
+            else if (a === 'measure' && mode === 'single') { e.preventDefault(); setTool((x) => (x === 'measure' ? 'select' : 'measure')); }
+            else if (a === 'dataWindow' && mode === 'single') { e.preventDefault(); update({ dataWindow: !layoutRef.current.dataWindow }); }
             // Browsers leave real full screen on Esc themselves; this covers the overlay and a browser that passes the key on
             else if (a === 'escape' && fs.full) void fs.exit();
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [modes, setMode, fs]);
+    }, [modes, setMode, fs, mode, update]);
 
     // Full screen: the chart takes the viewport's height less the toolbar
     const [height, setHeight] = useState(WATCH_HEIGHT);
@@ -228,7 +287,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const toolbar = (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" data-watch-toolbar>
             <ModeMenu mode={mode} modes={modes} onChange={setMode} />
-            <span className="mono text-[14px] font-bold" data-watch-symbol>{mode === 'compare' ? [data, ...compare].map((d) => d.symbol).join(' · ') : main.symbol}</span>
+            {mode !== 'grid' && <span className="mono text-[14px] font-bold" data-watch-symbol>{mode === 'compare' ? [data, ...compare].map((d) => d.symbol).join(' · ') : main.symbol}</span>}
             <div className="ms-auto flex flex-wrap items-center gap-x-2 gap-y-1">
                 {(mode === 'single' || mode === 'compare') && (
                     <>
@@ -237,8 +296,20 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                         <Group label={t('intervalLabel')} items={INTERVALS} value={intraday ? null : interval} onChange={(i: Interval) => update({ interval: i })} text={(i) => t(`intervals.${i}`)} disabled={intraday} />
                     </>
                 )}
-                {showLayers && <LayersMenu layers={layout.layers} onChange={setLayers} compare={mode === 'compare'} pays={pays} volume={volume} onRef={loadRef} stock={!main.isFund} onFundamentals={() => loadFund(main.symbol)} />}
+                {showLayers && <LayersMenu layers={layout.layers} onChange={setLayers} compare={mode === 'compare'} pays={pays} volume={volume} onRef={loadRef} stock={!main.isFund} onFundamentals={() => loadFund(main.symbol)} templates={mode === 'single' ? templateProps : undefined} />}
+                {mode === 'compare' && (
+                    <button type="button" onClick={() => update({ ratio: !layout.ratio })} aria-pressed={layout.ratio && compare.length === 1} disabled={compare.length !== 1}
+                        title={compare.length !== 1 ? tw('ratio.twoOnly') : tw('ratio.hint')} data-ratio-button
+                        className={cn('btn h-7 px-2', layout.ratio && compare.length === 1 ? 'btn-primary' : 'btn-ghost')}>{tw('ratio.button')}</button>
+                )}
+                {mode === 'grid' && <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />}
                 {mode === 'single' && !intraday && (
+                    <button type="button" onClick={() => update({ dataWindow: !layout.dataWindow })} aria-pressed={layout.dataWindow} data-data-window-button
+                        className={cn('btn h-7 gap-1 border border-line px-2', layout.dataWindow ? 'btn-primary' : 'btn-ghost')} title={`${tw('dataWindow.button')} (D)`}>
+                        <PanelRight className="size-3.5" aria-hidden /><span className="sr-only sm:not-sr-only">{tw('dataWindow.button')}</span>
+                    </button>
+                )}
+                {((mode === 'single' && !intraday) || mode === 'gallery') && (
                     <>
                         <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />
                         <button type="button" onClick={() => update({ candles: !layout.candles })} aria-pressed={layout.candles && line === 'price'} disabled={line !== 'price'}
@@ -251,37 +322,53 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                     <Icon className="size-3.5" aria-hidden />
                     {fs.full && <span>{tw('exitFullscreen')}</span>}
                 </button>
+                <ShortcutSheet open={sheet} onOpenChange={setSheet} />
             </div>
         </div>
     );
 
     let body: ReactNode;
-    if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} />;
-    else if (mode === 'grid') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-grid-pending>{tw('gridSoon')}</p>;
-    else if (mode === 'gallery') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-gallery-pending>{tw('gallerySoon')}</p>;
+    if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} ratio={layout.ratio} />;
+    else if (mode === 'grid') body = (
+        <>
+            {opening && <p className="text-[12px] text-faint" aria-live="polite">{tw('grid.opening', { symbol: opening })}</p>}
+            <GridView settings={layout.grid} onSettings={(p) => update((l) => ({ grid: { ...l.grid, ...p } }))} line={line} height={height} full={fs.full} onOpen={openFromGrid} initialPage={gridPage} onPage={setGridAt}
+                fixedSource={context === 'stock' ? `etf:${data.symbol}` : undefined} />
+        </>
+    );
+    else if (mode === 'gallery') body = (
+        <GalleryView data={main} line={line} candles={layout.candles} locale={locale} postLabel={postLabel} canChange={context === 'market'}
+            onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} drawings={drawings}
+            markers={layout.markers} onOpen={(r, i) => update({ ...(context === 'market' ? { mode: 'single' as const } : { stockMode: 'single' as const }), range: r, interval: i })} />
+    );
     else body = (
         <SingleView data={main} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles} height={height} full={fs.full} locale={locale} postLabel={postLabel}
             canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} fundamentals={funds[main.symbol]}
-            drawings={drawings} tool={tool} setTool={setTool} magnet={layout.magnet} setMagnet={(m) => update({ magnet: m })} />
+            drawings={drawings} tool={tool} setTool={setTool} magnet={layout.magnet} setMagnet={(m) => update({ magnet: m })}
+            markers={layout.markers} setMarkers={(m) => update({ markers: m })} dataWindow={layout.dataWindow} />
     );
 
     return (
         <div ref={panel} data-chart="watch" data-watch-mode={mode} data-fullscreen={fs.full || undefined}
             className={cn('flex flex-col gap-2 bg-card p-3', fs.full && 'overflow-auto', fs.overlay && 'fixed inset-0 z-50')}>
             <WatchSessionBeacon path={context === 'market' ? '/market' : `/stocks/${data.symbol}`} mode={mode} fullscreen={fs.full} />
-            {holdings && !fs.full && (
+            {(holdings || ownership) && !fs.full && (
                 <div className="flex gap-1 text-[12px]" role="tablist">
-                    {(['chart', 'holdings'] as const).map((k) => (
-                        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                            className={cn('btn h-7 px-2', tab === k ? 'btn-primary' : 'btn-ghost')}>{k === 'chart' ? t('tabChart') : t('tabHoldings')}</button>
+                    {(['chart', ...(holdings ? ['holdings'] as const : []), ...(ownership ? ['ownership'] as const : [])] as const).map((k) => (
+                        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-tab-button={k}
+                            className={cn('btn h-7 px-2', tab === k ? 'btn-primary' : 'btn-ghost')}>{k === 'chart' ? t('tabChart') : k === 'holdings' ? t('tabHoldings') : t('tabOwnership')}</button>
                     ))}
                 </div>
             )}
-            {tab === 'holdings' && holdings && !fs.full ? <div data-tab="holdings">{holdings}</div> : (
+            {tab === 'holdings' && holdings && !fs.full ? <div data-tab="holdings">{holdings}</div>
+                : tab === 'ownership' && ownership && !fs.full ? <div data-tab="ownership">{ownership}</div> : (
                 <>
                     {toolbar}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
-                    <p className="text-end text-[12px] text-faint" data-source>{main.stale ? t('sourceStale', { date: main.lastDate }) : t('source', { date: main.lastDate })}</p>
+                    {mode !== 'grid' && (
+                        <ChartCaption kind={mode === 'compare' ? (layout.ratio && compare.length === 1 ? 'ratio' : 'compare') : 'line'} line={line} w={w}
+                            kept={mode === 'compare' ? 0 : main.keptCount} lastDate={main.lastDate} stale={main.stale} />
+                    )}
                 </>
             )}
         </div>
@@ -324,6 +411,7 @@ type SingleProps = {
     data: WatchData; range: WatchRange; intraday: boolean; interval: Interval; line: Basis; candles: boolean; height: number; full: boolean; locale: string; postLabel: string;
     canChange: boolean; onSymbol: (d: WatchData) => void; layers: LayerSetting[]; refs: Refs; fundamentals?: FundamentalsResult;
     drawings: DrawingsApi; tool: DrawTool; setTool: (t: DrawTool) => void; magnet: boolean; setMagnet: (m: boolean) => void;
+    markers: Record<string, boolean>; setMarkers: (m: Record<string, boolean>) => void; dataWindow: boolean;
 };
 
 /** Pane labels: the layer's name, parameters and (i). */
@@ -338,62 +426,97 @@ function useChartLayers(outs: LayerOut[], settings: LayerSetting[]): ChartLayer[
     }, [outs, settings, name]);
 }
 
+/** R69: every layer worked out in the browser from the bars already on the page (B262), cut to the dates shown. */
+function layerOuts(spec: ReturnType<typeof watchSpec>, data: WatchData, line: Basis, interval: Interval, layers: LayerSetting[], refs: Refs, fundamentals?: FundamentalsResult): LayerOut[] {
+    const shown = spec.candles ? spec.candles.map((c) => c.time) : spec.lines[0]?.data.map((p) => p.time) ?? [];
+    const firstShown = spec.candles ? null : spec.lines[0]?.data[0];
+    const at = firstShown ? data.points.find((p) => p.date === firstShown.time) : null;
+    const scale = at && firstShown ? firstShown.value / valuesOf([at], line)[0] : 1;
+    const refPoints = Object.fromEntries(Object.entries(refs).map(([k, v]) => [k, v ? v.points : v]));
+    return watchLayers(layers, {
+        points: data.points, basis: line, withholding: data.withholding, dividends: data.dividends, splits: data.splits, isFund: data.isFund,
+        refs: refPoints, shown, interval, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, priceShown: line === 'price', fundamentals,
+    }).map((o) => (o.empty === 'loading' && refs[paramsOf(layers.find((l) => l.uid === o.uid)!).ref!] === null ? { ...o, empty: 'loadFailed' as const } : o));
+}
+
+/** The watch chart's marker and line names. */
+function useWatchLabels(postLabel: string): WatchLabels {
+    const t = useTranslations('Chart');
+    return useMemo(() => ({
+        trPost: postLabel, trPre: t('trPre'), price: t('price'), dividend: t('dividend'),
+        split: (r: number) => t('split', { ratio: r }), event: (type: string) => t(`events.${type as 'lockup_expiry'}`), earnings: t('earnings'),
+        high52: t('high52'), low52: t('low52'),
+    }), [postLabel, t]);
+}
+
 /** In full screen the panes come out of the main chart's height. */
 const mainHeight = (height: number, full: boolean, outs: LayerOut[]) =>
     full ? Math.max(200, height - outs.filter(drawsPane).length * PANE_HEIGHT) : height;
 
 /** R68: one symbol over a long span (R29's watch chart), with the period table. */
-function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, fundamentals, drawings, tool, setTool, magnet, setMagnet }: SingleProps) {
+function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, fundamentals, drawings, tool, setTool, magnet, setMagnet, markers, setMarkers, dataWindow }: SingleProps) {
     const td = useTranslations('Watch.draw');
     const t = useTranslations('Chart');
+    // R80: under 900 px the drawing tools hide behind a "Draw" button
+    const narrow = useNarrow();
+    const [drawOpen, setDrawOpen] = useState(false);
+    const sessionDates = useMemo(() => data.points.map((p) => p.date), [data.points]);
     const tw = useTranslations('Watch');
-    const spec = useMemo(() => watchSpec(data, {
-        range, interval, line, candles,
-        labels: {
-            trPost: postLabel, trPre: t('trPre'), price: t('price'), dividend: t('dividend'),
-            split: (r) => t('split', { ratio: r }), event: (type) => t(`events.${type as 'lockup_expiry'}`), earnings: t('earnings'),
-        },
-    }), [data, range, interval, line, candles, postLabel, t]);
+    const labels = useWatchLabels(postLabel);
+    const spec = useMemo(() => watchSpec(data, { range, interval, line, candles, labels, markers }), [data, range, interval, line, candles, labels, markers]);
     const stats = useMemo(() => compareWindows([data], range)
         .map(({ symbol, window }) => periodStats(symbol, window, data.dividends, data.withholding, data.splits))
         .filter((s): s is PeriodStats => s !== null), [data, range]);
     // R69: every layer worked out here in the browser from the bars already on the page (B262)
     const outs = useMemo(() => {
         if (intraday || !layers.length) return [];
-        const shown = spec.candles ? spec.candles.map((c) => c.time) : spec.lines[0]?.data.map((p) => p.time) ?? [];
-        const firstShown = spec.candles ? null : spec.lines[0]?.data[0];
-        const at = firstShown ? data.points.find((p) => p.date === firstShown.time) : null;
-        const scale = at && firstShown ? firstShown.value / valuesOf([at], line)[0] : 1;
-        const refPoints = Object.fromEntries(Object.entries(refs).map(([k, v]) => [k, v ? v.points : v]));
-        return watchLayers(layers, {
-            points: data.points, basis: line, withholding: data.withholding, dividends: data.dividends, splits: data.splits, isFund: data.isFund,
-            refs: refPoints, shown, interval, scale: Number.isFinite(scale) && scale > 0 ? scale : 1, priceShown: line === 'price', fundamentals,
-        }).map((o) => (o.empty === 'loading' && refs[paramsOf(layers.find((l) => l.uid === o.uid)!).ref!] === null ? { ...o, empty: 'loadFailed' as const } : o));
+        return layerOuts(spec, data, line, interval, layers, refs, fundamentals);
     }, [intraday, layers, spec, data, line, interval, refs, fundamentals]);
     const chartLayers = useChartLayers(outs, layers);
     // R70: the drawings made on this line (candles are the price); the others are counted in a note (B269)
     const basis: Basis = candles && line === 'price' ? 'price' : line;
-    const on = useMemo(() => drawingsOn(drawings.items, basis), [drawings.items, basis]);
+    // R79: "your notes" off hides the text notes (the other drawings stay)
+    const notesOn = markerShown(markers, 'note');
+    const on = useMemo(() => drawingsOn(notesOn ? drawings.items : drawings.items.filter((d) => d.kind !== 'text'), basis), [drawings.items, basis, notesOn]);
     const hiddenNote = (Object.entries(on.hidden) as [Basis, number][])
         .map(([b, n]) => td('hidden', { n, basis: td(`basisNames.${b}`) })).join(' · ');
     const draw: DrawProps = {
         items: on.shown, tool, magnet, symbol: data.symbol, basis,
         onCreate: drawings.create, onUpdate: drawings.update, onDelete: drawings.remove, onToolDone: () => setTool('select'), textLabel: td('notePlaceholder'),
+        sessions: sessionDates,
     };
+    // R79: the data window: the crosshair's day (the last one until the pointer is on the chart)
+    const [hover, setHover] = useState<string | null>(null);
+    const periods = useMemo(() => (dataWindow ? new Map(resample(data.points, interval).map((p) => [p.date, p])) : null), [dataWindow, data.points, interval]);
+    const lineAt = useMemo(() => new Map((spec.lines.find((l) => l.main)?.data ?? []).map((p) => [p.time, p.value])), [spec]);
+    const dwTime = hover ?? (spec.candles?.at(-1)?.time ?? spec.lines[0]?.data.at(-1)?.time ?? null);
+    const dwBar = dwTime ? periods?.get(dwTime) : undefined;
+    const dwPoint: DataWindowPoint | null = dwBar ? { open: dwBar.open, high: dwBar.high, low: dwBar.low, close: dwBar.price, line: lineAt.get(dwTime!) ?? null, volume: (dwBar as IndPoint).volume ?? null } : null;
     const empty = <div style={{ height }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>;
     return (
         <>
             {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
             {intraday ? <IntradayChart symbol={data.symbol} points={data.points} /> : (
                 <>
-                    <p className="text-[12px] text-faint">{line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price')}</p>
-                    <LayerLegend outs={outs} settings={layers} />
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        {narrow && (
+                            <button type="button" onClick={() => setDrawOpen((o) => !o)} aria-expanded={drawOpen} data-draw-toggle
+                                className={cn('btn h-6 gap-1 px-1.5 text-[11.5px]', drawOpen || tool !== 'select' ? 'btn-primary' : 'btn-ghost')}>
+                                <PenLine className="size-3" aria-hidden />{td('button')}
+                            </button>
+                        )}
+                        <MarkerMenu markers={markers} onChange={setMarkers} />
+                        <LayerLegend outs={outs} settings={layers} />
+                    </div>
+                    {narrow && drawOpen && <DrawToolbar horizontal tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
                     <ChartBoundary fallback={empty}>
                         <div className="flex items-start gap-1.5">
-                            <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />
+                            {!narrow && <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
                             <div className="min-w-0 flex-1">
-                                <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw} />
+                                <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw}
+                                    onHover={dataWindow ? setHover : undefined} />
                             </div>
+                            {dataWindow && <DataWindow time={dwTime} point={dwPoint} outs={outs} settings={layers} lineLabel={line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price')} />}
                         </div>
                     </ChartBoundary>
                     {(hiddenNote || drawings.note) && (
@@ -410,15 +533,18 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
 
 type CompareProps = {
     main: WatchData; compare: WatchData[]; setCompare: (f: (c: WatchData[]) => WatchData[]) => void; range: WatchRange; interval: Interval; height: number; full: boolean; locale: string;
-    onSymbols: (symbols: string[]) => void; layers: LayerSetting[];
+    onSymbols: (symbols: string[]) => void; layers: LayerSetting[]; ratio: boolean;
 };
 
 /** R30/R68: up to four symbols as after-tax total return from 0% on the same day, with the period table. */
-function CompareView({ main, compare, setCompare, range, interval, height, full, locale, onSymbols, layers }: CompareProps) {
+function CompareView({ main, compare, setCompare, range, interval, height, full, locale, onSymbols, layers, ratio }: CompareProps) {
     const t = useTranslations('Chart');
     const [note, setNote] = useState<string | null>(null);
     const all = useMemo(() => [main, ...compare], [main, compare]);
     const spec = useMemo(() => compareSpec(all, { range, interval }), [all, range, interval]);
+    // R74: A ÷ B when exactly two are compared and the switch is on
+    const ratioLabel = all.length === 2 ? `${all[0].symbol} ÷ ${all[1].symbol}` : '';
+    const ratioChart = useMemo(() => (ratio && all.length === 2 ? ratioSpec(all, { range, interval, label: ratioLabel }) : null), [ratio, all, range, interval, ratioLabel]);
     const stats = useMemo(() => compareWindows(all, range)
         .map(({ symbol, window }) => {
             const d = all.find((x) => x.symbol === symbol)!;
@@ -454,12 +580,78 @@ function CompareView({ main, compare, setCompare, range, interval, height, full,
                 <span className="ms-auto"><SymbolInput onPick={add} label={t('compare.add')} placeholder={t('compare.placeholder')} /></span>
             </div>
             {note && <p className="text-[12px] text-warn">{note}</p>}
-            <p className="text-[12px] text-faint">{t('compare.note', { w })}</p>
+            {ratioChart && <p className="text-[12px] font-semibold" data-ratio-title>{ratioLabel}</p>}
             <LayerLegend outs={outs} settings={layers} />
             <ChartBoundary fallback={empty}>
-                <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} />
+                <PriceChart spec={ratioChart ?? spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} />
             </ChartBoundary>
             <StatsTable rows={stats} w={w} />
         </>
+    );
+}
+
+/** R75: the three panes of the gallery: one year daily, five years weekly, all of it monthly (one set of daily bars). */
+export const GALLERY_PANES: { key: 'd1y' | 'w5y' | 'mAll'; range: WatchRange; interval: Interval }[] = [
+    { key: 'd1y', range: '1y', interval: 'day' },
+    { key: 'w5y', range: '5y', interval: 'week' },
+    { key: 'mAll', range: 'all', interval: 'month' },
+];
+const GALLERY_HEIGHT = 260;
+
+type GalleryProps = {
+    data: WatchData; line: Basis; candles: boolean; locale: string; postLabel: string; canChange: boolean; onSymbol: (d: WatchData) => void;
+    layers: LayerSetting[]; refs: Refs; drawings: DrawingsApi; markers: Record<string, boolean>; onOpen: (range: WatchRange, interval: Interval) => void;
+};
+
+/**
+ * R75: the same symbol side by side at three scales, and its monthly seasonality under them. Line type, main-chart
+ * overlays and drawings are the single chart's, in all three (B270). A pane's title opens it in the single chart at
+ * its range and interval.
+ */
+function GalleryView({ data, line, candles, locale, postLabel, canChange, onSymbol, layers, refs, drawings, markers, onOpen }: GalleryProps) {
+    const t = useTranslations('Chart');
+    const tw = useTranslations('Watch');
+    const overlays = useMemo(() => layers.filter((l) => LAYER_BY_KIND.get(l.kind)?.group === 'overlay'), [layers]);
+    const lineLabel = line === 'post' ? t('basisPost') : line === 'pre' ? t('basisPre') : t('price');
+    return (
+        <>
+            {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
+            <div className="grid gap-2 lg:grid-cols-3" data-gallery>
+                {GALLERY_PANES.map((p) => (
+                    <GalleryPane key={p.key} pane={p} data={data} line={line} candles={candles} locale={locale} postLabel={postLabel}
+                        layers={overlays} refs={refs} drawings={drawings} markers={markers} onOpen={onOpen} />
+                ))}
+            </div>
+            <SeasonalityCard symbol={data.symbol} points={data.points} basis={line} lineLabel={lineLabel} />
+        </>
+    );
+}
+
+function GalleryPane({ pane, data, line, candles, locale, postLabel, layers, refs, drawings, markers, onOpen }: Omit<GalleryProps, 'canChange' | 'onSymbol'> & { pane: (typeof GALLERY_PANES)[number] }) {
+    const t = useTranslations('Chart');
+    const tw = useTranslations('Watch.gallery');
+    const td = useTranslations('Watch.draw');
+    const labels = useWatchLabels(postLabel);
+    const spec = useMemo(() => watchSpec(data, { range: pane.range, interval: pane.interval, line, candles, labels, markers }), [data, pane, line, candles, labels, markers]);
+    const outs = useMemo(() => (layers.length ? layerOuts(spec, data, line, pane.interval, layers, refs) : []), [spec, data, line, pane.interval, layers, refs]);
+    const chartLayers = useChartLayers(outs, layers);
+    const basis: Basis = candles && line === 'price' ? 'price' : line;
+    const notesOn = markerShown(markers, 'note');
+    const sessions = useMemo(() => data.points.map((p) => p.date), [data.points]);
+    const on = useMemo(() => drawingsOn(notesOn ? drawings.items : drawings.items.filter((d) => d.kind !== 'text'), basis), [drawings.items, basis, notesOn]);
+    // Drawings show and can be moved here; new ones are drawn in the single chart
+    const draw: DrawProps = {
+        items: on.shown, tool: 'select', magnet: false, symbol: data.symbol, basis,
+        onCreate: drawings.create, onUpdate: drawings.update, onDelete: drawings.remove, onToolDone: () => {}, textLabel: td('notePlaceholder'), sessions,
+    };
+    const title = tw(pane.key);
+    return (
+        <div className="min-w-0 rounded-lg border border-line p-2" data-gallery-pane={pane.key}>
+            <button type="button" onClick={() => onOpen(pane.range, pane.interval)} className="mb-1 text-[13px] font-semibold hover:underline"
+                title={tw('open')} aria-label={`${title} · ${tw('open')}`} data-gallery-open={pane.key}>{title}</button>
+            <ChartBoundary fallback={<div style={{ height: GALLERY_HEIGHT }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>}>
+                <PriceChart spec={spec} height={GALLERY_HEIGHT} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw} />
+            </ChartBoundary>
+        </div>
     );
 }

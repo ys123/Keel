@@ -168,6 +168,7 @@ export default async function PerformancePage() {
                                     <Link href={`/stocks/${encodeURIComponent(n.symbol)}?view=watch`} className="mono font-semibold hover:underline">{n.symbol}</Link>
                                     <span className="num text-[12px] text-faint">{n.time}</span>
                                     <span dir="auto">{n.text}</span>
+                                    {n.view && <Link href={n.view} className="text-[12px] text-brand-ink hover:underline" data-note-view>{t('watchNoteView')}</Link>}
                                 </li>
                             ))}
                         </ul>

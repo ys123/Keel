@@ -6,14 +6,23 @@
 //   relative strength, which read their reference symbol once when ticked, are left out)
 // - B267: a trend line, a horizontal line and a text note drawn with the mouse are stored; after a reload they are
 //   still there and in the same place (a click on the trend line's middle picks it and Delete removes it)
+// - R75: the gallery shows three panes and the seasonality card; a pane title opens the single chart.
+// - R79: the data window lists every layer on the hovered day; a drag with the measure tool shows the change and
+//   stores nothing
+// - B292: a stock's "Owners & peers" tab (R77) shows the stored 13F holders and peers; a peer opens its watch view
+// - R73 (B284, B286 in a browser; E2E_POWER=1 runs the server on a fake Power key so the index source opens): an index
+//   source's grid from seeded holdings and period stats, "ready n / N", → to page 2, a click opens the single chart
+// - R80: B303 one caption line, B304 ?, B306 recent in the search box, B307 390 / 820 wide, B308 a link's view
+// - GUIDE (only with E2E_ONLY=GUIDE, scripts/guide-screenshots.mjs): the user guide's six watch-page pictures
 // - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 import { MongoClient, type Db } from 'mongodb';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEMO_USER, seedDemo } from './seed-demo';
+import { symbolStats } from '../lib/chart/grid';
 
 const PORT = Number(process.env.E2E_PORT || 3125);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -22,7 +31,7 @@ const UNSET = ['FINNHUB_API_KEY', 'FINNHUB_API_KEYS', 'NEXT_PUBLIC_FINNHUB_API_K
 const ONLY = (process.env.E2E_ONLY ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 type Ctx = { page: Page; context: BrowserContext; db: Db; userId: string; width: number; problems: string[]; shot: (name: string) => Promise<void> };
-type Check = { id: string; widths: number[]; run: (c: Ctx) => Promise<void> };
+type Check = { id: string; widths: number[]; height?: number; run: (c: Ctx) => Promise<void> };
 
 async function waitForServer(url: string, timeoutMs = 60_000) {
     const until = Date.now() + timeoutMs;
@@ -65,7 +74,102 @@ async function seedTenYears(db: Db) {
     await db.collection('market_bar_status').updateOne({ symbol: 'QQQI' }, { $set: { lastAttemptAt: now, lastSuccessAt: now, lastError: null, lastErrorAt: null } }, { upsert: true });
 }
 
+// R73: example tickers with made-up bars (the screenshots say so), held as IWM's holdings
+const GRID_TICKERS = ['NVDA', 'TSLA', 'BA', 'MSFT', 'INTC', 'PFE', 'AMZN', 'AAPL', 'XOM', 'JPM', 'KO', 'DIS', 'NFLX', 'AMD', 'CSCO', 'PEP', 'WMT', 'T', 'CVX', 'MRK', 'NKE', 'ORCL'];
+async function seedGrid(db: Db, notReady: number) {
+    const now = new Date();
+    const dates: string[] = [];
+    for (let i = 0; dates.length < 560; i++) {
+        const d = new Date(now.getTime() - (i + 1) * 86_400_000);
+        if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) dates.unshift(d.toISOString().slice(0, 10));
+    }
+    const ready = GRID_TICKERS.slice(0, GRID_TICKERS.length - notReady);
+    for (const [k, symbol] of ready.entries()) {
+        let x = 11 + k * 97;
+        let close = 30 + k * 17;
+        const drift = ((k * 37) % 11 - 5) / 4000;
+        const bars = dates.map((date) => {
+            x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+            const r = x / 2 ** 32 - 0.5;
+            const open = close;
+            close = Math.max(1, Math.round(open * (1 + r * 0.035 + drift) * 100) / 100);
+            return { symbol, date, open, high: Math.max(open, close) * 1.008, low: Math.min(open, close) * 0.992, close, adjClose: close, divCash: 0, splitFactor: 1, volume: Math.round(2e6 * (1 + Math.abs(r) * 3)), source: 'tiingo', fetchedAt: now };
+        });
+        await db.collection('market_daily_bars').deleteMany({ symbol });
+        await db.collection('market_daily_bars').insertMany(bars);
+        const stats = symbolStats(bars, [0.3])!;
+        await db.collection('market_period_stats').updateOne({ symbol }, { $set: { symbol, ...stats, updatedAt: now } }, { upsert: true });
+        await db.collection('market_bar_status').updateOne({ symbol }, { $set: { lastAttemptAt: now, lastSuccessAt: now, lastError: null, storedSince: now, origin: 'grid', lastDate: dates[dates.length - 1] } }, { upsert: true });
+    }
+    await db.collection('etf_holdings').updateOne({ etf: 'IWM' }, { $set: { etf: 'IWM', asOf: dates[dates.length - 1], fetchedAt: now, skipped: 3, holdings: GRID_TICKERS.map((symbol, i) => ({ symbol, weight: Math.round((0.9 - i * 0.03) * 100) / 100 })) } }, { upsert: true });
+}
+
 const CHECKS: Check[] = [
+    {
+        id: 'B292', widths: [1280, 390], run: async ({ page, db, problems, shot }) => {
+            const now = new Date();
+            const until = new Date(now.getTime() + 7 * 86_400_000);
+            const holders = [['VANGUARD GROUP INC', 717942580, 15955898, 2.27, 'increased', '2025-12-31'], ['BLACKROCK', 607119181, -247932, -0.04, 'decreased', '2026-09-30'],
+                ['STATE STREET CORP', 300112334, 1200400, 0.4, 'increased', '2026-09-30'], ['FMR LLC', 210554120, -3200100, -1.5, 'decreased', '2026-09-30'],
+                ['GEODE CAPITAL MANAGEMENT', 160220981, 2100332, 1.33, 'increased', '2026-09-30'], ['NEW HORIZON ADVISORS', 5000000, 5000000, null, 'new', '2026-09-30']]
+                .map(([name, shares, change, changePct, changeType, reported]) => ({ name, shares, change, changePct, changeType, reported }));
+            await db.collection('company_relations').deleteMany({ symbol: 'MSFT' });
+            await db.collection('company_relations').insertMany([
+                { symbol: 'MSFT', kind: 'institutions', data: { totalHolders: 6751, ownershipPct: 86, holdersIncreased: 3260, holdersDecreased: 3087, holders }, error: null, fetchedAt: now, until },
+                { symbol: 'MSFT', kind: 'peers', data: ['ORCL', 'NOW', 'CRWD', 'PANW', 'FTNT', 'ZS'], error: null, fetchedAt: now, until },
+            ]);
+            await page.goto(`${BASE}/stocks/MSFT?view=watch`, { waitUntil: 'networkidle' });
+            await page.click('[data-tab-button="ownership"]');
+            await page.waitForSelector('[data-ownership="ready"]', { timeout: 15_000 });
+            const rows = await page.locator('[data-ownership-institutions] tbody tr').count();
+            if (rows !== holders.length) problems.push(`B292: ${rows} holder rows, expected ${holders.length}`);
+            await page.locator('[data-tab="ownership"]').scrollIntoViewIfNeeded();
+            await shot('r77-ownership');
+            await page.click('[data-peer="ORCL"]');
+            await page.waitForURL(/\/stocks\/ORCL\?view=watch/, { timeout: 15_000 }).catch(() => problems.push(`B292: peer click went to ${page.url()}`));
+        },
+    },
+    {
+        id: 'R73', widths: [1280, 1600, 390], run: async ({ page, db, userId, width, problems, shot }) => {
+            await seedGrid(db, 2);
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'iwm', sort: 'ret', dir: 'desc', size: 3, range: '1y' } });
+            await openMarket(page);
+            await page.waitForSelector('[data-grid-cell]', { timeout: 20_000 });
+            const cells = await page.locator('[data-grid-cell]').count();
+            const want = width < 900 ? 4 : 9;
+            if (cells !== want) problems.push(`R73@${width}: ${cells} cells, want ${want}`);
+            const progress = await page.locator('[data-grid-progress]').textContent().catch(() => null);
+            if (!progress?.includes(`已就绪 ${GRID_TICKERS.length - 2} / ${GRID_TICKERS.length}`)) problems.push(`R73: progress "${progress}"`);
+            await page.waitForTimeout(800);
+            if (width === 1600) {
+                await page.click('[data-fullscreen-button]');
+                await page.waitForTimeout(1200);
+                await page.screenshot({ path: `${OUT}/grid-fullscreen-${width}.png` });
+                console.log(`[batch11] ${OUT}/grid-fullscreen-${width}.png`);
+                await page.keyboard.press('Escape');
+                return;
+            }
+            await shot('grid-iwm');
+            await page.keyboard.press('ArrowRight');
+            await page.waitForFunction((w) => document.querySelector('[data-grid-range-shown]')?.textContent?.startsWith(w), width < 900 ? '第 5–8 个' : '第 10–18 个', { timeout: 10_000 })
+                .catch(() => problems.push('R73: → did not turn the page'));
+            const first = await page.locator('[data-grid-cell]').first().getAttribute('data-grid-cell');
+            await page.locator('[data-grid-cell]').first().click();
+            await page.waitForSelector('[data-watch-mode="single"]', { timeout: 15_000 }).catch(() => problems.push('R73: a cell click did not open the single chart'));
+            const shown = await page.locator('[data-watch-symbol]').textContent();
+            if (shown?.trim() !== first) problems.push(`R73: single chart shows ${shown}, clicked ${first}`);
+            // Starter: the index rows are greyed out (B286) — the menu on this server's plan
+            if (width === 1280) {
+                await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'star', sort: 'symbol', dir: 'asc', size: 3, range: '1y' } });
+                await openMarket(page);
+                await page.waitForSelector('[data-grid]', { timeout: 20_000 });
+                await page.click('[data-source-button]');
+                await page.waitForSelector('[data-source-menu]');
+                await page.waitForTimeout(400);
+                await shot('grid-source-menu');
+            }
+        },
+    },
     {
         id: 'B257', widths: [1280], run: async ({ page, problems, shot }) => {
             await openMarket(page);
@@ -152,6 +256,155 @@ const CHECKS: Check[] = [
         },
     },
     {
+        id: 'R79', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', dataWindow: true, markers: { high52: true }, layers: [{ uid: 'sma-1', kind: 'sma', params: { n: 50 } }, { uid: 'rsi-1', kind: 'rsi', params: { n: 14 } }] });
+            await db.collection('watch_drawings').deleteMany({ userId });
+            await openMarket(page);
+            const box = (await page.locator('[data-draw-tool]').boundingBox())!;
+            await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.3);
+            await page.waitForTimeout(300);
+            const rsi = await page.locator('[data-dw-value="rsi-1:rsi"]').textContent();
+            if (!rsi || rsi === '—') problems.push(`R79: data window RSI is ${rsi}`);
+            await page.keyboard.press('m');
+            await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.35, { steps: 6 });
+            await page.mouse.up();
+            const m = await page.locator('[data-measure-change]').textContent().catch(() => null);
+            if (!m || !m.includes('%')) problems.push(`R79: measure shows ${m}`);
+            const stored = await db.collection('watch_drawings').countDocuments({ userId });
+            if (stored) problems.push(`R79: the measure stored ${stored} drawings`);
+            await shot('tools');
+        },
+    },
+    {
+        id: 'R75', widths: [1280, 390], run: async ({ page, db, userId, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'gallery', symbol: 'QQQI', layers: [{ uid: 'sma-1', kind: 'sma', params: { n: 50 } }] });
+            await openMarket(page);
+            await page.locator('[data-gallery-pane="mAll"] canvas').first().waitFor({ timeout: 15000 });
+            const panes = await page.locator('[data-gallery-pane]').count();
+            if (panes !== 3) problems.push(`R75: ${panes} gallery panes`);
+            if (!(await page.locator('[data-seasonality]').count())) problems.push('R75: no seasonality card');
+            await shot('gallery');
+            await page.locator('[data-gallery-open="w5y"]').click();
+            await page.locator('[data-chart="watch"][data-watch-mode="single"]').waitFor({ timeout: 5000 }).catch(() => problems.push('R75: a pane title did not open the single chart'));
+        },
+    },
+    {
+        // R80 in a browser: B303 one line under the chart, B306 the recent list in the search box, B308 a link's view
+        // (not saved; the address follows the view), B307 at 390 and 820 wide: no sideways scroll, the layers sheet
+        // and the drawing button work
+        id: 'R80', widths: [1280, 820, 390], run: async ({ page, db, userId, width, problems, shot }) => {
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI' });
+            if (width === 1280) {
+                await openMarket(page, '?s=QQQ&mode=grid&range=10y');
+                const mode = await page.locator('[data-chart="watch"]').getAttribute('data-watch-mode');
+                if (mode !== 'grid') problems.push(`B308: the link opened ${mode}, not the grid`);
+                const grid = await page.locator('[data-grid-range]').first().getAttribute('data-grid-range').catch(() => null);
+                const pressed = await page.locator('[aria-pressed="true"]', { hasText: '10 年' }).count();
+                if (grid !== '10y' && !pressed) problems.push(`B308: grid range ${grid}`);
+                await page.waitForTimeout(900);
+                const stored = (await db.collection('user_prefs').findOne({ userId }))?.watchLayout as { mode?: string } | undefined;
+                if (stored?.mode !== 'single') problems.push(`B308: opening a link changed the stored mode to ${stored?.mode}`);
+                await page.keyboard.press('2');
+                await page.waitForTimeout(300);
+                if (!page.url().includes('mode=compare')) problems.push(`B308: the address did not follow the mode: ${page.url()}`);
+                await openMarket(page);
+                if (await page.locator('[data-recent]').count()) problems.push('B306: the recently viewed row is still on the page');
+                await page.click('[data-market-search-input]');
+                const menu = await page.locator('[data-market-search-menu]').getAttribute('data-market-search-menu').catch(() => null);
+                if (menu !== 'recent') problems.push(`B306: focused empty search shows ${menu}`);
+                await page.keyboard.press('Escape');
+                await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+                const captions = await page.locator('[data-caption]').count();
+                if (captions !== 1) problems.push(`B303: ${captions} caption lines`);
+                await page.keyboard.press('?');
+                if (!(await page.locator('[data-shortcuts-sheet]').count())) problems.push('B304: ? did not open the shortcut list');
+                await shot('r80-shortcuts');
+                await page.keyboard.press('Escape');
+                // B302: the guide shows its watch-page pictures, each captioned as demo data
+                await page.goto(`${BASE}/guide#watch-layers`, { waitUntil: 'networkidle' });
+                const imgs = await page.$$eval('[data-guide-img] img', (els) => els.map((e) => ({ ok: (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0, alt: e.getAttribute('alt') ?? '' })));
+                if (imgs.length < 6) problems.push(`B302: ${imgs.length} pictures in the guide`);
+                for (const i of imgs) if (!i.ok || !i.alt.includes('示例数据')) problems.push(`B302: picture "${i.alt}" ${i.ok ? '' : 'did not load'}`);
+                return;
+            }
+            await openMarket(page);
+            const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            if (over > 1) problems.push(`B307@${width}: ${over}px sideways scroll`);
+            await page.click('[data-layers-button]');
+            await page.waitForSelector('[data-layers-menu][data-sheet]', { timeout: 5_000 }).catch(() => problems.push(`B307@${width}: the layers sheet did not open`));
+            await page.locator('[data-layers-menu] [data-layer-toggle="sma"]').first().check().catch(() => problems.push(`B307@${width}: could not tick SMA`));
+            await shot('r80-layers-sheet');
+            await page.keyboard.press('Escape');
+            await page.waitForTimeout(300);
+            await page.click('[data-draw-toggle]').catch(() => problems.push(`B307@${width}: no drawing button`));
+            if (!(await page.locator('[data-draw-toolbar] [data-tool="trend"]').count())) problems.push(`B307@${width}: the drawing button did not show the tools`);
+            await shot('r80-narrow');
+        },
+    },
+    {
+        // R80 (B302): the user guide's six watch-page pictures, demo data, 1280 wide at 2×, WebP ≤ 300 KB, into
+        // public/guide/ (GUIDE_OUT). Only with E2E_ONLY=GUIDE (scripts/guide-screenshots.mjs).
+        id: 'GUIDE', widths: [1280], height: 1500, run: async ({ page, db, userId, problems }) => {
+            const out = process.env.GUIDE_OUT || 'public/guide';
+            mkdirSync(out, { recursive: true });
+            const sharp = (await import('sharp')).default;
+            const save = async (name: string, png: Buffer) => {
+                let q = 82;
+                let webp = await sharp(png).webp({ quality: q }).toBuffer();
+                while (webp.length > 300 * 1024 && q > 40) { q -= 10; webp = await sharp(png).webp({ quality: q }).toBuffer(); }
+                if (webp.length > 300 * 1024) problems.push(`GUIDE: ${name} is ${Math.round(webp.length / 1024)} KB`);
+                writeFileSync(`${out}/${name}.webp`, webp);
+                console.log(`[batch11] ${out}/${name}.webp ${Math.round(webp.length / 1024)} KB`);
+            };
+            const panel = () => page.locator('[data-chart="watch"]');
+            const six = [
+                { uid: 'sma-1', kind: 'sma', params: { n: 50 } }, { uid: 'bollinger-1', kind: 'bollinger', params: { n: 20, k: 2 } }, { uid: 'range52-1', kind: 'range52', params: { n: 252 } },
+                { uid: 'drawdown-1', kind: 'drawdown', params: {} }, { uid: 'rsi-1', kind: 'rsi', params: { n: 14 } }, { uid: 'macd-1', kind: 'macd', params: { fast: 12, slow: 26, signal: 9 } },
+            ];
+            const bars = await db.collection('market_daily_bars').find({ symbol: 'QQQI' }, { projection: { date: 1, close: 1 } }).sort({ date: 1 }).toArray();
+            const at = (i: number) => bars[Math.max(0, Math.min(bars.length - 1, i))];
+            await db.collection('watch_drawings').deleteMany({ userId });
+            await db.collection('watch_drawings').insertMany([
+                { userId, drawingId: 'dguide1', symbol: 'QQQI', kind: 'trend', basis: 'post', points: [{ time: at(40).date, price: at(40).close }, { time: at(220).date, price: at(220).close }] },
+                { userId, drawingId: 'dguide2', symbol: 'QQQI', kind: 'text', basis: 'post', points: [{ time: at(150).date, price: at(150).close * 1.05 }], text: '示例备注' },
+            ]);
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', layers: six });
+            await openMarket(page);
+            await page.waitForSelector('[data-pane-label="macd"]', { timeout: 15_000 });
+            await page.waitForTimeout(600);
+            await save('watch-single', await panel().screenshot());
+            await page.click('[data-layers-button]');
+            await page.waitForSelector('[data-layers-menu]');
+            await page.waitForTimeout(400);
+            await save('watch-layers', await page.screenshot());
+            await page.keyboard.press('Escape');
+            await page.setViewportSize({ width: 1280, height: 800 });
+            await page.click('[data-fullscreen-button]');
+            await page.waitForTimeout(1_200);
+            await save('watch-fullscreen', await page.screenshot());
+            await page.keyboard.press('Escape');
+            await page.setViewportSize({ width: 1280, height: 1500 });
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'compare', compare: ['QQQI', 'QQQ'], ratio: true });
+            await openMarket(page);
+            await page.waitForSelector('[data-ratio-title]', { timeout: 15_000 }).catch(() => problems.push('GUIDE: no ratio chart'));
+            await page.waitForTimeout(500);
+            await save('watch-compare', await panel().screenshot());
+            await seedGrid(db, 2);
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'grid', grid: { source: 'iwm', sort: 'ret', dir: 'desc', size: 3, range: '1y' } });
+            await openMarket(page);
+            await page.waitForSelector('[data-grid-cell]', { timeout: 20_000 }).catch(() => problems.push('GUIDE: no grid cells (run with E2E_POWER=1)'));
+            await page.waitForTimeout(1_000);
+            await save('watch-grid', await panel().screenshot());
+            await setLayout(db, userId, { ...LAYOUT_BASE, mode: 'gallery', symbol: 'QQQI', layers: [six[0]] });
+            await openMarket(page);
+            await page.locator('[data-gallery-pane="mAll"] canvas').first().waitFor({ timeout: 15_000 });
+            await page.waitForTimeout(600);
+            await save('watch-gallery', await panel().screenshot());
+        },
+    },
+    {
         id: 'B266', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
             await seedTenYears(db);
             const layers = [
@@ -197,16 +450,18 @@ async function main(extra: Check[] = []) {
 
     const env: NodeJS.ProcessEnv = { ...process.env, MONGODB_URI: uri, BETTER_AUTH_SECRET: 'e2e-screens-secret-0123456789abcdef0123', BETTER_AUTH_URL: BASE, PORT: String(PORT), NODE_ENV: 'production' };
     for (const k of UNSET) delete env[k];
+    // R73: a made-up Power key (no request reaches Tiingo from the e2e browser's server here) so the index sources open
+    if (process.env.E2E_POWER === '1') Object.assign(env, { TIINGO_API_KEY: 'e2e-not-a-real-key', TIINGO_PLAN: 'power' });
     const nextBin = createRequire(import.meta.url).resolve('next/dist/bin/next');
     const server = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT), '-H', '127.0.0.1'], { env, stdio: 'ignore', detached: true });
     const problems: string[] = [];
     const browser = await chromium.launch();
-    const checks = [...CHECKS, ...extra].filter((c) => !ONLY.length || ONLY.includes(c.id));
+    const checks = [...CHECKS, ...extra].filter((c) => (!ONLY.length && c.id !== 'GUIDE') || ONLY.includes(c.id));
     try {
         await waitForServer(`${BASE}/sign-in`);
         for (const check of checks) {
             for (const width of check.widths) {
-                const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : width < 1000 ? 1180 : 900 }, locale: 'zh-CN', timezoneId: 'Asia/Singapore', deviceScaleFactor: 2 });
+                const context = await browser.newContext({ viewport: { width, height: check.height ?? (width < 600 ? 844 : width < 1000 ? 1180 : 900) }, locale: 'zh-CN', timezoneId: 'Asia/Singapore', deviceScaleFactor: 2 });
                 await context.route(() => true, (route) => (new URL(route.request().url()).origin !== BASE ? route.fulfill({ status: 204, body: '' }) : route.continue()));
                 const page = await context.newPage();
                 const errors: string[] = [];

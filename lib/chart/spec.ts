@@ -8,7 +8,7 @@ import { rebase, resample, weekKey, type Band, type ChartPoint, type DividendMar
 export type Basis = 'post' | 'pre' | 'price';
 export type LineKind = 'trPost' | 'trPre' | 'price' | 'compare';
 export type LineSpec = { id: string; kind: LineKind; label: string; data: { time: string; value: number }[]; main: boolean };
-export type MarkerKind = 'buy' | 'dividend' | 'split' | 'event' | 'earnings';
+export type MarkerKind = 'buy' | 'dividend' | 'split' | 'event' | 'earnings' | 'high52' | 'low52';
 export type MarkerSpec = { time: string; kind: MarkerKind; price?: number; text: string };
 export type PriceLineSpec = { kind: 'avgCost' | 'limit' | 'prevClose'; price: number; label: string };
 export type CandleSpec = { time: string; open: number; high: number; low: number; close: number };
@@ -150,7 +150,7 @@ export const WATCH_RANGES: WatchRange[] = ['1m', '6m', '1y', '5y', '10y', 'all']
 export const INTERVALS: Interval[] = ['day', 'week', 'month'];
 
 export type WatchInput = Pick<DecisionInput, 'points' | 'dividends' | 'splits' | 'events' | 'earnings'>;
-export type WatchLabels = Pick<DecisionLabels, 'trPost' | 'trPre' | 'price' | 'dividend' | 'split' | 'event' | 'earnings'>;
+export type WatchLabels = Pick<DecisionLabels, 'trPost' | 'trPre' | 'price' | 'dividend' | 'split' | 'event' | 'earnings'> & { high52?: string; low52?: string };
 
 /** The interval a range opens on: daily up to a year, weekly to ten years, monthly beyond. */
 export const defaultInterval = (range: WatchRange): Interval =>
@@ -161,7 +161,7 @@ export const defaultInterval = (range: WatchRange): Interval =>
  * price (candles only for the price). Ex-dates, splits, confirmed events and earnings as markers. Nothing from the
  * plan: no buys, average cost, limit or normal range.
  */
-export function watchSpec(input: WatchInput, opts: { range: WatchRange; interval: Interval; line: Basis; candles: boolean; labels: WatchLabels }): ChartSpec {
+export function watchSpec(input: WatchInput, opts: { range: WatchRange; interval: Interval; line: Basis; candles: boolean; labels: WatchLabels; markers?: Readonly<Record<string, boolean>> }): ChartSpec {
     const last = input.points[input.points.length - 1]?.date ?? '';
     const daily = rebase(input.points, windowStart(opts.range, last, null));
     const pts = resample(daily, opts.interval);
@@ -178,10 +178,18 @@ export function watchSpec(input: WatchInput, opts: { range: WatchRange; interval
         const time = snap(date);
         if (time && !markers.some((m) => m.time === time && m.kind === k)) markers.push({ time, kind: k, text });
     };
-    for (const d of input.dividends) add(d.date, 'dividend', L.dividend);
-    for (const s of input.splits) add(s.date, 'split', L.split(s.ratio));
-    for (const e of input.events) add(e.date, 'event', L.event(e.type));
-    for (const e of input.earnings) if (e <= last) add(e, 'earnings', L.earnings);
+    // R79: the markers menu (watchLayout.markers); 52-week highs and lows start off (an uptrend makes dozens a year)
+    const on = (k: string) => markerShown(opts.markers ?? {}, k);
+    if (on('dividend')) for (const d of input.dividends) add(d.date, 'dividend', L.dividend);
+    if (on('split')) for (const s of input.splits) add(s.date, 'split', L.split(s.ratio));
+    if (on('event')) for (const e of input.events) add(e.date, 'event', L.event(e.type));
+    if (on('earnings')) for (const e of input.earnings) if (e <= last) add(e, 'earnings', L.earnings);
+    if (L.high52 && L.low52 && (on('high52') || on('low52'))) {
+        const first = pts[0]?.date ?? '';
+        const hl = newHighLows(input.points);
+        if (on('high52')) for (const d of hl.highs) if (d >= first) add(d, 'high52', L.high52);
+        if (on('low52')) for (const d of hl.lows) if (d >= first) add(d, 'low52', L.low52);
+    }
     markers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
     return {
         interval: opts.interval,
@@ -218,4 +226,43 @@ export function compareSpec(series: readonly CompareSeries[], opts: { range: Wat
         return { id: symbol, kind: 'compare', label: symbol, main: false, data: pts.map((p) => ({ time: p.date, value: (p.trPost / base - 1) * 100 })) };
     });
     return { interval: opts.interval, logScale: false, percent: true, lines, candles: null, markers: [], priceLines: [], band: null };
+}
+
+/** R79: markers shown unless switched off, except the 52-week highs and lows, which start off. */
+export const MARKERS_OFF_BY_DEFAULT = ['high52', 'low52'];
+export const markerShown = (markers: Readonly<Record<string, boolean>>, kind: string) => markers[kind] ?? !MARKERS_OFF_BY_DEFAULT.includes(kind);
+
+/** R79: the days the close made a new 252-session high or low (needs a full 252 sessions before it). */
+export function newHighLows(points: readonly { date: string; price: number }[], n = 252): { highs: string[]; lows: string[] } {
+    const highs: string[] = [];
+    const lows: string[] = [];
+    for (let i = n - 1; i < points.length; i++) {
+        let hi = -Infinity;
+        let lo = Infinity;
+        for (let j = i - n + 1; j < i; j++) { hi = Math.max(hi, points[j].price); lo = Math.min(lo, points[j].price); }
+        if (points[i].price > hi) highs.push(points[i].date);
+        if (points[i].price < lo) lows.push(points[i].date);
+    }
+    return { highs, lows };
+}
+
+/** R74: A ÷ B for exactly two compared symbols, on their common days, after-tax total return (the compare line),
+ *  started at 1.00. A reading of relative strength only: nothing from it goes into any review statistic. */
+export function ratioSpec(series: readonly CompareSeries[], opts: { range: WatchRange; interval: Interval; label: string }): ChartSpec | null {
+    if (series.length !== 2) return null;
+    const w = compareWindows(series, opts.range);
+    if (w.length !== 2) return null;
+    const b = new Map(w[1].window.map((p) => [p.date, p.trPost]));
+    const daily = w[0].window.filter((p) => (b.get(p.date) ?? 0) > 0).map((p) => ({ ...p, ratio: p.trPost / b.get(p.date)! }));
+    if (daily.length < 2) return null;
+    const base = daily[0].ratio;
+    const byDate = new Map(daily.map((p) => [p.date, p.ratio / base]));
+    const pts = resample(daily, opts.interval);
+    if (pts[0].date !== daily[0].date) pts.unshift(daily[0]);
+    const data = pts.map((p) => ({ time: p.date, value: byDate.get(p.date)! }));
+    return {
+        interval: opts.interval, logScale: false, percent: false, candles: null, markers: [], band: null,
+        lines: [{ id: 'ratio', kind: 'compare', label: opts.label, main: true, data }],
+        priceLines: [{ kind: 'prevClose', price: 1, label: '1.00' }],
+    };
 }

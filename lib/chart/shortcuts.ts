@@ -18,7 +18,19 @@ export const SHORTCUTS: Shortcut[] = [
     { keys: ['Escape'], label: 'Esc', action: 'escape', group: 'other' },
     // R70: removes the selected drawing (Esc also cancels a line half drawn)
     { keys: ['Delete', 'Backspace'], label: 'Delete', action: 'delete', group: 'drawing' },
+    // R79: the measure tool on / off, the data window on / off
+    { keys: ['m', 'M'], label: 'M', action: 'measure', group: 'drawing' },
+    { keys: ['d', 'D'], label: 'D', action: 'dataWindow', group: 'other' },
+    // R73: the grid's pages (only while the grid is shown)
+    { keys: ['ArrowLeft'], label: '←', action: 'pagePrev', group: 'grid' },
+    { keys: ['ArrowRight'], label: '→', action: 'pageNext', group: 'grid' },
+    { keys: ['Home'], label: 'Home', action: 'pageFirst', group: 'grid' },
+    { keys: ['End'], label: 'End', action: 'pageLast', group: 'grid' },
+    // R80: this list as a sheet (the keyboard button at the toolbar's end does the same)
+    { keys: ['?'], label: '?', action: 'help', group: 'other' },
 ];
+
+export const SHORTCUT_GROUPS: ShortcutGroup[] = ['modes', 'drawing', 'grid', 'other'];
 
 /** Whether a key press belongs to the page and not to a field being typed in. */
 export function isTyping(target: EventTarget | null): boolean {

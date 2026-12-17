@@ -320,3 +320,20 @@ export function compareLayers(settings: readonly LayerSetting[], series: readonl
 
 /** A layer with something to draw in its own pane. */
 export const drawsPane = (o: LayerOut) => o.where === 'pane' && !o.empty && o.lines.some((l) => l.data.length > 0);
+
+/** R79 (data window): each line's value on a date, or null where the line has no point that day. */
+export function layerValuesAt(out: LayerOut, time: string): { key: string; value: number | null }[] {
+    return out.lines.map((l) => {
+        let lo = 0;
+        let hi = l.data.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (l.data[m].time < time) lo = m + 1; else hi = m; }
+        return { key: l.key, value: l.data[lo]?.time === time ? l.data[lo].value : null };
+    });
+}
+
+export const formatLayerValue = (v: number, f: LayerOut['format']) => {
+    if (f === 'pct') return `${v.toFixed(2)}%`;
+    if (f === 'vol') { const a = Math.abs(v); return a >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : v.toFixed(0); }
+    if (f === 'ratio') return v.toFixed(4);
+    return v.toFixed(2);
+};

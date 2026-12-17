@@ -489,7 +489,8 @@
       "held": "持仓",
       "basket": "篮子",
       "watchlist": "自选",
-      "viewed": "查过"
+      "viewed": "查过",
+      "grid": "多图"
     },
     "storedSince": "{date} 起存",
     "pausedTag": "停更",
@@ -1132,7 +1133,8 @@
       "gallery": "多周期"
     },
     "watchNotes": "看盘备注",
-    "watchNotesNone": "还没有看盘备注。在看盘页用“文字”工具在图上写一句，就会列在这里。"
+    "watchNotesNone": "还没有看盘备注。在看盘页用“文字”工具在图上写一句，就会列在这里。",
+    "watchNoteView": "打开当时的视图 ↗"
   },
   "FocusMode": {
     "label": "专注模式",
@@ -1481,7 +1483,6 @@
     "withholdingLink": "去个人资料核对",
     "source": "Tiingo 日线 · 截至 {date} 收盘",
     "sourceStale": "Tiingo 日线 · 截至 {date} 收盘（落后于最近一个交易日）",
-    "watchSub": "看盘 · 长周期 · Tiingo 日线",
     "viewLabel": "视图",
     "viewPlan": "决策",
     "viewWatch": "看盘",
@@ -1526,12 +1527,15 @@
     },
     "trPostLedger": "税后总回报：持有期间 {n} 笔按账本实际到账，其余按预扣率 {w}% 假设",
     "basisAssumed": "{w}% 预扣",
-    "basisLedger": "{n} 笔按账本实际到账，其余按 {w}% 预扣"
+    "basisLedger": "{n} 笔按账本实际到账，其余按 {w}% 预扣",
+    "high52": "52 周新高",
+    "low52": "52 周新低",
+    "tabOwnership": "机构与同业"
   },
   "Market": {
     "metaTitle": "看盘",
     "title": "看盘",
-    "sub": "长周期走势和对比。这里只看，不下单，也不做提醒和推送。",
+    "sub": "长周期走势、指标、画线和多图。这里只看，不下单，也不做提醒和推送。",
     "search": "搜索代码",
     "recent": "最近看过",
     "recentNone": "还没有看过的代码。",
@@ -1540,7 +1544,12 @@
       "text": "过去 4 周看盘后出现了计划外操作，要不要把看盘页也放进专注模式？",
       "yes": "是",
       "no": "不用"
-    }
+    },
+    "results": "搜索结果",
+    "searching": "正在搜索…",
+    "searchFailed": "搜索失败，稍后再试。",
+    "noMatch": "没有找到“{query}”。",
+    "recentHint": "开始打字就变成搜索结果"
   },
   "InfoTip": {
     "label": "说明：{label}",
@@ -1728,7 +1737,7 @@
       },
       "grid": {
         "name": "多图",
-        "desc": "3×3 小图看一组股票：指数成分、ETF 持仓、持仓、自选"
+        "desc": "3×3 小图看一组股票：指数成分、ETF 持仓、持仓、自选；点一格进单图"
       },
       "gallery": {
         "name": "多周期",
@@ -1738,8 +1747,6 @@
     "fullscreen": "全屏",
     "exitFullscreen": "退出全屏",
     "changeSymbol": "换代码",
-    "gridSoon": "多图在下一个版本接入。",
-    "gallerySoon": "多周期在下一个版本接入。",
     "layers": {
       "button": "图层 · {n}",
       "buttonLabel": "图层（已开 {n} 个）",
@@ -1793,7 +1800,8 @@
         "vline": "竖线（日期）",
         "rect": "矩形",
         "fib": "斐波那契回撤",
-        "text": "文字备注"
+        "text": "文字备注",
+        "measure": "测量（在图上拖一下：涨跌幅、交易日数、年化）"
       },
       "clear": "全部清除",
       "clearConfirm": "清除 {symbol} 的全部 {n} 条？",
@@ -1808,7 +1816,202 @@
       "full": "{symbol} 已经有 200 条，先删掉一些再画",
       "failed": "没存上，再试一次",
       "notePlaceholder": "写一句备注，回车保存",
-      "info": "画在哪条线上（税后 / 税前 / 价格）就只在那条线上显示。文字备注会进复盘页“看盘”区块。每个代码最多 200 条。"
+      "info": "画在哪条线上（税后 / 税前 / 价格）就只在那条线上显示。文字备注会进复盘页“看盘”区块。每个代码最多 200 条。",
+      "button": "画线"
+    },
+    "measure": {
+      "change": "涨跌",
+      "diff": "差",
+      "sessions": "{n} 个交易日",
+      "days": "{n} 天",
+      "annualized": "年化 {v}",
+      "noAnnual": "不足一周不算年化"
+    },
+    "dataWindow": {
+      "button": "数据窗口",
+      "title": "数据窗口",
+      "open": "开",
+      "high": "高",
+      "low": "低",
+      "close": "收",
+      "volume": "量",
+      "line": "主线",
+      "hint": "把光标移到图上",
+      "info": "十字光标那天的开高低收、成交量和每个已勾图层的数值。键盘 D 开关。"
+    },
+    "templates": {
+      "title": "模板",
+      "save": "存为模板",
+      "name": "模板名",
+      "saveOk": "存",
+      "apply": "套用模板",
+      "none": "还没有模板",
+      "delete": "删除模板 {name}",
+      "full": "最多 {n} 个模板，先删一个",
+      "failed": "没存上，再试一次",
+      "info": "模板 = 图层 + 参数 + 区间 + 周期 + 线型。套用时只改这些，画线不动。同名覆盖。"
+    },
+    "markers": {
+      "button": "标记",
+      "title": "图上的标记",
+      "kinds": {
+        "earnings": "财报",
+        "dividend": "除息",
+        "split": "拆股",
+        "event": "已确认事件",
+        "high52": "52 周新高",
+        "low52": "52 周新低",
+        "note": "你的备注"
+      },
+      "info": "每种标记单独开关，记在你的账户里。52 周新高 / 新低 = 收盘价创 252 个交易日新高 / 新低的那天，默认关。"
+    },
+    "ratio": {
+      "button": "比值",
+      "hint": "画一条 A ÷ B（税后总回报），起点 = 1.00；往上 = 前一个跑赢",
+      "twoOnly": "恰好对比 2 个代码时才能看比值"
+    },
+    "gallery": {
+      "d1y": "1 年 · 日线",
+      "w5y": "5 年 · 周线",
+      "mAll": "全部 · 月线",
+      "open": "点开在单图看这个区间和周期"
+    },
+    "season": {
+      "title": "{symbol} · 月度季节性",
+      "titleShort": "月度季节性",
+      "span": "{from} 至 {to}，每月样本约 {n} 个",
+      "chartLabel": "{symbol} 各月平均收益柱状图",
+      "monthCol": "月",
+      "mean": "平均",
+      "median": "中位",
+      "up": "上涨年数",
+      "month": "{m} 月",
+      "monthShort": "{m}月",
+      "note": "只作参考，不用于择时。",
+      "short": "历史不足 {min} 年（现在约 {years} 年完整月份），样本太少，不显示季节性。",
+      "info": "每月收益 = 当月最后一个收盘 ÷ 上月最后一个收盘 − 1，按当前线型，用全部存储历史；本月没走完不算。每个月只有十来个样本，只作参考，不用于择时；此前“周几买”的研究（reference/results.txt）没有发现稳定优势。"
+    },
+    "grid": {
+      "sourceButton": "多图来源：{source}（点开换）",
+      "groups": {
+        "index": "指数成分（用 ETF 持仓代替）",
+        "fund": "基金持仓",
+        "held": "我的持仓",
+        "watch": "我的自选"
+      },
+      "index": {
+        "qqq": "纳指 100（QQQ）",
+        "oef": "标普 100（OEF）",
+        "spy": "标普 500（SPY）",
+        "iwm": "罗素 2000（IWM）"
+      },
+      "fundRow": "{etf} 持仓",
+      "fundHoldings": "{etf} 的持仓（点一格看那只股票）",
+      "anyEtf": "看持仓",
+      "anyEtfPlaceholder": "任意美股 ETF",
+      "held": "全部持仓（各 Portfolio）",
+      "star": "☆ 星标",
+      "list": "自选列表",
+      "needsPower": "需要 Tiingo Power",
+      "needsPowerNote": "指数和 ETF 持仓要 Tiingo Power：上千个代码要存日线，Starter 只存 30 个。在个人资料 → 数据源切换套餐。",
+      "rangeLabel": "多图区间",
+      "ranges": {
+        "mtd": "本月",
+        "1m": "1 月",
+        "qtd": "本季",
+        "3m": "3 月",
+        "6m": "6 月",
+        "ytd": "今年",
+        "1y": "1 年",
+        "3y": "3 年",
+        "5y": "5 年",
+        "10y": "10 年"
+      },
+      "sortLabel": "排序",
+      "sorts": {
+        "ret": "区间总回报",
+        "hi": "距区间高点",
+        "maxDd": "区间最大回撤",
+        "vol": "年化波动",
+        "volChange": "成交量变化",
+        "symbol": "代码",
+        "weight": "ETF 权重"
+      },
+      "asc": "升序（点一下换降序）",
+      "desc": "降序（点一下换升序）",
+      "sizeLabel": "每页格数",
+      "ready": "已就绪 {ready} / {total}",
+      "filling": "其余在后台回填，已就绪的先显示",
+      "notFilling": "其余还没有日线（Starter 只存 30 个，或 Tiingo 本小时额度用完），今晚同步后再看",
+      "errors": {
+        "needsPower": "这个来源要 Tiingo Power（上千个代码要存日线，Starter 只存 30 个）。在个人资料 → 数据源切换套餐。",
+        "noAlphaVantage": "ETF 持仓来自 Alpha Vantage：先在个人资料 → 数据源 → API keys 填 Alpha Vantage key。",
+        "notEtf": "这个代码不是美股 ETF，没有持仓可看。",
+        "noHoldings": "Alpha Vantage 没有给出这只 ETF 的持仓（免费 key 每天 25 次，可能已用完），明天再试。",
+        "notFound": "这个自选列表已经不在了，换一个来源。",
+        "invalid": "来源无效，换一个来源。"
+      },
+      "loadFailed": "多图没有载入，稍后再试。",
+      "empty": "这个来源里还没有代码。",
+      "open": "打开 {symbol} 的单图",
+      "opening": "正在打开 {symbol}…",
+      "weight": "权重 {w}%",
+      "fromHigh": "距高点 {v}",
+      "pending": "回填中",
+      "short": "历史不够这个区间",
+      "foot": "数值：区间{line} · 点任一格进入该代码的单图 · 键盘 ← → 翻页",
+      "lines": {
+        "post": "税后总回报",
+        "pre": "税前总回报",
+        "price": "价格涨跌"
+      },
+      "skipped": "跳过 {n} 个无代码持仓",
+      "holdingsAsOf": "持仓截至 {date}",
+      "pagesLabel": "翻页",
+      "firstPage": "首页",
+      "prevPage": "上一页",
+      "nextPage": "下一页",
+      "lastPage": "末页",
+      "shown": "第 {first}–{last} 个，共 {total} 个"
+    },
+    "shortcuts": {
+      "button": "快捷键",
+      "title": "快捷键",
+      "typing": "在输入框里打字时不响应。",
+      "groups": {
+        "modes": "模式",
+        "drawing": "画线",
+        "grid": "多图",
+        "other": "其他"
+      },
+      "actions": {
+        "mode_single": "单图",
+        "mode_compare": "对比",
+        "mode_grid": "多图",
+        "mode_gallery": "多周期",
+        "fullscreen": "全屏 / 退出全屏",
+        "escape": "退出全屏、取消正在画的线或测量",
+        "delete": "删除选中的线",
+        "measure": "测量（再按一次关）",
+        "dataWindow": "数据窗口开关",
+        "pagePrev": "上一页",
+        "pageNext": "下一页",
+        "pageFirst": "首页",
+        "pageLast": "末页",
+        "help": "本列表"
+      }
+    },
+    "caption": {
+      "compare": "对比 · 起点归一到 0%",
+      "ratio": "比值 A ÷ B · 起点 = 1.00",
+      "withholding": "{w}% 预扣",
+      "ledger": "{n} 笔按账本",
+      "source": "Tiingo 日线截至 {date} 收盘",
+      "stale": "（落后于最近一个交易日）",
+      "label": "图表口径",
+      "priceInfo": "价格：Tiingo 日线收盘价（拆股已调整），不含分配。",
+      "ratioInfo": "两边税后总回报之比，只用两边都交易的日子，可见区间第一天 = 1.00；往上 = 前一个跑赢。只是相对强弱的读数，不进复盘统计。",
+      "where": "预扣率在个人资料里改；有账本记录的分配按实际到账算。"
     }
   },
   "WatchLayers": {
@@ -1920,5 +2123,20 @@
       "name": "每股派息",
       "info": "是什么：最近 12 个月每股派了多少钱。怎么算：过去 365 天除息日的 Tiingo divCash 之和，按今天的股数拆股调整，税前；有满一年历史后才画。怎么读：看派息是在增长、持平还是削减。历史数字，不是预测。"
     }
+  },
+  "Ownership": {
+    "topHolders": "前 {count} 大机构持有人",
+    "ownership": "机构持股 {pct}%",
+    "holders": "{count} 家机构",
+    "moves": "本季 {up} 家增持 · {down} 家减持",
+    "colHolder": "机构",
+    "colShares": "持股数",
+    "colChange": "季度变化",
+    "colReported": "13F 截至",
+    "new": "新进",
+    "source": "来源：Alpha Vantage（13F，季度更新；各机构申报季度不同）。每个代码每周拉一次。",
+    "peers": "关联公司",
+    "peersSource": "来源：Finnhub 同业列表。点击进入该股看盘视图。",
+    "empty": "暂无机构持仓或关联公司数据。"
   }
 }

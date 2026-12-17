@@ -6,7 +6,7 @@ import { getTranslations } from "next-intl/server";
 import StockHeader, { StockHeaderSkeleton } from "@/components/stocks/StockHeader";
 import DecisionChart, { CHART_HEIGHT } from "@/components/chart/DecisionChart";
 import WatchWorkspace from "@/components/chart/WatchWorkspace";
-import { readLayerFundamentals, readLayerRefs, readWatchLayout } from "@/lib/chart/watch-layout-store";
+import { readLayerFundamentals, readLayerRefs, readWatchLayout, readWatchTemplates } from "@/lib/chart/watch-layout-store";
 import { readDrawings } from "@/lib/chart/drawings-store";
 import ViewToggle from "@/components/chart/ViewToggle";
 import Panel from "@/components/Panel";
@@ -15,6 +15,7 @@ import { getEtfProfile, getFinancials, hasFinancialsSource } from '@/lib/actions
 import { SOURCE_NAMES } from '@/lib/actions/fundamentals.helpers';
 import FinancialsTable from "@/components/stocks/FinancialsTable";
 import { EtfFactsCard, EtfHoldingsCard } from "@/components/stocks/EtfProfileCards";
+import OwnershipTab from "@/components/stocks/OwnershipTab";
 import { basketInForce, isFund } from '@/lib/market/is-fund';
 import { EtfPreCheckDetails } from '@/components/etf/EtfPreCheckCard';
 import DividendsCard from "@/components/stocks/DividendsCard";
@@ -141,8 +142,8 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
         ? requireUserIdForRead().then(async (userId) => {
             const [d, layout] = await Promise.all([readWatchData(userId, symbol), readWatchLayout(userId)]);
             if (!d) return null;
-            const [refs, drawings, fundamentals] = await Promise.all([readLayerRefs(userId, layout), readDrawings(userId, symbol), readLayerFundamentals(layout, d)]);
-            return { kind: 'watch' as const, d, layout, refs, drawings, fundamentals };
+            const [refs, drawings, templates, fundamentals] = await Promise.all([readLayerRefs(userId, layout), readDrawings(userId, symbol), readWatchTemplates(userId), readLayerFundamentals(layout, d)]);
+            return { kind: 'watch' as const, d, layout, refs, drawings, templates, fundamentals };
         }).catch(() => null)
         : getChartData(symbol).then((d) => (d ? { kind: 'plan' as const, d } : null));
     const [loaded, t] = await Promise.all([load, getTranslations('Chart')]);
@@ -161,9 +162,11 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
     if (loaded.kind === 'watch') {
         const data = loaded.d;
         const etf = data.isFund ? await getEtfProfile(symbol).catch(() => null) : null;
+        // R77: a US company gets a tab with its 13F holders and peers, read when the tab is opened
+        const ownership = !data.isFund && hasFinnhubCompanyData(symbol) ? <OwnershipTab symbol={symbol} /> : undefined;
         return (
-            <Panel title={t('title')} sub={t('watchSub')} action={toggle}>
-                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} fundamentals={loaded.fundamentals} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} />
+            <Panel title={t('title')} action={toggle}>
+                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} templates={loaded.templates} fundamentals={loaded.fundamentals} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} ownership={ownership} />
             </Panel>
         );
     }

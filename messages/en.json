@@ -489,7 +489,8 @@
       "held": "held",
       "basket": "basket",
       "watchlist": "watchlist",
-      "viewed": "looked at"
+      "viewed": "looked at",
+      "grid": "Grid"
     },
     "storedSince": "stored since {date}",
     "pausedTag": "paused",
@@ -1132,7 +1133,8 @@
       "gallery": "Timeframes"
     },
     "watchNotes": "Watch notes",
-    "watchNotesNone": "No watch notes yet. Write one on a watch chart with the Text tool and it is listed here."
+    "watchNotesNone": "No watch notes yet. Write one on a watch chart with the Text tool and it is listed here.",
+    "watchNoteView": "Open that view ↗"
   },
   "FocusMode": {
     "label": "Focus mode",
@@ -1481,7 +1483,6 @@
     "withholdingLink": "Check in Profile",
     "source": "Tiingo daily · through the {date} close",
     "sourceStale": "Tiingo daily · through the {date} close (behind the last session)",
-    "watchSub": "Watch · long spans · Tiingo daily bars",
     "viewLabel": "View",
     "viewPlan": "Decision",
     "viewWatch": "Watch",
@@ -1526,12 +1527,15 @@
     },
     "trPostLedger": "After-tax total return: {n} payments as actually received per the ledger, the rest assuming {w}% withholding",
     "basisAssumed": "{w}% withholding",
-    "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding"
+    "basisLedger": "{n} payments as received per the ledger, the rest at {w}% withholding",
+    "high52": "52-week high",
+    "low52": "52-week low",
+    "tabOwnership": "Owners & peers"
   },
   "Market": {
     "metaTitle": "Watch",
     "title": "Watch",
-    "sub": "Long spans and comparisons. View only: no orders, no alerts or notifications here.",
+    "sub": "Long-run charts, indicators, drawings and grids. Look only: no orders, alerts or notifications here.",
     "search": "Search a symbol",
     "recent": "Recently viewed",
     "recentNone": "No symbols viewed yet.",
@@ -1540,7 +1544,12 @@
       "text": "In the last 4 weeks, watching was followed by off-plan actions. Put the watch page under focus mode too?",
       "yes": "Yes",
       "no": "No"
-    }
+    },
+    "results": "Results",
+    "searching": "Searching…",
+    "searchFailed": "Search failed; try again in a moment.",
+    "noMatch": "Nothing found for “{query}”.",
+    "recentHint": "Start typing to search"
   },
   "InfoTip": {
     "label": "About: {label}",
@@ -1738,8 +1747,6 @@
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
     "changeSymbol": "Change symbol",
-    "gridSoon": "The grid comes in the next version.",
-    "gallerySoon": "Timeframes come in the next version.",
     "layers": {
       "button": "Layers · {n}",
       "buttonLabel": "Layers ({n} on)",
@@ -1793,7 +1800,8 @@
         "vline": "Vertical line (date)",
         "rect": "Rectangle",
         "fib": "Fibonacci retracement",
-        "text": "Text note"
+        "text": "Text note",
+        "measure": "Measure (drag on the chart: change, sessions, annualized)"
       },
       "clear": "Clear all",
       "clearConfirm": "Clear all {n} on {symbol}?",
@@ -1808,7 +1816,202 @@
       "full": "{symbol} already has 200; delete some first",
       "failed": "Not saved; try again",
       "notePlaceholder": "Write a note, Enter to save",
-      "info": "A drawing shows only on the line it was drawn on (after-tax, before-tax or price). Text notes are listed on the review page. At most 200 per symbol."
+      "info": "A drawing shows only on the line it was drawn on (after-tax, before-tax or price). Text notes are listed on the review page. At most 200 per symbol.",
+      "button": "Draw"
+    },
+    "measure": {
+      "change": "Change",
+      "diff": "Diff",
+      "sessions": "{n} sessions",
+      "days": "{n} days",
+      "annualized": "Annualized {v}",
+      "noAnnual": "No annualized figure under a week"
+    },
+    "dataWindow": {
+      "button": "Data window",
+      "title": "Data window",
+      "open": "O",
+      "high": "H",
+      "low": "L",
+      "close": "C",
+      "volume": "Vol",
+      "line": "Line",
+      "hint": "Move the pointer over the chart",
+      "info": "The day under the crosshair: open, high, low, close, volume and every layer that is on. Key D toggles it."
+    },
+    "templates": {
+      "title": "Templates",
+      "save": "Save as template",
+      "name": "Template name",
+      "saveOk": "Save",
+      "apply": "Apply a template",
+      "none": "No templates yet",
+      "delete": "Delete template {name}",
+      "full": "At most {n} templates; delete one first",
+      "failed": "Not saved; try again",
+      "info": "A template = layers + parameters + range + interval + line. Applying one changes only those; drawings stay. Same name replaces."
+    },
+    "markers": {
+      "button": "Markers",
+      "title": "Markers on the chart",
+      "kinds": {
+        "earnings": "Earnings",
+        "dividend": "Ex-dividend",
+        "split": "Split",
+        "event": "Confirmed event",
+        "high52": "52-week high",
+        "low52": "52-week low",
+        "note": "Your notes"
+      },
+      "info": "Each kind on or off, remembered in your account. A 52-week high / low = a close at a new 252-session high / low; off at first."
+    },
+    "ratio": {
+      "button": "Ratio",
+      "hint": "One line A ÷ B (after-tax total return) from 1.00; rising = the first is ahead",
+      "twoOnly": "Ratio needs exactly 2 symbols"
+    },
+    "gallery": {
+      "d1y": "1Y · daily",
+      "w5y": "5Y · weekly",
+      "mAll": "All · monthly",
+      "open": "Open this range and interval in the single chart"
+    },
+    "season": {
+      "title": "{symbol} · monthly seasonality",
+      "titleShort": "Monthly seasonality",
+      "span": "{from} to {to}, about {n} samples per month",
+      "chartLabel": "{symbol} mean return by month",
+      "monthCol": "Month",
+      "mean": "Mean",
+      "median": "Median",
+      "up": "Up years",
+      "month": "{m}",
+      "monthShort": "{m}",
+      "note": "For reference only, not for timing.",
+      "short": "Less than {min} years of history (about {years} years of whole months): too few samples, no seasonality shown.",
+      "info": "Month return = the month's last close ÷ the previous month's last close − 1, on the line shown, over all stored history; the month in progress is left out. Each month has only about ten samples: for reference only, not for timing. The earlier day-of-week study (reference/results.txt) found no stable edge."
+    },
+    "grid": {
+      "sourceButton": "Grid source: {source} (click to change)",
+      "groups": {
+        "index": "Index constituents (through an ETF's holdings)",
+        "fund": "Fund holdings",
+        "held": "My holdings",
+        "watch": "My watchlists"
+      },
+      "index": {
+        "qqq": "Nasdaq-100 (QQQ)",
+        "oef": "S&P 100 (OEF)",
+        "spy": "S&P 500 (SPY)",
+        "iwm": "Russell 2000 (IWM)"
+      },
+      "fundRow": "{etf} holdings",
+      "fundHoldings": "{etf}'s holdings (click a cell to open that stock)",
+      "anyEtf": "Holdings",
+      "anyEtfPlaceholder": "Any US ETF",
+      "held": "All holdings (every Portfolio)",
+      "star": "☆ Starred",
+      "list": "Watchlist",
+      "needsPower": "Needs Tiingo Power",
+      "needsPowerNote": "Index and ETF holdings need Tiingo Power: thousands of symbols' daily bars are stored, Starter stores 30. Switch the plan in Profile → Data sources.",
+      "rangeLabel": "Grid range",
+      "ranges": {
+        "mtd": "MTD",
+        "1m": "1M",
+        "qtd": "QTD",
+        "3m": "3M",
+        "6m": "6M",
+        "ytd": "YTD",
+        "1y": "1Y",
+        "3y": "3Y",
+        "5y": "5Y",
+        "10y": "10Y"
+      },
+      "sortLabel": "Sort",
+      "sorts": {
+        "ret": "Total return",
+        "hi": "From period high",
+        "maxDd": "Max drawdown",
+        "vol": "Annualized volatility",
+        "volChange": "Volume change",
+        "symbol": "Symbol",
+        "weight": "ETF weight"
+      },
+      "asc": "Ascending (click for descending)",
+      "desc": "Descending (click for ascending)",
+      "sizeLabel": "Cells per page",
+      "ready": "Ready {ready} / {total}",
+      "filling": "the rest is filling in the background; ready ones show first",
+      "notFilling": "the rest has no daily bars yet (Starter stores 30, or Tiingo's hourly budget ran out); check after tonight's sync",
+      "errors": {
+        "needsPower": "This source needs Tiingo Power (thousands of symbols' daily bars are stored; Starter stores 30). Switch the plan in Profile → Data sources.",
+        "noAlphaVantage": "ETF holdings come from Alpha Vantage: add an Alpha Vantage key in Profile → Data sources → API keys first.",
+        "notEtf": "This symbol is not a US ETF, so it has no holdings to show.",
+        "noHoldings": "Alpha Vantage gave no holdings for this ETF (the free key allows 25 requests a day, maybe used up). Try again tomorrow.",
+        "notFound": "This watchlist no longer exists; pick another source.",
+        "invalid": "This source is not valid; pick another one."
+      },
+      "loadFailed": "The grid did not load. Try again in a moment.",
+      "empty": "This source has no symbols yet.",
+      "open": "Open {symbol}'s single chart",
+      "opening": "Opening {symbol}…",
+      "weight": "weight {w}%",
+      "fromHigh": "from high {v}",
+      "pending": "filling",
+      "short": "history shorter than this range",
+      "foot": "Values: {line} over the range · click a cell for its single chart · ← → turn pages",
+      "lines": {
+        "post": "after-tax total return",
+        "pre": "before-tax total return",
+        "price": "price change"
+      },
+      "skipped": "skipped {n} holdings without a ticker",
+      "holdingsAsOf": "holdings as of {date}",
+      "pagesLabel": "Pages",
+      "firstPage": "First page",
+      "prevPage": "Previous page",
+      "nextPage": "Next page",
+      "lastPage": "Last page",
+      "shown": "{first}–{last} of {total}"
+    },
+    "shortcuts": {
+      "button": "Keyboard shortcuts",
+      "title": "Keyboard shortcuts",
+      "typing": "Not while typing in a field.",
+      "groups": {
+        "modes": "Modes",
+        "drawing": "Drawing",
+        "grid": "Grid",
+        "other": "Other"
+      },
+      "actions": {
+        "mode_single": "Single",
+        "mode_compare": "Compare",
+        "mode_grid": "Grid",
+        "mode_gallery": "Timeframes",
+        "fullscreen": "Full screen on / off",
+        "escape": "Leave full screen, cancel a line or a measure",
+        "delete": "Delete the selected drawing",
+        "measure": "Measure (again: off)",
+        "dataWindow": "Data window on / off",
+        "pagePrev": "Previous page",
+        "pageNext": "Next page",
+        "pageFirst": "First page",
+        "pageLast": "Last page",
+        "help": "This list"
+      }
+    },
+    "caption": {
+      "compare": "Compare · rebased to 0%",
+      "ratio": "Ratio A ÷ B · from 1.00",
+      "withholding": "{w}% withheld",
+      "ledger": "{n} from the ledger",
+      "source": "Tiingo daily bars to the {date} close",
+      "stale": " (behind the last session)",
+      "label": "What the chart shows",
+      "priceInfo": "Price: Tiingo's daily close (split-adjusted), without distributions.",
+      "ratioInfo": "The ratio of the two after-tax total returns, on days both traded, 1.00 on the first visible day; rising = the first is ahead. A relative-strength reading only, not in any review figure.",
+      "where": "The withholding rate is set in Profile; distributions in the ledger count as actually paid."
     }
   },
   "WatchLayers": {
@@ -1920,5 +2123,20 @@
       "name": "Dividends per share",
       "info": "What: the cash paid per share over the last 12 months. How: Tiingo divCash on ex-dates in the past 365 days, split-adjusted to today's shares, before tax; drawn once a full year of history is behind the day. Reading: whether the dividend is growing, flat or cut. Historical numbers, not a forecast."
     }
+  },
+  "Ownership": {
+    "topHolders": "Top {count} institutional holders",
+    "ownership": "{pct}% held by institutions",
+    "holders": "{count} institutions",
+    "moves": "{up} added · {down} trimmed this quarter",
+    "colHolder": "Holder",
+    "colShares": "Shares",
+    "colChange": "Quarterly change",
+    "colReported": "13F as of",
+    "new": "New",
+    "source": "Source: Alpha Vantage (13F filings, quarterly; holders report different quarters). Fetched once a week per symbol.",
+    "peers": "Peers",
+    "peersSource": "Source: Finnhub peers. Click to open its watch view.",
+    "empty": "No institutional holders or peers for this symbol."
   }
 }

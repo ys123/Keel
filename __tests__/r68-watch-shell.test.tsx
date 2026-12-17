@@ -8,7 +8,7 @@ import zh from '@/messages/zh.json';
 
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-chart-canvas /> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {}, replace() {} }), usePathname: () => '/market', useSearchParams: () => new URLSearchParams() }));
-vi.mock('@/lib/background/client', () => ({ getWatchData: vi.fn(async () => null), saveWatchLayout: vi.fn(async () => ({ ok: true })), getIntraday: vi.fn(async () => null), getWatchDrawings: vi.fn(async () => []), saveWatchDrawing: vi.fn(async () => ({ ok: true })), deleteWatchDrawing: vi.fn(async () => ({ ok: true })), clearWatchDrawings: vi.fn(async () => ({ ok: true, removed: 0 })) }));
+vi.mock('@/lib/background/client', () => ({ getWatchData: vi.fn(async () => null), saveWatchLayout: vi.fn(async () => ({ ok: true })), getIntraday: vi.fn(async () => null), getWatchDrawings: vi.fn(async () => []), saveWatchDrawing: vi.fn(async () => ({ ok: true })), deleteWatchDrawing: vi.fn(async () => ({ ok: true })), clearWatchDrawings: vi.fn(async () => ({ ok: true, removed: 0 })), saveWatchTemplate: vi.fn(async () => ({ ok: true, templates: [] })), deleteWatchTemplate: vi.fn(async () => []), getGridPage: vi.fn(async () => null) }));
 vi.mock('@/database/mongoose', async () => (await import('./helpers/memory-db')).mongooseModuleMock());
 
 import WatchWorkspace from '@/components/chart/WatchWorkspace';

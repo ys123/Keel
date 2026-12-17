@@ -19,6 +19,7 @@ export type SeriesBar = {
     close: number;
     divCash: number;     // cash distribution per share on its ex-date, 0 otherwise
     splitFactor: number; // 4 on a 4:1 split's first day, 1 otherwise
+    volume?: number | null; // R71: shares traded that day as reported then (not split-restated); null = not stored
 };
 
 export type ChartPoint = {
@@ -29,6 +30,9 @@ export type ChartPoint = {
     price: number;
     trPre: number;
     trPost: number;
+    /** R71: shares traded, restated in today's shares (× later splits, like the price ÷ them). Absent or null = not
+     *  stored; weekly and monthly points carry the period's sum. */
+    volume?: number | null;
 };
 
 // ---- withholding rate (Profile setting) ----
@@ -55,7 +59,10 @@ export function splitAdjusted(bars: readonly SeriesBar[]): SeriesBar[] {
     let factor = 1; // product of the split factors after bar i
     for (let i = bars.length - 1; i >= 0; i--) {
         const b = bars[i];
-        out[i] = { ...b, open: b.open / factor, high: b.high / factor, low: b.low / factor, close: b.close / factor, divCash: b.divCash / factor };
+        out[i] = {
+            ...b, open: b.open / factor, high: b.high / factor, low: b.low / factor, close: b.close / factor, divCash: b.divCash / factor,
+            ...(typeof b.volume === 'number' ? { volume: b.volume * factor } : {}),
+        };
         const f = b.splitFactor > 0 ? b.splitFactor : 1;
         factor *= f;
     }
@@ -79,7 +86,10 @@ export function buildSeries(rawBars: readonly SeriesBar[], withholding: number, 
             pre *= 1 + b.divCash / b.close;
             post *= 1 + (b.divCash * (kept[b.date] ?? keep)) / b.close;
         }
-        out.push({ date: b.date, open: b.open || b.close, high: b.high || b.close, low: b.low || b.close, price: b.close, trPre: pre * b.close, trPost: post * b.close });
+        out.push({
+            date: b.date, open: b.open || b.close, high: b.high || b.close, low: b.low || b.close, price: b.close, trPre: pre * b.close, trPost: post * b.close,
+            ...(typeof b.volume === 'number' ? { volume: b.volume } : {}),
+        });
     }
     return out;
 }
@@ -102,7 +112,8 @@ const monthKey = (date: string) => date.slice(0, 7);
 
 /**
  * One point per week or month: the period's last trading day (its own values; total return is already worked out
- * on the daily line). Open is the period's first open, high/low its extremes, for candles.
+ * on the daily line). Open is the period's first open, high/low its extremes, for candles. Volume (R71) is the sum of
+ * the period's days that have one; a period with none has none.
  */
 export function resample(points: readonly ChartPoint[], interval: Interval): ChartPoint[] {
     if (interval === 'day') return [...points];
@@ -113,7 +124,9 @@ export function resample(points: readonly ChartPoint[], interval: Interval): Cha
     for (const p of points) {
         const k = key(p.date);
         if (cur && k === curKey) {
+            const volume = addVolume(cur.volume, p.volume);
             cur = { ...p, open: cur.open, high: Math.max(cur.high, p.high), low: Math.min(cur.low, p.low) };
+            if (volume === undefined) delete cur.volume; else cur.volume = volume;
         } else {
             if (cur) out.push(cur);
             cur = { ...p };
@@ -122,6 +135,12 @@ export function resample(points: readonly ChartPoint[], interval: Interval): Cha
     }
     if (cur) out.push(cur);
     return out;
+}
+
+function addVolume(a: number | null | undefined, b: number | null | undefined): number | undefined {
+    const x = typeof a === 'number' ? a : undefined;
+    const y = typeof b === 'number' ? b : undefined;
+    return x === undefined ? y : y === undefined ? x : x + y;
 }
 
 // ---- markers ----

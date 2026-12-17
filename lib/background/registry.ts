@@ -8,6 +8,7 @@ import { checkTiingoConnection } from '@/lib/actions/api-keys.actions';
 import { getRegretPrompt, markWatchRecoveryAsked } from '@/lib/actions/behavior.actions';
 import { getBoundaryChoices } from '@/lib/actions/boundary.actions';
 import { fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchReference } from '@/lib/actions/calculator.actions';
+import { getCompanyRelations } from '@/lib/actions/company-relations.actions';
 import { getCalendarExtras } from '@/lib/actions/calendar.actions';
 import { getIntraday, getWatchData } from '@/lib/actions/chart.actions';
 import { searchStocks } from '@/lib/actions/finnhub.actions';
@@ -17,7 +18,8 @@ import { getOrderGuide, getOrderSettings, saveOrderSettings } from '@/lib/action
 import { checkPolicyEtf, getEtfPreCheck, getPolicyState } from '@/lib/actions/policy.actions';
 import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
 import { pullNow } from '@/lib/actions/pull.actions';
-import { saveWatchLayout } from '@/lib/actions/watch-layout.actions';
+import { deleteWatchTemplate, saveWatchLayout, saveWatchTemplate } from '@/lib/actions/watch-layout.actions';
+import { getGridPage } from '@/lib/actions/grid.actions';
 import { clearWatchDrawings, deleteWatchDrawing, getWatchDrawings, saveWatchDrawing } from '@/lib/actions/watch-drawings.actions';
 import { getFundamentalSeries } from '@/lib/actions/fundamental-series.actions';
 
@@ -31,8 +33,14 @@ export const BACKGROUND = {
     saveWatchLayout,
     // R70: drawings, read when the single chart's symbol changes and written on each finished line, drag or delete
     getWatchDrawings, saveWatchDrawing, deleteWatchDrawing, clearWatchDrawings,
+    // R79: chart templates, saved or deleted by a click
+    saveWatchTemplate, deleteWatchTemplate,
     // R76: a stock's quarterly fundamentals for the watch chart (Alpha Vantage at most weekly per symbol)
     getFundamentalSeries,
+    // R77: a stock's 13F holders and peers, read when its "Owners & peers" tab is opened
+    getCompanyRelations,
+    // R73: the grid's page, read when the grid opens, on paging and sorting, and every few seconds while a source fills
+    getGridPage,
     // Started by a button but can run for 30 s or more (Tiingo check, IBKR Flex, provider pulls): the user may well
     // switch tabs meanwhile, which would hit the same router race
     checkTiingoConnection, testIbkrConnection, syncIbkrNow, pullNow,

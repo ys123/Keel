@@ -223,6 +223,8 @@ describe('the recovery prompt (B97)', () => {
         const open = await MarketPage();
         const html = render(open);
         expect(html).toContain('data-recovery-prompt');
-        expect(html).toContain('/stocks/SCHD?view=watch');
+        // R80 (B306): the recently viewed row moved into the search box's dropdown
+        expect(html).not.toContain('data-recent');
+        expect(html).toContain('data-market-search');
     });
 });

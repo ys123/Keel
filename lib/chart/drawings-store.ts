@@ -5,6 +5,7 @@ import { connectToDatabase } from '@/database/mongoose';
 import { watchDrawingModel } from '@/database/models/watch-drawing.model';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { MAX_DRAWINGS, parseDrawing, type Drawing } from '@/lib/chart/drawings';
+import { parseView } from '@/lib/chart/watch-url';
 
 const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/;
 
@@ -40,9 +41,14 @@ export async function writeDrawing(userId: string, raw: unknown, now = new Date(
         { upsert: true },
     );
     if (d.kind === 'text') {
+        // R80: the view it was written in, kept from the first save (editing the text later doesn't move it)
+        const view = parseView((raw as { view?: unknown } | null)?.view);
         await behaviorEventModel(db).updateOne(
             { userId, type: 'watch_note', ref: d.id },
-            { $set: { data: { symbol: d.symbol, time: d.points[0].time, text: d.text } }, $setOnInsert: { userId, type: 'watch_note', ref: d.id, at: now } },
+            {
+                $set: { 'data.symbol': d.symbol, 'data.time': d.points[0].time, 'data.text': d.text },
+                $setOnInsert: { userId, type: 'watch_note', ref: d.id, at: now, ...(view ? { 'data.view': view } : {}) },
+            },
             { upsert: true },
         );
     }

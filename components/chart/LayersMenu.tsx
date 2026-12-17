@@ -3,12 +3,14 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { Layers, Plus, Settings2 } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import SheetPopover from '@/components/ui/sheet-popover';
 import InfoTip from '@/components/ui/info-tip';
 import {
     COMPARE_KINDS, LAYERS, LAYER_BY_KIND, LAYER_COLORS, MAX_PANES, canAdd, newLayer, paramText, paramsOf, validParam, type LayerGroup, type LayerOut,
 } from '@/lib/chart/layers';
 import type { LayerSetting } from '@/lib/chart/watch-layout';
+import { MAX_TEMPLATES, MAX_TEMPLATE_NAME, type WatchTemplate } from '@/lib/chart/watch-tools';
+import { Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const GROUPS = ['overlay', 'pane', 'long', 'fund'] as const satisfies readonly LayerGroup[];
@@ -29,6 +31,16 @@ export type LayersMenuProps = {
     stock?: boolean;
     /** R76: a fundamentals layer was ticked: load the stock's quarterly data (in the click). */
     onFundamentals?: () => void;
+    /** R79: chart templates. Absent in compare mode. */
+    templates?: TemplatesProps;
+};
+
+export type TemplatesProps = {
+    list: WatchTemplate[];
+    note: 'full' | 'failed' | null;
+    onSave: (name: string) => void;
+    onApply: (t: WatchTemplate) => void;
+    onDelete: (name: string) => void;
 };
 
 /** The (i) after a layer's name: what it is, how it is worked out with the current parameters, how to read it. */
@@ -54,7 +66,7 @@ export function useLayerName() {
 
 // R69: the layers button and its popover (mockup 7): one tick box per indicator, in three columns, each with its own
 // parameters behind the gear; a kind that can be added twice (SMA, EMA) gets a row per line and "+ add another".
-export default function LayersMenu({ layers, onChange, compare, pays, volume, onRef, stock = false, onFundamentals }: LayersMenuProps) {
+export default function LayersMenu({ layers, onChange, compare, pays, volume, onRef, stock = false, onFundamentals, templates }: LayersMenuProps) {
     const t = useTranslations('Watch.layers');
     const tl = useTranslations('WatchLayers');
     const [note, setNote] = useState<string | null>(null);
@@ -82,18 +94,20 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
     };
 
     return (
-        <Popover onOpenChange={(o) => { if (!o) { setNote(null); setGear(null); } }}>
-            <PopoverTrigger asChild>
+        <SheetPopover onOpenChange={(o) => { if (!o) { setNote(null); setGear(null); } }} title={t('title')} align="end" className="w-[min(92vw,960px)] p-3" data={{ 'layers-menu': true }}
+            trigger={(
                 <button type="button" className="btn btn-ghost h-7 gap-1 border border-line px-2" data-layers-button aria-label={t('buttonLabel', { n: shown.length })}>
                     <Layers className="size-3.5" aria-hidden />
                     <span>{t('button', { n: shown.length })}</span>
                 </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-[min(92vw,960px)] p-3" data-layers-menu>
-                <p className="mb-2 text-[13px] font-semibold">{t('title')}</p>
+            )}>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <p className="text-[13px] font-semibold">{t('title')}</p>
+                    {templates && <span className="ms-auto"><TemplateBar {...templates} /></span>}
+                </div>
                 {note && <p className="mb-2 rounded-md bg-warn/10 px-2 py-1 text-[12px] text-warn" role="alert" data-layers-note>{note}</p>}
                 {compare && <p className="mb-2 text-[12px] text-muted-foreground" data-compare-only>{t('compareOnly')}</p>}
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 min-[900px]:grid-cols-2 lg:grid-cols-4">
                     {GROUPS.map((g) => (
                         <section key={g} aria-label={t(`groups.${g}`)} className="min-w-0">
                             <h3 className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-faint">{t(`groups.${g}`)}</h3>
@@ -134,8 +148,7 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
                     ))}
                 </div>
                 <p className="mt-2 text-[11.5px] text-faint">{t('foot')}</p>
-            </PopoverContent>
-        </Popover>
+        </SheetPopover>
     );
 }
 
@@ -216,4 +229,38 @@ export function LayerLegend({ outs, settings }: { outs: LayerOut[]; settings: La
     }).filter(Boolean);
     if (!items.length) return null;
     return <ul className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-muted-foreground" data-layer-legend>{items}</ul>;
+}
+
+/** R79: "save as template" and "apply a template", at the top right of the layers popover. */
+function TemplateBar({ list, note, onSave, onApply, onDelete }: TemplatesProps) {
+    const t = useTranslations('Watch.templates');
+    const [open, setOpen] = useState<'save' | 'apply' | null>(null);
+    const [name, setName] = useState('');
+    return (
+        <div className="relative flex items-center gap-1 text-[12px]" data-templates>
+            <button type="button" className={cn('btn h-6 px-2', open === 'save' ? 'btn-primary' : 'btn-ghost')} onClick={() => setOpen(open === 'save' ? null : 'save')} data-template-save-open>{t('save')}</button>
+            <button type="button" className={cn('btn h-6 px-2', open === 'apply' ? 'btn-primary' : 'btn-ghost')} onClick={() => setOpen(open === 'apply' ? null : 'apply')} data-template-apply-open>{t('apply')}</button>
+            <InfoTip label={t('title')} guide="watch-tools">{t('info')}</InfoTip>
+            {open === 'save' && (
+                <form className="absolute right-0 top-full z-10 mt-1 flex gap-1 rounded-md border border-line bg-card p-1.5 shadow" data-template-form
+                    onSubmit={(e) => { e.preventDefault(); if (name.trim()) { onSave(name.trim()); setName(''); setOpen(null); } }}>
+                    <input value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_TEMPLATE_NAME} placeholder={t('name')} aria-label={t('name')} autoFocus
+                        className="h-6 w-36 rounded border border-input bg-transparent px-1.5" data-template-name />
+                    <button type="submit" className="btn btn-primary h-6 px-2" data-template-save>{t('saveOk')}</button>
+                </form>
+            )}
+            {open === 'apply' && (
+                <ul className="absolute right-0 top-full z-10 mt-1 flex w-56 flex-col gap-0.5 rounded-md border border-line bg-card p-1.5 shadow" data-template-list>
+                    {!list.length && <li className="px-1 text-faint">{t('none')}</li>}
+                    {list.map((x) => (
+                        <li key={x.name} className="flex items-center gap-1">
+                            <button type="button" className="min-w-0 flex-1 truncate rounded px-1.5 py-0.5 text-start hover:bg-hover" data-template-apply={x.name} onClick={() => { onApply(x); setOpen(null); }}>{x.name}</button>
+                            <button type="button" className="btn btn-ghost size-6 p-0" aria-label={t('delete', { name: x.name })} onClick={() => onDelete(x.name)}><Trash2 className="size-3" aria-hidden /></button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {note && <span className="text-warn" role="alert" data-template-note>{note === 'full' ? t('full', { n: MAX_TEMPLATES }) : t('failed')}</span>}
+        </div>
+    );
 }
