@@ -52,7 +52,7 @@ export function Ring({ part, whole, color, size = 78, label }: { part: number; w
     return (
         <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label={label} data-ring>
             <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={t} />
-            {whole > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={t} strokeLinecap="round" strokeDasharray={`${frac * c} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
+            {whole > 0 && part > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={t} strokeLinecap="round" strokeDasharray={`${frac * c} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
             <text x="50%" y="56%" textAnchor="middle" fontSize="15" fontWeight="700" fill="currentColor">{whole > 0 ? `${part}/${whole}` : '—'}</text>
         </svg>
     );

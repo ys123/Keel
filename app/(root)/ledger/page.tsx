@@ -110,10 +110,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     };
     const today = nowInNewYork().date;
     const firstEntry = ledgers.flatMap((v) => v.entries.map((e) => e.effectiveDate)).reduce((m, d) => (d < m ? d : m), today);
-    // the stored daily closes since the first record: the value-vs-money-in line and the 30-day pictures (no fetch
-    // beyond what the stored bars already do)
+    // the stored daily closes since the first record: the value-vs-money-in line and the 30-day pictures. storedOnly:
+    // a symbol sold long ago is not stored, and rendering the page must not spend Tiingo requests on it (the line uses
+    // its fill price instead, lib/ledger/dashboard.ts)
     const closesOf = async (s: string): Promise<[string, Close[]]> => {
-        const r = await getDailyBarsResult(s, firstEntry).catch(() => null);
+        const r = await getDailyBarsResult(s, firstEntry, { storedOnly: true }).catch(() => null);
         return [s, (r?.bars ?? []).filter((b) => b.close > 0).map((b) => ({ date: b.date, close: b.close }))];
     };
     const [prices, dividends, audits, stockAudits, closeList] = await Promise.all([
