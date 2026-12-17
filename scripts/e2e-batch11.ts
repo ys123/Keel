@@ -2,6 +2,9 @@
 // e2e-batch10.ts).   npm run build && npx tsx scripts/e2e-batch11.ts [outDir]
 // Each check is a function below; E2E_ONLY=B257,B262 runs some of them.
 // - B257: the full-screen button puts the chart panel in document.fullscreenElement; Esc leaves it
+// - B262: ticking every layer sends no /api or Tiingo request (the layout's own save, saveWatchLayout, aside; beta and
+//   relative strength, which read their reference symbol once when ticked, are left out)
+// - B266: 10 years of daily bars with 6 layers drawn in under 500 ms at 1280 wide (performance.now(), printed)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -33,6 +36,33 @@ const openMarket = async (page: Page, query = '') => {
     await page.waitForSelector('[data-chart="watch"]', { timeout: 20_000 });
 };
 
+const setLayout = (db: Db, userId: string, layout: Record<string, unknown>) =>
+    db.collection('user_prefs').updateOne({ userId }, { $set: { watchLayout: layout } });
+const LAYOUT_BASE = { mode: 'single', stockMode: 'single', range: '1y', interval: 'day', line: 'post', candles: false, symbol: null, compare: [], ratio: false, layers: [], grid: { source: 'star', sort: 'ret', dir: 'desc', size: 3, range: '1y' }, markers: {}, dataWindow: false, magnet: true };
+
+// Ten years of sessions for QQQI (the demo seed has 300); B266 runs last, so the other checks see the seed's bars
+async function seedTenYears(db: Db) {
+    const dates: string[] = [];
+    const day = new Date();
+    for (let i = 0; dates.length < 2520; i++) {
+        const d = new Date(day.getTime() - (i + 1) * 86_400_000);
+        if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) dates.unshift(d.toISOString().slice(0, 10));
+    }
+    let x = 7;
+    let close = 50;
+    const now = new Date();
+    const bars = dates.map((date) => {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+        const r = x / 2 ** 32 - 0.5;
+        const open = close;
+        close = Math.max(1, Math.round(open * (1 + r * 0.03 + 0.0004) * 100) / 100);
+        return { symbol: 'QQQI', date, open, high: Math.max(open, close) * 1.005, low: Math.min(open, close) * 0.995, close, adjClose: close, divCash: 0, splitFactor: 1, source: 'tiingo', fetchedAt: now };
+    });
+    await db.collection('market_daily_bars').deleteMany({ symbol: 'QQQI' });
+    await db.collection('market_daily_bars').insertMany(bars);
+    await db.collection('market_bar_status').updateOne({ symbol: 'QQQI' }, { $set: { lastAttemptAt: now, lastSuccessAt: now, lastError: null, lastErrorAt: null } }, { upsert: true });
+}
+
 const CHECKS: Check[] = [
     {
         id: 'B257', widths: [1280], run: async ({ page, problems, shot }) => {
@@ -44,6 +74,68 @@ const CHECKS: Check[] = [
             await shot('fullscreen');
             await page.keyboard.press('Escape');
             await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5_000 }).catch(() => problems.push('B257: Esc did not leave full screen'));
+        },
+    },
+    {
+        id: 'B262', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
+            await setLayout(db, userId, LAYOUT_BASE);
+            await openMarket(page);
+            const seen: string[] = [];
+            page.on('request', (r) => {
+                const u = r.url();
+                if (!u.includes('/api') && !u.includes('tiingo')) return;
+                const body = r.postData() ?? '';
+                if (u.endsWith('/api/background') && body.includes('"saveWatchLayout"')) return;
+                seen.push(`${r.method()} ${u} ${body.slice(0, 60)}`);
+            });
+            await page.click('[data-layers-button]');
+            const kinds = await page.$$eval('[data-layer-toggle]:not([disabled])', (els) => els.map((e) => (e as HTMLElement).dataset.layerToggle!));
+            for (const k of kinds) {
+                if (k === 'beta' || k === 'rs') continue;
+                await page.click(`[data-layer-toggle="${k}"]`);
+            }
+            await page.waitForTimeout(1_500);
+            const on = await page.$$eval('[data-layer-toggle]:checked', (els) => els.length);
+            console.log(`[batch11] B262: ${on} layers ticked (${kinds.length} could be), ${seen.length} new requests`);
+            if (on < 8) problems.push(`B262: only ${on} layers ticked`);
+            if (seen.length) problems.push(`B262: new requests: ${seen.join(' | ')}`);
+            await shot('layers-menu');
+            await page.keyboard.press('Escape');
+            await shot('layers-all');
+        },
+    },
+    {
+        id: 'B266', widths: [1280], run: async ({ page, db, userId, problems, shot }) => {
+            await seedTenYears(db);
+            const layers = [
+                { uid: 'sma-1', kind: 'sma', params: { n: 50 } }, { uid: 'sma-2', kind: 'sma', params: { n: 200 } }, { uid: 'bollinger-1', kind: 'bollinger', params: { n: 20, k: 2 } },
+                { uid: 'drawdown-1', kind: 'drawdown', params: {} }, { uid: 'rsi-1', kind: 'rsi', params: { n: 14 } }, { uid: 'macd-1', kind: 'macd', params: { fast: 12, slow: 26, signal: 9 } },
+            ];
+            await setLayout(db, userId, { ...LAYOUT_BASE, symbol: 'QQQI', range: '10y', interval: 'week', layers });
+            await openMarket(page);
+            await page.waitForSelector('[data-pane-label="macd"]', { timeout: 15_000 });
+            const sessions = await db.collection('market_daily_bars').countDocuments({ symbol: 'QQQI' });
+            if (sessions < 2500) problems.push(`B266: only ${sessions} sessions`);
+            // Ten years shown weekly, then a click on "日" (daily): from the click to the frame after the chart and its
+            // three panes are drawn again with 2,500 daily points
+            const runs: { to: string; ms: number }[] = [];
+            for (const to of ['day', 'week', 'day', 'week', 'day']) {
+                const ms = await page.evaluate(async (label) => {
+                    const btn = [...document.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((x) => x.textContent?.trim() === label);
+                    if (!btn) return -1;
+                    const t0 = performance.now();
+                    btn.click();
+                    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                    return performance.now() - t0;
+                }, to === 'day' ? '日' : '周');
+                runs.push({ to, ms });
+            }
+            const tenY = runs.filter((r) => r.to === 'day').map((r) => r.ms);
+            const worst = Math.max(...tenY);
+            console.log(`[batch11] B266: 10y daily + 6 layers, render ${tenY.map((x) => x.toFixed(0)).join(' / ')} ms (weekly: ${runs.filter((r) => r.to === 'week').map((r) => r.ms.toFixed(0)).join(' / ')} ms)`);
+            if (runs.some((r) => r.ms < 0)) problems.push('B266: range buttons not found');
+            if (worst >= 500) problems.push(`B266: ${worst.toFixed(0)} ms ≥ 500 ms`);
+            await shot('layers-10y');
         },
     },
 ];

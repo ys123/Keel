@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-    AreaSeries, CandlestickSeries, ColorType, CrosshairMode, LineSeries, LineStyle, PriceScaleMode, createChart, createSeriesMarkers,
+    AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, createChart, createSeriesMarkers,
     type IChartApi, type ISeriesApi, type SeriesMarker, type SeriesType, type Time,
 } from 'lightweight-charts';
 import type { ChartSpec, LineKind, MarkerKind, PriceLineSpec } from '@/lib/chart/spec';
+import { LAYER_COLORS, PANE_HEIGHT, drawsPane, type LayerLine, type LayerOut } from '@/lib/chart/layers';
 
 // R28/R30: the one chart component. It draws a ChartSpec (lib/chart/spec.ts) with lightweight-charts (Apache-2.0,
 // by TradingView; no logo on the chart at the user's request: the NOTICE and a link to tradingview.com are at the
 // bottom of Profile, as the library's licence allows, and in THIRD_PARTY_NOTICES). Everything
-// runs in this page's own code: no script or iframe from another site. No volume, indicators or drawing tools.
+// runs in this page's own code: no script or iframe from another site. R69: the watch page may pass `layers` (lines over
+// the price, panes under it, the volume profile); the decision chart passes none and is drawn exactly as before (B260).
 
 // The app's dark theme as hex (the canvas doesn't read CSS variables)
 const C = {
@@ -43,14 +45,30 @@ export type PriceChartProps = {
     details?: Record<string, string[]>;
     /** Intraday: times are "YYYY-MM-DDTHH:mm" New York wall-clock labels, drawn as UTC seconds. */
     intraday?: boolean;
+    /** R69 (watch page only): the chosen layers, already cut to the dates shown, each with its pane label. */
+    layers?: ChartLayer[];
 };
+
+export type ChartLayer = { out: LayerOut; label: ReactNode };
+
+const fmtCompact = (v: number) => {
+    const a = Math.abs(v);
+    return a >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : a >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(v / 1e3).toFixed(0)}K` : v.toFixed(0);
+};
+const paneFormat = (f: LayerOut['format']) => (v: number) =>
+    f === 'pct' ? `${v.toFixed(1)}%` : f === 'vol' ? fmtCompact(v) : f === 'ratio' ? v.toFixed(3) : v.toFixed(2);
+const styleOf = (s: LayerLine['style']) => (s === 'dashed' ? LineStyle.Dashed : s === 'dotted' ? LineStyle.Dotted : LineStyle.Solid);
 
 const toTime = (t: string, intraday: boolean): Time => (intraday ? (Math.floor(Date.parse(`${t}:00Z`) / 1000) as Time) : (t as Time));
 
-export default function PriceChart({ spec, height, locale, details, intraday = false }: PriceChartProps) {
+export default function PriceChart({ spec, height, locale, details, intraday = false, layers }: PriceChartProps) {
     const host = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
     const [hover, setHover] = useState<{ x: number; lines: string[] } | null>(null);
+    const panes = (layers ?? []).filter((l) => drawsPane(l.out));
+    const total = height + panes.length * PANE_HEIGHT;
+    const [paneTops, setPaneTops] = useState<number[]>([]);
+    const [profileBars, setProfileBars] = useState<{ right: number; bars: { top: number; height: number; width: number }[] }>({ right: 0, bars: [] });
 
     useEffect(() => {
         const el = host.current;
@@ -110,7 +128,75 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
                 }));
             }
         }
+        // R69: lines over the price (pane 0), then one pane per layer under it, each line coloured in turn
+        const drawn = layers ?? [];
+        const mainHost = host2;
+        let colour = 0;
+        for (const { out } of drawn) {
+            if (out.where !== 'main' || out.empty) continue;
+            const c = LAYER_COLORS[colour++ % LAYER_COLORS.length];
+            for (const l of out.lines) {
+                if (!l.data.length) continue;
+                const s = chart.addSeries(LineSeries, { color: c, lineWidth: 1, lineStyle: styleOf(l.style), priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+                s.setData(l.data.map((p) => ({ time: toTime(p.time, intraday), value: p.value })));
+            }
+        }
+        const paneLayers = drawn.filter((l) => drawsPane(l.out));
+        paneLayers.forEach(({ out }, k) => {
+            const pane = k + 1;
+            const formatter = paneFormat(out.format);
+            const priceFormat = { type: 'custom' as const, formatter, minMove: 0.0001 };
+            let first: ISeriesApi<SeriesType> | null = null;
+            out.lines.forEach((l, j) => {
+                if (!l.data.length) return;
+                const c = out.lines.length > 1 && l.colorIndex === undefined && out.kind !== 'macd'
+                    ? LAYER_COLORS[j % LAYER_COLORS.length]
+                    : out.kind === 'drawdown' || out.kind === 'rollret' || out.kind === 'rollvol'
+                        ? (l.colorIndex !== undefined ? C.compare[l.colorIndex % C.compare.length] : C.trPost)
+                        : LAYER_COLORS[(l.colorIndex ?? 0) % LAYER_COLORS.length];
+                const time = (t: string) => toTime(t, intraday);
+                let s: ISeriesApi<SeriesType>;
+                if (l.kind === 'histogram') {
+                    s = chart.addSeries(HistogramSeries, { priceFormat, priceLineVisible: false, lastValueVisible: false, base: 0 }, pane);
+                    s.setData(l.data.map((p) => ({ time: time(p.time), value: p.value, color: (p.up ?? p.value >= 0) ? C.up : C.down })));
+                } else if (l.kind === 'area') {
+                    s = chart.addSeries(AreaSeries, { lineColor: c, lineWidth: 1, topColor: `${c}40`, bottomColor: `${c}08`, invertFilledArea: out.kind === 'drawdown', priceFormat, priceLineVisible: false, lastValueVisible: true }, pane);
+                    s.setData(l.data.map((p) => ({ time: time(p.time), value: p.value })));
+                } else {
+                    s = chart.addSeries(LineSeries, { color: c, lineWidth: 1, lineStyle: styleOf(l.style), priceFormat, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true }, pane);
+                    s.setData(l.data.map((p) => ({ time: time(p.time), value: p.value })));
+                }
+                first ??= s;
+            });
+            if (first) for (const lv of out.levels ?? []) (first as ISeriesApi<SeriesType>).createPriceLine({ price: lv, color: C.border, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '' });
+        });
+        if (paneLayers.length) {
+            const ps = chart.panes();
+            ps[0]?.setStretchFactor(height);
+            for (let i = 1; i < ps.length; i++) ps[i].setStretchFactor(PANE_HEIGHT);
+        }
         chart.timeScale().fitContent();
+
+        // Pane labels sit at each pane's top left; the volume profile's bars at the main pane's right edge
+        const profile = drawn.find((l) => l.out.profile?.length)?.out.profile ?? null;
+        const place = () => {
+            const ps = chart.panes();
+            const tops: number[] = [];
+            let y = 0;
+            for (const p of ps) { tops.push(y); y += p.getHeight() + 1; }
+            setPaneTops(tops.slice(1));
+            if (profile && mainHost) {
+                const max = Math.max(...profile.map((b) => b.volume), 1);
+                const width = (ps[0]?.getHTMLElement()?.clientWidth ?? el.clientWidth) * 0.22;
+                setProfileBars({ right: chart.priceScale('right').width(), bars: profile.map((b) => {
+                    const a = mainHost.priceToCoordinate(b.high);
+                    const z = mainHost.priceToCoordinate(b.low);
+                    return a === null || z === null ? null : { top: Math.min(a, z), height: Math.max(1, Math.abs(z - a) - 1), width: (b.volume / max) * width };
+                }).filter((b): b is { top: number; height: number; width: number } => b !== null) });
+            } else setProfileBars({ right: 0, bars: [] });
+        };
+        const frame = drawn.length ? requestAnimationFrame(place) : 0;
+        if (profile) chart.timeScale().subscribeVisibleLogicalRangeChange(place);
 
         const lookup = details ?? {};
         chart.subscribeCrosshairMove((param) => {
@@ -119,14 +205,23 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
             setHover(lines && param.point ? { x: param.point.x, lines } : null);
         });
         return () => {
+            cancelAnimationFrame(frame);
             chart.remove();
             chartRef.current = null;
         };
-    }, [spec, locale, details, intraday]);
+    }, [spec, locale, details, intraday, layers, height]);
 
     return (
-        <div className="relative w-full" style={{ height }}>
+        <div className="relative w-full" style={{ height: total }}>
             <div ref={host} className="absolute inset-0" />
+            {panes.map((l, i) => paneTops[i] !== undefined && (
+                <div key={l.out.uid} className="absolute left-2 z-10 flex items-center gap-1 text-[11px] text-muted-foreground" style={{ top: paneTops[i] + 4 }} data-pane-label={l.out.kind}>{l.label}</div>
+            ))}
+            {profileBars.bars.length > 0 && (
+                <div className="pointer-events-none absolute inset-y-0 z-[5]" style={{ right: profileBars.right }} data-volume-profile aria-hidden>
+                    {profileBars.bars.map((b, i) => <div key={i} className="absolute right-0 rounded-l-sm bg-[#8fb4e8]/25" style={{ top: b.top, height: b.height, width: b.width }} />)}
+                </div>
+            )}
             {hover && (
                 <div className="pointer-events-none absolute top-2 z-10 rounded-md border border-border bg-card px-2 py-1 text-[11.5px] tabular-nums shadow"
                     style={{ left: Math.max(4, Math.min(hover.x + 12, (host.current?.clientWidth ?? 300) - 220)) }}>

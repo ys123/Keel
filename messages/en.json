@@ -1737,6 +1737,134 @@
     "exitFullscreen": "Exit full screen",
     "changeSymbol": "Change symbol",
     "gridSoon": "The grid comes in the next version.",
-    "gallerySoon": "Timeframes come in the next version."
+    "gallerySoon": "Timeframes come in the next version.",
+    "layers": {
+      "button": "Layers · {n}",
+      "buttonLabel": "Layers ({n} on)",
+      "title": "Indicator layers",
+      "groups": {
+        "overlay": "On the price",
+        "pane": "Panes",
+        "long": "Long-run statistics"
+      },
+      "addAnother": "Add another",
+      "settings": "{name} settings",
+      "paneLimit": "At most {n} panes; turn one off first",
+      "compareOnly": "Compare mode shows only drawdown and rolling statistics",
+      "gridNone": "Grid mode draws no indicators",
+      "payerOnly": "Funds and payers only",
+      "noVolume": "No volume data yet",
+      "priceOnly": "Shown on the price line",
+      "short": "Not enough history",
+      "loading": "Loading {ref}…",
+      "loadFailed": "Could not load {ref}",
+      "range": "Range {min}–{max}",
+      "invalid": "Must be {min}–{max}",
+      "refLabel": "Compare with",
+      "paramNames": {
+        "n": "Sessions",
+        "k": "Multiplier",
+        "bins": "Bins",
+        "fast": "Fast",
+        "slow": "Slow",
+        "signal": "Signal",
+        "years": "Years"
+      },
+      "foot": "Worked out in the browser from the stored daily bars; no new data requests (except the first time beta or relative strength uses a symbol)."
+    }
+  },
+  "WatchLayers": {
+    "sma": {
+      "name": "Moving average (SMA)",
+      "info": "What: the simple average of the last {n} sessions. How: the last {n} values of the current line (after-tax total return, before-tax or price) added up ÷ {n}. Reading: above the average means recently higher than this stretch's mean. Historical numbers, not a forecast."
+    },
+    "ema": {
+      "name": "Moving average (EMA)",
+      "info": "What: the {n}-session exponential moving average; recent days weigh more. How: today's EMA = yesterday's EMA + 2 ÷ ({n} + 1) × (today's value − yesterday's EMA), seeded with the first {n} sessions' simple average. Reading: follows recent changes faster than the SMA. Historical numbers, not a forecast."
+    },
+    "range52": {
+      "name": "52-week high / low",
+      "info": "What: the highest and lowest value of the last {n} sessions (about 52 weeks), two dashed lines. How: each day, the max and min of the current line over the {n} sessions before it. Reading: near the top line = near the year's high; near the bottom = near its low. Historical numbers, not a forecast."
+    },
+    "bollinger": {
+      "name": "Bollinger bands",
+      "info": "What: a band around the {n}-session average. How: middle = {n}-session SMA; upper and lower = middle ± {k} × the population standard deviation of the same {n} sessions. Reading: a wider band means bigger swings; touching an edge does not mean a turn. Historical numbers, not a forecast."
+    },
+    "vwap": {
+      "name": "Anchored VWAP",
+      "info": "What: the volume-weighted average price since an anchor day. How: Σ((high + low + close) ÷ 3 × volume) ÷ Σ volume; the anchor is the first visible day by default. Reading: price below the line = below the average traded price since the anchor. Historical numbers, not a forecast."
+    },
+    "vprofile": {
+      "name": "Volume profile",
+      "info": "What: how much traded at each price in the visible span, as bars at the main chart's right edge. How: the span's low-to-high is cut into {bins} bins and each day's volume goes to its close's bin. Price line only. Reading: a long bar = much traded at that price. Historical numbers, not a forecast."
+    },
+    "drawdown": {
+      "name": "Drawdown (from the high)",
+      "info": "What: how far below its earlier high it is. How: current value ÷ the highest value so far − 1 (current line; after-tax total return in compare mode). Reading: 0 = at the high; the closer to 0, the closer to the high. Historical numbers, not a forecast."
+    },
+    "rollret": {
+      "name": "Rolling 1-year return",
+      "info": "What: the change over the {n} sessions before each day. How: today's value ÷ the value {n} sessions earlier − 1. Reading: above 0 = that stretch made money; watch how it swings between highs and lows. Historical numbers, not a forecast."
+    },
+    "rollvol": {
+      "name": "Rolling 1-year volatility (annualized)",
+      "info": "What: how much it swung over the last {n} sessions. How: the sample standard deviation of the last {n} daily returns × √252. Reading: higher = bigger swings. Historical numbers, not a forecast."
+    },
+    "ttmyield": {
+      "name": "TTM distribution rate (after tax)",
+      "info": "What: the distributions kept over the last 12 months as a share of the price. How: each distribution with its ex-date in the last 365 days (split-adjusted to today's shares) × (1 − withholding, or what the ledger shows was kept) ÷ that day's price. Funds and payers only. Reading: higher = more paid at today's price; it says nothing about future payments. Historical numbers, not a forecast."
+    },
+    "volume": {
+      "name": "Volume",
+      "info": "What: shares traded each day. How: Tiingo daily volume; green when the close rose or held, red when it fell; on a weekly or monthly chart the week's or month's total. Not in the 1-day view. Reading: a tall bar = more trading than usual. Historical numbers, not a forecast."
+    },
+    "obv": {
+      "name": "On-balance volume (OBV)",
+      "info": "What: volume added up by direction. How: add the day's volume when the close rose, subtract it when it fell, nothing when flat, summed from the first day. Reading: OBV moving with the price = volume backs the move. Historical numbers, not a forecast."
+    },
+    "rsi": {
+      "name": "RSI",
+      "info": "What: whether gains or losses dominated the last {n} sessions. How: 100 − 100 ÷ (1 + average gain ÷ average loss), Wilder-smoothed over {n}. Reading: above 70 = mostly up lately, below 30 = mostly down; not a buy or sell signal. Historical numbers, not a forecast."
+    },
+    "macd": {
+      "name": "MACD",
+      "info": "What: the gap between a fast and a slow average. How: DIF = {fast}-session EMA − {slow}-session EMA; DEA = {signal}-session EMA of DIF; bars = DIF − DEA. Reading: DIF above 0 = the short average is above the long one. Historical numbers, not a forecast."
+    },
+    "atr": {
+      "name": "ATR (average true range)",
+      "info": "What: about how many dollars it moves a day. How: true range = max(high − low, |high − previous close|, |low − previous close|), Wilder-smoothed over {n}, on split-adjusted prices. Reading: in dollars; bigger = wider daily swings. Historical numbers, not a forecast."
+    },
+    "logchannel": {
+      "name": "Log regression channel",
+      "info": "What: the long-run trend of the whole stored history with two bands. How: a least-squares line through ln(value of the current line) against the session number over the whole stored history; ±1σ and ±2σ are the residuals' standard deviation. Reading: above +2σ = far above the long trend; below −2σ = far below. Historical numbers, not a forecast."
+    },
+    "dev200": {
+      "name": "Distance from the 200-day average",
+      "info": "What: how far above or below the {n}-session average it is. How: current value ÷ {n}-session SMA − 1. Reading: positive = above the average, negative = below; compare with its usual range. Historical numbers, not a forecast."
+    },
+    "pctile": {
+      "name": "Historical percentile",
+      "info": "What: where today's value ranks in the last {years} years. How: the sessions in the last {years} × 252 at or below today ÷ all of them. Reading: 100% = the highest of that stretch, near 0% = the lowest. Historical numbers, not a forecast."
+    },
+    "ddays": {
+      "name": "Days since the high",
+      "info": "What: sessions since the last all-time high. How: resets to 0 at each new high and adds 1 every session after. Reading: longer = longer since the last high. Historical numbers, not a forecast."
+    },
+    "sharpe": {
+      "name": "Rolling 1-year Sharpe",
+      "info": "What: return per unit of swing over the last {n} sessions. How: mean daily return ÷ sample standard deviation of daily returns × √252, risk-free rate fixed at 0. Reading: higher is better; negative = that stretch lost money. Historical numbers, not a forecast."
+    },
+    "beta": {
+      "name": "Rolling 1-year beta",
+      "info": "What: how much it moves with {ref}. How: over the last {n} sessions both traded, cov(its daily returns, {ref}'s) ÷ var({ref}'s daily returns). {ref} is stored first if it isn't. Reading: 1 = moves as much as {ref}; above 1 = bigger swings. Historical numbers, not a forecast."
+    },
+    "rs": {
+      "name": "Relative strength",
+      "info": "What: whether it beat or trailed {ref}. How: its value ÷ {ref}'s (same line), set to 1 on the first visible day. Reading: rising = beating {ref}; falling = trailing. Historical numbers, not a forecast."
+    },
+    "dist": {
+      "name": "Each distribution",
+      "info": "What: the cash per share on each ex-date. How: Tiingo's divCash, split-adjusted to today's shares, before tax, on the ex-date. Reading: whether payments are growing, shrinking or uneven. Historical numbers, not a forecast."
+    }
   }
 }
