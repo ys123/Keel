@@ -61,7 +61,7 @@ describe('Flex XML parser (B22, B23)', () => {
     });
 
     it('refuses anything that is not a Flex report, and reads both date styles', () => {
-        expect(parseFlexXml('<html></html>')).toEqual({ ok: false, reason: 'not-flex' });
+        expect(parseFlexXml('<html></html>')).toEqual({ ok: false, reason: 'not-flex', got: 'html' });
         expect(flexDate('20261203;101500')).toBe('2026-12-03');
         expect(flexDate('2026-12-03, 10:15:00')).toBe('2026-12-03');
         expect(flexDate('')).toBe('');

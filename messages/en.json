@@ -1300,6 +1300,15 @@
       "tooLarge": "File too large (max 8 MB)",
       "noPortfolio": "No IBKR Flex Portfolio: add one in Profile → Portfolio"
     },
+    "notFlexGot": {
+      "csv": "IBKR sent CSV/text. In Client Portal → Flex Queries, edit this query, set Format back to XML and save.",
+      "html": "IBKR answered with a web page (maintenance?); try again later.",
+      "empty": "IBKR answered with nothing; try again later.",
+      "xml-no-statement": "The report holds no account; check the query's accounts and Period.",
+      "text": "IBKR's answer isn't XML; check that the query's Format is XML.",
+      "ibkr": "IBKR answered error {code}; try again later.",
+      "other": "Got {what}; check that the query's Format is XML."
+    },
     "unbooked": "The last pull has {count} records that were not booked (open to see them)",
     "unbookedHelp": "For example cash in another currency, or a transfer with no amount. Look here first when reconciliation disagrees; add a manual row in the ledger if needed."
   },
