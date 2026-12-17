@@ -66,3 +66,7 @@ export const testIbkrConnection = bind('testIbkrConnection');
 export const syncIbkrNow = bind('syncIbkrNow');
 export const pullNow = bind('pullNow');
 export const saveWatchLayout = bind('saveWatchLayout');
+export const getWatchDrawings = bind('getWatchDrawings');
+export const saveWatchDrawing = bind('saveWatchDrawing');
+export const deleteWatchDrawing = bind('deleteWatchDrawing');
+export const clearWatchDrawings = bind('clearWatchDrawings');

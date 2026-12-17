@@ -11,7 +11,9 @@ import { readPolicyVersions } from '@/lib/policy-store';
 import { sessionMode, watchWeeks, type WatchWeek } from '@/lib/watch';
 import { roleAccount } from '@/lib/portfolio';
 
-export type BehaviorReview = { blocks: Block[]; summary: ReturnType<typeof summarize>; since: number | null; watch: WatchWeek[] };
+export type WatchNote = { id: string; at: string; symbol: string; time: string; text: string };
+export type BehaviorReview = { blocks: Block[]; summary: ReturnType<typeof summarize>; since: number | null; watch: WatchWeek[]; notes: WatchNote[] };
+export const MAX_NOTES_SHOWN = 50;
 
 // A fill's time for the blocks: its trade date at the 16:00 New York close (21:00 UTC, near enough in summer too)
 const closeOf = (date: string) => Date.parse(`${date}T21:00:00Z`);
@@ -47,7 +49,7 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
     const Events = behaviorEventModel(db);
     const versions = await readPolicyVersions(userId).catch(() => []);
 
-    const rows = await Events.find({ userId, type: { $ne: 'watch_session' } }, { type: 1, at: 1, score: 1, data: 1 }).sort({ at: 1 }).lean();
+    const rows = await Events.find({ userId, type: { $ne: 'watch_session' } }, { type: 1, at: 1, score: 1, data: 1, ref: 1 }).sort({ at: 1 }).lean();
     const toggles: FocusToggle[] = rows
         .filter((r) => r.type === 'rule_change' && (r.data as { setting?: string })?.setting === 'focusMode')
         .map((r) => ({ at: new Date(r.at).getTime(), on: !!(r.data as { value?: boolean }).value }));
@@ -67,5 +69,10 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
         policyChanges: versions.map((v) => Date.parse(v.createdAt)),
         now: Date.now(),
     });
-    return { blocks, summary: summarize(blocks), since, watch };
+    // R70: the notes written on watch charts, newest first
+    const notes: WatchNote[] = rows.filter((r) => r.type === 'watch_note').reverse().slice(0, MAX_NOTES_SHOWN).map((r) => {
+        const d = (r.data ?? {}) as { symbol?: unknown; time?: unknown; text?: unknown };
+        return { id: String(r.ref ?? ''), at: new Date(r.at).toISOString(), symbol: String(d.symbol ?? ''), time: String(d.time ?? ''), text: String(d.text ?? '') };
+    });
+    return { blocks, summary: summarize(blocks), since, watch, notes };
 }

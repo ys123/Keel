@@ -8,7 +8,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import ChartBoundary from '@/components/chart/ChartBoundary';
 import StatsTable from '@/components/chart/StatsTable';
 import LayersMenu, { LayerInfo, LayerLegend, useLayerName } from '@/components/chart/LayersMenu';
-import type { ChartLayer } from '@/components/chart/PriceChart';
+import type { ChartLayer, DrawProps } from '@/components/chart/PriceChart';
+import DrawToolbar from '@/components/chart/DrawToolbar';
+import { drawingsOn, type DrawTool, type Drawing } from '@/lib/chart/drawings';
+import { useDrawings, type DrawingsApi } from '@/hooks/useDrawings';
 import { PANE_HEIGHT, compareLayers, drawsPane, paramsOf, watchLayers, type LayerOut } from '@/lib/chart/layers';
 import { hasVolume, valuesOf } from '@/lib/chart/indicators';
 import WatchSessionBeacon from '@/components/chart/WatchSessionBeacon';
@@ -106,6 +109,8 @@ export type WatchWorkspaceProps = {
     save?: (l: WatchLayout) => Promise<unknown>;
     /** R69: reference symbols' data for beta and RS, read on the server for the remembered layers. */
     refs?: WatchData[];
+    /** R70: the single chart's symbol's drawings, read on the server. */
+    drawings?: Drawing[];
 };
 
 type Refs = Record<string, WatchData | null | undefined>;
@@ -114,7 +119,7 @@ type Refs = Record<string, WatchData | null | undefined>;
 // interval, line type and full screen at the top right, the chart under it. The same component on /market and on a
 // stock page's watch view. Only the watch page: the decision chart (DecisionChart) gets none of this (B260). Still no
 // limit, order card, order link, alert or notification here (R30, B294).
-export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, save, refs: refsInit = [] }: WatchWorkspaceProps) {
+export default function WatchWorkspace({ context, data, peers = [], singleData, layout: initial, persist = true, holdings, save, refs: refsInit = [], drawings: drawingsInit }: WatchWorkspaceProps) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const locale = useLocale();
@@ -136,6 +141,9 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     // /market the one picked there, else the first compared one
     const [compare, setCompare] = useState<WatchData[]>(() => peers.filter((p) => p.symbol !== data.symbol).slice(0, MAX_COMPARE - 1));
     const [single, setSingle] = useState<WatchData>(singleData ?? data);
+    // R70: the single chart's drawings and the tool picked
+    const drawings = useDrawings(single.symbol, drawingsInit);
+    const [tool, setTool] = useState<DrawTool>('select');
     const main = mode === 'compare' ? data : single;
 
     const range = layout.range;
@@ -228,7 +236,8 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     else if (mode === 'gallery') body = <p className="grid place-items-center text-[13px] text-faint" style={{ height }} data-gallery-pending>{tw('gallerySoon')}</p>;
     else body = (
         <SingleView data={main} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles} height={height} full={fs.full} locale={locale} postLabel={postLabel}
-            canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); }} layers={layout.layers} refs={refs} />
+            canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs}
+            drawings={drawings} tool={tool} setTool={setTool} magnet={layout.magnet} setMagnet={(m) => update({ magnet: m })} />
     );
 
     return (
@@ -289,6 +298,7 @@ function SymbolInput({ onPick, label, placeholder }: { onPick: (d: WatchData) =>
 type SingleProps = {
     data: WatchData; range: WatchRange; intraday: boolean; interval: Interval; line: Basis; candles: boolean; height: number; full: boolean; locale: string; postLabel: string;
     canChange: boolean; onSymbol: (d: WatchData) => void; layers: LayerSetting[]; refs: Refs;
+    drawings: DrawingsApi; tool: DrawTool; setTool: (t: DrawTool) => void; magnet: boolean; setMagnet: (m: boolean) => void;
 };
 
 /** Pane labels: the layer's name, parameters and (i). */
@@ -308,7 +318,8 @@ const mainHeight = (height: number, full: boolean, outs: LayerOut[]) =>
     full ? Math.max(200, height - outs.filter(drawsPane).length * PANE_HEIGHT) : height;
 
 /** R68: one symbol over a long span (R29's watch chart), with the period table. */
-function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs }: SingleProps) {
+function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, drawings, tool, setTool, magnet, setMagnet }: SingleProps) {
+    const td = useTranslations('Watch.draw');
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const spec = useMemo(() => watchSpec(data, {
@@ -335,6 +346,15 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
         }).map((o) => (o.empty === 'loading' && refs[paramsOf(layers.find((l) => l.uid === o.uid)!).ref!] === null ? { ...o, empty: 'loadFailed' as const } : o));
     }, [intraday, layers, spec, data, line, interval, refs]);
     const chartLayers = useChartLayers(outs, layers);
+    // R70: the drawings made on this line (candles are the price); the others are counted in a note (B269)
+    const basis: Basis = candles && line === 'price' ? 'price' : line;
+    const on = useMemo(() => drawingsOn(drawings.items, basis), [drawings.items, basis]);
+    const hiddenNote = (Object.entries(on.hidden) as [Basis, number][])
+        .map(([b, n]) => td('hidden', { n, basis: td(`basisNames.${b}`) })).join(' · ');
+    const draw: DrawProps = {
+        items: on.shown, tool, magnet, symbol: data.symbol, basis,
+        onCreate: drawings.create, onUpdate: drawings.update, onDelete: drawings.remove, onToolDone: () => setTool('select'), textLabel: td('notePlaceholder'),
+    };
     const empty = <div style={{ height }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>;
     return (
         <>
@@ -344,8 +364,18 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
                     <p className="text-[12px] text-faint">{line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price')}</p>
                     <LayerLegend outs={outs} settings={layers} />
                     <ChartBoundary fallback={empty}>
-                        <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} />
+                        <div className="flex items-start gap-1.5">
+                            <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />
+                            <div className="min-w-0 flex-1">
+                                <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw} />
+                            </div>
+                        </div>
                     </ChartBoundary>
+                    {(hiddenNote || drawings.note) && (
+                        <p className={cn('text-[12px]', drawings.note ? 'text-warn' : 'text-muted-foreground')} data-draw-note>
+                            {drawings.note === 'full' ? td('full', { symbol: data.symbol }) : drawings.note === 'failed' ? td('failed') : hiddenNote}
+                        </p>
+                    )}
                     <StatsTable rows={stats} w={Math.round(data.withholding * 100)} />
                 </>
             )}

@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
     AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, createChart, createSeriesMarkers,
     type IChartApi, type ISeriesApi, type SeriesMarker, type SeriesType, type Time,
 } from 'lightweight-charts';
 import type { ChartSpec, LineKind, MarkerKind, PriceLineSpec } from '@/lib/chart/spec';
 import { LAYER_COLORS, PANE_HEIGHT, drawsPane, type LayerLine, type LayerOut } from '@/lib/chart/layers';
+import { hitTest, logicalToDate, newDrawingId, pointsOf, shifted, snapPrice, type DrawPoint, type DrawTool, type Drawing, type DrawingKind } from '@/lib/chart/drawings';
+import type { Basis } from '@/lib/chart/spec';
+import { DrawingsPrimitive } from '@/components/chart/drawing-primitive';
+import { cn } from '@/lib/utils';
+import { shortcutFor } from '@/lib/chart/shortcuts';
 
 // R28/R30: the one chart component. It draws a ChartSpec (lib/chart/spec.ts) with lightweight-charts (Apache-2.0,
 // by TradingView; no logo on the chart at the user's request: the NOTICE and a link to tradingview.com are at the
@@ -47,6 +52,22 @@ export type PriceChartProps = {
     intraday?: boolean;
     /** R69 (watch page only): the chosen layers, already cut to the dates shown, each with its pane label. */
     layers?: ChartLayer[];
+    /** R70 (watch page only): the drawings on this symbol and line, the tool picked, and where changes go. */
+    draw?: DrawProps;
+};
+
+export type DrawProps = {
+    items: Drawing[];
+    tool: DrawTool;
+    magnet: boolean;
+    symbol: string;
+    basis: Basis;
+    onCreate: (d: Drawing) => void;
+    onUpdate: (d: Drawing) => void;
+    onDelete: (id: string) => void;
+    /** A line is finished: the toolbar goes back to the pointer. */
+    onToolDone: () => void;
+    textLabel: string;
 };
 
 export type ChartLayer = { out: LayerOut; label: ReactNode };
@@ -61,13 +82,22 @@ const styleOf = (s: LayerLine['style']) => (s === 'dashed' ? LineStyle.Dashed : 
 
 const toTime = (t: string, intraday: boolean): Time => (intraday ? (Math.floor(Date.parse(`${t}:00Z`) / 1000) as Time) : (t as Time));
 
-export default function PriceChart({ spec, height, locale, details, intraday = false, layers }: PriceChartProps) {
+export default function PriceChart({ spec, height, locale, details, intraday = false, layers, draw }: PriceChartProps) {
     const host = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
     const [hover, setHover] = useState<{ x: number; lines: string[] } | null>(null);
     const panes = (layers ?? []).filter((l) => drawsPane(l.out));
     const total = height + panes.length * PANE_HEIGHT;
     const [paneTops, setPaneTops] = useState<number[]>([]);
+    // R70: drawing state lives in refs (the pointer moves faster than React renders); the primitive paints it
+    const drawRef = useRef(draw);
+    const prim = useRef<DrawingsPrimitive | null>(null);
+    const mainRef = useRef<ISeriesApi<SeriesType> | null>(null);
+    const pending = useRef<{ kind: DrawingKind; first: DrawPoint } | null>(null);
+    const drag = useRef<{ orig: Drawing; part: 'point' | 'body'; index: number; x: number; y: number } | null>(null);
+    const [textAt, setTextAt] = useState<{ x: number; y: number; point: DrawPoint; edit?: Drawing } | null>(null);
+    const drawOn = !!draw;
+    useEffect(() => { drawRef.current = draw; });
     const [profileBars, setProfileBars] = useState<{ right: number; bars: { top: number; height: number; width: number }[] }>({ right: 0, bars: [] });
 
     useEffect(() => {
@@ -131,6 +161,14 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         // R69: lines over the price (pane 0), then one pane per layer under it, each line coloured in turn
         const drawn = layers ?? [];
         const mainHost = host2;
+        mainRef.current = host2;
+        if (drawOn && host2) {
+            const p = new DrawingsPrimitive();
+            p.dates = spec.candles ? spec.candles.map((c) => c.time) : spec.lines.find((l) => l.main)?.data.map((d) => d.time) ?? [];
+            p.items = drawRef.current?.items ?? [];
+            host2.attachPrimitive(p);
+            prim.current = p;
+        }
         let colour = 0;
         for (const { out } of drawn) {
             if (out.where !== 'main' || out.empty) continue;
@@ -205,15 +243,209 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
             setHover(lines && param.point ? { x: param.point.x, lines } : null);
         });
         return () => {
+            prim.current = null;
+            mainRef.current = null;
             cancelAnimationFrame(frame);
             chart.remove();
             chartRef.current = null;
         };
-    }, [spec, locale, details, intraday, layers, height]);
+    }, [spec, locale, details, intraday, layers, height, drawOn]);
+
+    // R70: new drawings from the server or the toolbar; a tool other than the pointer stops the chart from panning
+    const items = draw?.items;
+    const tool = draw?.tool ?? 'select';
+    useEffect(() => {
+        if (!prim.current) return;
+        prim.current.items = items ?? [];
+        if (prim.current.selected && !prim.current.items.some((d) => d.id === prim.current!.selected)) prim.current.selected = null;
+        prim.current.update();
+    }, [items]);
+    useEffect(() => {
+        const chart = chartRef.current;
+        if (!chart || !drawOn) return;
+        const free = tool === 'select';
+        chart.applyOptions({ handleScroll: free, handleScale: free });
+        if (free) return;
+        pending.current = null;
+        if (prim.current) { prim.current.preview = null; prim.current.selected = null; prim.current.update(); }
+    }, [tool, drawOn]);
+
+    /** The pointer's date and price on the main pane (the magnet pulls the price to the bar's high, low or close). */
+    const pointAt = useCallback((x: number, y: number): DrawPoint | null => {
+        const chart = chartRef.current;
+        const series = mainRef.current;
+        const p = prim.current;
+        if (!chart || !series || !p || !p.dates.length) return null;
+        const t = chart.timeScale().coordinateToTime(x);
+        const logical = chart.timeScale().coordinateToLogical(x);
+        const time = typeof t === 'string' ? t : logicalToDate(p.dates, logical === null ? 0 : (logical < 0 ? 0 : p.dates.length - 1));
+        const raw = series.coordinateToPrice(y);
+        if (!time || raw === null) return null;
+        let price: number = raw;
+        if (drawRef.current?.magnet) {
+            const c = spec.candles?.find((k) => k.time === time);
+            const values = c ? [c.high, c.low, c.close] : spec.lines.filter((l) => l.main).flatMap((l) => l.data.filter((d) => d.time === time).map((d) => d.value));
+            price = snapPrice(raw, y, values, (v) => series.priceToCoordinate(v));
+        }
+        return { time, price };
+    }, [spec]);
+
+    const local = (e: { clientX: number; clientY: number }) => {
+        const r = host.current!.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const inMain = (y: number) => y <= (chartRef.current?.panes()[0]?.getHeight() ?? height);
+    const make = (kind: DrawingKind, points: DrawPoint[], text?: string): Drawing => {
+        const d = drawRef.current!;
+        return { id: newDrawingId(), symbol: d.symbol, kind, basis: d.basis, points, ...(text ? { text } : {}) };
+    };
+    const hitAt = (x: number, y: number) => {
+        const p = prim.current;
+        if (!p) return null;
+        for (let i = p.items.length - 1; i >= 0; i--) {
+            const d = p.items[i];
+            const h = hitTest(d, d.points.map((q) => p.toXY(q)), { x, y }, { fibYs: p.fibYs(d), textBox: d.text ? { w: p.textWidth(d.text), h: 16 } : undefined });
+            if (h) return { d, h };
+        }
+        return null;
+    };
+
+    const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const d = drawRef.current;
+        const p = prim.current;
+        if (!d || !p || textAt) return;
+        const { x, y } = local(e);
+        if (!inMain(y)) return;
+        if (d.tool === 'select') {
+            const hit = hitAt(x, y);
+            p.selected = hit?.d.id ?? null;
+            if (hit) {
+                chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
+                drag.current = { orig: hit.d, part: hit.h.part, index: hit.h.part === 'point' ? hit.h.index : 0, x, y };
+                (e.target as Element).setPointerCapture?.(e.pointerId);
+            }
+            p.update();
+            return;
+        }
+        // A drawing click is ours: no focus change (it would close the note's input) and no text selection
+        e.preventDefault();
+        const at = pointAt(x, y);
+        if (!at) return;
+        const kind = d.tool as DrawingKind;
+        if (kind === 'text') { setTextAt({ x, y, point: at }); return; }
+        if (pointsOf(kind) === 1) { d.onCreate(make(kind, [at])); d.onToolDone(); return; }
+        if (!pending.current) {
+            pending.current = { kind, first: at };
+            p.preview = make(kind, [at, at]);
+            p.update();
+            return;
+        }
+        const done = { ...(p.preview ?? make(kind, [pending.current.first, at])), points: [pending.current.first, at] };
+        pending.current = null;
+        p.preview = null;
+        d.onCreate(done);
+        d.onToolDone();
+    };
+    const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+        const p = prim.current;
+        if (!p) return;
+        const { x, y } = local(e);
+        if (pending.current && p.preview) {
+            const at = pointAt(x, y);
+            if (at) { p.preview = { ...p.preview, points: [pending.current.first, at] }; p.update(); }
+            return;
+        }
+        const g = drag.current;
+        if (!g) return;
+        if (g.part === 'point') {
+            const at = pointAt(x, y);
+            if (!at) return;
+            p.preview = { ...g.orig, points: g.orig.points.map((q, i) => (i === g.index ? at : q)) };
+        } else {
+            const chart = chartRef.current;
+            const series = mainRef.current;
+            if (!chart || !series) return;
+            const l0 = chart.timeScale().coordinateToLogical(g.x);
+            const l1 = chart.timeScale().coordinateToLogical(x);
+            const p0 = series.coordinateToPrice(g.y);
+            const p1 = series.coordinateToPrice(y);
+            if (l0 === null || l1 === null || p0 === null || p1 === null) return;
+            p.preview = shifted(g.orig, p.dates, Math.round(l1 - l0), p1 - p0);
+        }
+        p.update();
+    };
+    const onPointerUp = () => {
+        const g = drag.current;
+        const p = prim.current;
+        if (!g || !p) return;
+        drag.current = null;
+        if (drawRef.current?.tool === 'select') chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
+        const moved = p.preview;
+        p.preview = null;
+        if (moved && JSON.stringify(moved.points) !== JSON.stringify(g.orig.points)) {
+            p.items = p.items.map((d) => (d.id === moved.id ? moved : d));
+            drawRef.current?.onUpdate(moved);
+        }
+        p.update();
+    };
+    const onDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (drawRef.current?.tool !== 'select') return;
+        const { x, y } = local(e);
+        const hit = hitAt(x, y);
+        if (hit?.d.kind === 'text') { const a = prim.current!.toXY(hit.d.points[0]); setTextAt({ x: a?.x ?? x, y: a?.y ?? y, point: hit.d.points[0], edit: hit.d }); }
+    };
+
+    // Esc cancels a line half drawn; Delete removes the selected one (never while typing)
+    useEffect(() => {
+        if (!drawOn) return;
+        const onKey = (e: KeyboardEvent) => {
+            const a = shortcutFor(e);
+            const p = prim.current;
+            if (!p || !a) return;
+            if (a === 'escape' && (pending.current || drag.current)) {
+                pending.current = null;
+                drag.current = null;
+                p.preview = null;
+                p.update();
+            } else if (a === 'delete' && p.selected) {
+                e.preventDefault();
+                const id = p.selected;
+                p.selected = null;
+                p.items = p.items.filter((d) => d.id !== id);
+                p.update();
+                drawRef.current?.onDelete(id);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [drawOn]);
+
+    const submitText = (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        const value = String(new FormData(e.currentTarget).get('note') ?? '').trim();
+        const at = textAt;
+        setTextAt(null);
+        const d = drawRef.current;
+        if (!at || !d) return;
+        if (at.edit) {
+            if (!value) d.onDelete(at.edit.id);
+            else if (value !== at.edit.text) d.onUpdate({ ...at.edit, text: value });
+        } else if (value) d.onCreate(make('text', [at.point], value));
+        d.onToolDone();
+    };
 
     return (
         <div className="relative w-full" style={{ height: total }}>
-            <div ref={host} className="absolute inset-0" />
+            <div ref={host} className={cn('absolute inset-0', draw && draw.tool !== 'select' && 'cursor-crosshair')}
+                {...(draw ? { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onDoubleClick, 'data-draw-tool': draw.tool } : {})} />
+            {textAt && (
+                <form onSubmit={submitText} className="absolute z-20" style={{ left: Math.max(0, textAt.x - 2), top: Math.max(0, textAt.y - 26) }} data-note-form>
+                    <input name="note" autoFocus maxLength={200} defaultValue={textAt.edit?.text ?? ''} placeholder={draw?.textLabel} aria-label={draw?.textLabel}
+                        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setTextAt(null); } }}
+                        onBlur={(e) => { if (e.currentTarget.value.trim()) e.currentTarget.form?.requestSubmit(); }}
+                        className="h-7 w-56 rounded-md border border-input bg-card px-2 text-[12.5px] shadow" />
+                </form>
+            )}
             {panes.map((l, i) => paneTops[i] !== undefined && (
                 <div key={l.out.uid} className="absolute left-2 z-10 flex items-center gap-1 text-[11px] text-muted-foreground" style={{ top: paneTops[i] + 4 }} data-pane-label={l.out.kind}>{l.label}</div>
             ))}

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
@@ -158,6 +159,20 @@ export default async function PerformancePage() {
                         </table>
                     </div>
                 )}
+                <div className="border-t border-line p-3.5" data-watch-notes>
+                    <h3 className="mb-1.5 text-[12.5px] font-semibold">{t('watchNotes')}</h3>
+                    {!behavior?.notes.length ? <p className="text-[12.5px] text-faint">{t('watchNotesNone')}</p> : (
+                        <ul className="flex flex-col gap-1 text-[13px]">
+                            {behavior.notes.map((n) => (
+                                <li key={n.id} className="flex flex-wrap items-baseline gap-x-2" data-watch-note={n.id}>
+                                    <Link href={`/stocks/${encodeURIComponent(n.symbol)}?view=watch`} className="mono font-semibold hover:underline">{n.symbol}</Link>
+                                    <span className="num text-[12px] text-faint">{n.time}</span>
+                                    <span dir="auto">{n.text}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
             </Panel>
             <Panel id="stocks" title={t('stockTitle')} info={t('stockSub')}>
                 {stocks.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('stockNone')}</p> : (

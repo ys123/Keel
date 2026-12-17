@@ -14,3 +14,8 @@ NOTICE (from the project's NOTICE file):
 
 The library's attribution notice above and a link to https://www.tradingview.com/ are shown at the bottom of the
 Profile page, which every signed-in user can open, as the library's README asks (the on-chart logo is turned off).
+
+Drawing tools on the watch chart (R70, components/chart/drawing-primitive.ts) follow the approach of the library's
+plugin examples (trend-line, rectangle-drawing-tool, vertical-line), Apache License 2.0:
+https://github.com/tradingview/lightweight-charts/tree/master/plugin-examples
+Copyright (с) 2025 TradingView, Inc. No code is copied from them; the drawing code is this app's own.

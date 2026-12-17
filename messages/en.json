@@ -1130,7 +1130,9 @@
       "compare": "Compare",
       "grid": "Grid",
       "gallery": "Timeframes"
-    }
+    },
+    "watchNotes": "Watch notes",
+    "watchNotesNone": "No watch notes yet. Write one on a watch chart with the Text tool and it is listed here."
   },
   "FocusMode": {
     "label": "Focus mode",
@@ -1771,6 +1773,35 @@
         "years": "Years"
       },
       "foot": "Worked out in the browser from the stored daily bars; no new data requests (except the first time beta or relative strength uses a symbol)."
+    },
+    "draw": {
+      "toolbar": "Drawing tools",
+      "magnet": "Magnet (snap to the bar's high / low / close)",
+      "magnetInfo": "When on, a click near a bar (within 12 px) snaps to its high, low or close; on a total-return line, to the line's value.",
+      "tools": {
+        "select": "Select (drag an end or the whole line, Delete removes, double-click a note to edit)",
+        "trend": "Trend line",
+        "ray": "Ray",
+        "hline": "Horizontal line",
+        "vline": "Vertical line (date)",
+        "rect": "Rectangle",
+        "fib": "Fibonacci retracement",
+        "text": "Text note"
+      },
+      "clear": "Clear all",
+      "clearConfirm": "Clear all {n} on {symbol}?",
+      "clearYes": "Clear",
+      "clearNo": "Cancel",
+      "hidden": "{n} more drawn on the {basis} line; switch to it to see them",
+      "basisNames": {
+        "post": "after-tax total return",
+        "pre": "before-tax total return",
+        "price": "price"
+      },
+      "full": "{symbol} already has 200; delete some first",
+      "failed": "Not saved; try again",
+      "notePlaceholder": "Write a note, Enter to save",
+      "info": "A drawing shows only on the line it was drawn on (after-tax, before-tax or price). Text notes are listed on the review page. At most 200 per symbol."
     }
   },
   "WatchLayers": {
