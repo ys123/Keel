@@ -187,7 +187,54 @@ export type EtfPreCheck = {
     distributions: Distributions | null;
     expenseRatio: number | null;       // percent
     netAssets: number | null;          // dollars
+    /** Backlog 2026-12-16 (pictures): the fall from the running high of both lines on the same days, percent ≤ 0,
+     *  at most 260 points. Missing on a check saved before batch 12. */
+    underwater?: UnderwaterPoint[];
+    /** the 24 months of distributions per share, oldest first. Missing on a check saved before batch 12. */
+    distMonths?: { month: string; amount: number }[];
 };
+
+export type UnderwaterPoint = { date: string; dd: number; ref: number | null };
+
+/** Fall from the running high of a value line, percent (0 at a new high). */
+export function underwaterOf(points: readonly { date: string; value: number }[]): { date: string; dd: number }[] {
+    let peak = 0;
+    return points.filter((p) => p.value > 0).map((p) => {
+        peak = Math.max(peak, p.value);
+        return { date: p.date, dd: (p.value / peak - 1) * 100 };
+    });
+}
+
+/** The new ETF's under-water line with the reference's on the same days (from the new ETF's first day), thinned. */
+export function underwaterRows(line: readonly { date: string; value: number }[], ref: readonly { date: string; value: number }[] | null, max = 260): UnderwaterPoint[] {
+    const own = underwaterOf(line);
+    if (!own.length) return [];
+    const refDd = ref ? new Map(underwaterOf(ref.filter((p) => p.date >= own[0].date)).map((p) => [p.date, p.dd])) : null;
+    const rows = own.map((p) => ({ date: p.date, dd: p.dd, ref: refDd?.get(p.date) ?? null }));
+    if (rows.length <= max) return rows;
+    // keep each step's deepest point so a short sharp fall is not thinned away
+    const step = rows.length / max;
+    const out: UnderwaterPoint[] = [];
+    for (let k = 0; k < max; k++) {
+        const chunk = rows.slice(Math.floor(k * step), Math.floor((k + 1) * step));
+        if (!chunk.length) continue;
+        out.push(chunk.reduce((a, b) => (b.dd < a.dd ? b : a)));
+    }
+    if (out.at(-1)!.date !== rows.at(-1)!.date) out.push(rows.at(-1)!);
+    return out;
+}
+
+/** Distributions per share in each of the 24 months ending with `asOf`'s month. */
+export function distributionMonths(bars: readonly { date: string; divCash: number }[], asOf: string): { month: string; amount: number }[] {
+    const [y, m] = asOf.split('-').map(Number);
+    const months = Array.from({ length: 24 }, (_, k) => new Date(Date.UTC(y, m - 24 + k, 1)).toISOString().slice(0, 7));
+    const sum = new Map(months.map((x) => [x, 0]));
+    for (const b of bars) {
+        const k = b.date.slice(0, 7);
+        if (b.divCash > 0 && sum.has(k)) sum.set(k, sum.get(k)! + b.divCash);
+    }
+    return months.map((month) => ({ month, amount: Math.round(sum.get(month)! * 1e6) / 1e6 }));
+}
 
 export type PreCheckInput = {
     symbol: string;
@@ -203,6 +250,7 @@ export type PreCheckInput = {
 export function etfPreCheck(input: PreCheckInput): EtfPreCheck {
     const line = afterTaxLine(input.bars, input.withholding);
     const asOf = line.at(-1)?.date ?? null;
+    const refLine = input.reference ? afterTaxLine(input.reference.bars, input.withholding) : null;
     const known = Object.fromEntries(Object.entries(input.basket).filter((e): e is [string, Weights] => !!e[1]?.length));
     return {
         symbol: input.symbol,
@@ -214,9 +262,11 @@ export function etfPreCheck(input: PreCheckInput): EtfPreCheck {
             : null,
         common: input.holdings?.length ? commonHoldings(input.holdings, known) : [],
         drawdown: line.length > 1 ? drawdownRows(line) : null,
-        referenceDrawdown: input.reference && line.length > 1 ? drawdownRows(afterTaxLine(input.reference.bars, input.withholding), line[0].date) : null,
+        referenceDrawdown: refLine && line.length > 1 ? drawdownRows(refLine, line[0].date) : null,
         distributions: asOf ? distributionsOf(input.bars, asOf) : null,
         expenseRatio: input.expenseRatio,
         netAssets: input.netAssets,
+        underwater: line.length > 1 ? underwaterRows(line, refLine) : [],
+        distMonths: asOf ? distributionMonths(input.bars, asOf) : [],
     };
 }
