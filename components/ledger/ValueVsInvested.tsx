@@ -54,7 +54,7 @@ export default function ValueVsInvested({ points }: { points: Point[] }) {
         <div className="flex flex-col gap-2" data-value-vs-invested>
             <div className="flex justify-end gap-1 text-[12px]">
                 {(['3m', 'all'] as const).map((r) => (
-                    <button key={r} type="button" onClick={() => setRange(r)} aria-pressed={range === r}
+                    <button key={r} type="button" onClick={() => { setRange(r); setHover(null); }} aria-pressed={range === r}
                         className={`rounded px-2 py-0.5 ${range === r ? 'bg-hover font-semibold text-foreground' : 'text-faint'}`}>{t(`range.${r}`)}</button>
                 ))}
             </div>

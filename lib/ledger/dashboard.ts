@@ -2,7 +2,8 @@
 // Pure: the page reads entries, stored closes, reconciliations and fill quality, and this file turns them into the
 // numbers each picture draws. Money stays in integer cents. Nothing here fetches.
 //
-//   history      account value (cash + Σ shares × that day's close, the last close carried over a missing day) and
+//   history      account value (cash + Σ shares × that day's close, the last close carried over a missing day; before a
+//                symbol's first stored close, its last fill price) and
 //                money put in (net deposits so far) on every trading day from the first entry; feeds "value vs
 //                money in", the 30-day line on each card and "this month".
 //   thisMonth    value change since the last close before this month, minus money put in this month.
@@ -28,6 +29,7 @@ export function valueHistory(entries: readonly ValueEntry[], closes: Readonly<Re
     const qty = new Map<string, number>();
     const last = new Map<string, number>();
     const cursor = new Map<string, number>();
+    const fillPx = new Map<string, number>();
     let cash = 0;
     let invested = 0;
     let i = 0;
@@ -38,8 +40,14 @@ export function valueHistory(entries: readonly ValueEntry[], closes: Readonly<Re
             const e = sorted[i];
             cash += e.amountCents;
             const s = (e.symbol ?? '').toUpperCase();
-            if (e.kind === 'fill' && s && e.qty) qty.set(s, roundQty((qty.get(s) ?? 0) + e.qty));
-            else if (e.kind === 'cash_flow' && e.type === 'deposit') invested += e.amountCents;
+            if (e.kind === 'fill' && s && e.qty) {
+                // as valueLedger does: a sell never takes more than is held (no negative holding on the line)
+                const held = qty.get(s) ?? 0;
+                qty.set(s, roundQty(e.qty > 0 ? held + e.qty : held - Math.min(-e.qty, held)));
+                // until the symbol has a stored close, its own fill price stands in (a buy is not a fall in value)
+                const px = e.amountCents && e.qty ? Math.abs(e.amountCents / e.qty) / 100 : 0;
+                if (px > 0 && !last.has(s)) fillPx.set(s, px);
+            } else if (e.kind === 'cash_flow' && e.type === 'deposit') invested += e.amountCents;
         }
         let value = cash;
         for (const [s, q] of qty) {
@@ -48,7 +56,7 @@ export function valueHistory(entries: readonly ValueEntry[], closes: Readonly<Re
             let k = cursor.get(s) ?? 0;
             while (k < list.length && list[k].date <= date) last.set(s, list[k++].close);
             cursor.set(s, k);
-            const px = last.get(s);
+            const px = last.get(s) ?? fillPx.get(s);
             if (px !== undefined) value += Math.round(q * px * 100);
         }
         out.push({ date, valueCents: value, investedCents: invested });
