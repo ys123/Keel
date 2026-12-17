@@ -14,12 +14,13 @@ import { compareLive, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM
 import type { Reference } from '@/lib/market/reference';
 import type { BaseRates } from '@/lib/base-rates';
 import type { ExposureView } from '@/lib/market/exposure';
-import { capOf, ladderFor, monthlyPlan, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
+import { capOf, ladderFor, legPercent, monthlyPlan, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
 import { currentCycle, dayOfWeek, fundingDayFor, holidayOn, isTradingDay, nowInNewYork, ymd, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
 import { DEFAULT_ORDER_SETTINGS, hasUserInput, marketOpenAt, sanitizeOrderSettings, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
+import { rulesLineState } from '@/lib/rules-line';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
 import { buyInfoFor } from '@/lib/calendar/month';
 import { setBoundaryChoice } from '@/lib/actions/boundary.actions';
@@ -142,11 +143,14 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         setPolicyFailed(false);
         getPolicyState().then(setPolicy).catch(() => setPolicyFailed(true));
     }, []);
-    useEffect(() => { if (synced) loadPolicy(); }, [synced, loadPolicy]);
+    // Read at once, not after the order settings: waiting for them put 3–5 s before the rules line on a phone (N-3)
+    useEffect(() => { loadPolicy(); }, [loadPolicy]);
     const policyReady = policy !== undefined && !policyFailed;
+    const rulesState = rulesLineState(policy, policyFailed);
     const ruled = policy?.current ?? null;
     const inForce = ruled?.settings ?? DEFAULT_POLICY;
-    const basket = useMemo(() => basketOf(inForce), [inForce]);
+    // The basket chips wait for the policy too, so the default basket never shows as if it were the user's
+    const basket = useMemo(() => (policyReady ? basketOf(inForce) : []), [inForce, policyReady]);
     // Target weights of the policy in force (R1): with several ETFs, the most underweight one
     const [allocation, setAllocation] = useState<AllocationView | null | undefined>(undefined);
     useEffect(() => { if (ready) fetchAllocation().then(setAllocation).catch(() => setAllocation(null)); }, [ready]);
@@ -215,11 +219,11 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const [exposures, setExposures] = useState<Record<string, ExposureView | null>>({});
     const isBasket = basket.includes(sym);
     useEffect(() => {
-        if (!ready || isBasket || sym in exposures) return;
+        if (!ready || !policyReady || isBasket || sym in exposures) return;
         let cancelled = false;
         fetchExposure(sym).catch(() => null).then((x) => { if (!cancelled) setExposures((m) => ({ ...m, [sym]: x })); });
         return () => { cancelled = true; };
-    }, [ready, sym, isBasket, exposures]);
+    }, [ready, policyReady, sym, isBasket, exposures]);
     const exposure = isBasket ? null : exposures[sym];
 
     // After a buy shows up in the ledger, one optional question: how it felt (T10). Asked once per fill.
@@ -369,7 +373,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
             <div key={i} className={cn('card flex flex-col gap-2.5 p-3.5', !copy && 'border-down/60')}>
                 {i === 0 && cashShortLine(opts.gate)}
                 <div className="flex items-center justify-between text-[13px]">
-                    <b>{opts.ladder ? t('leg', { leg: o.leg ?? 1, pct: [50, 30, 20][(o.leg ?? 1) - 1] }) : copy ? t('tapToCopy') : t('noCopy')}</b>
+                    <b>{opts.ladder ? (o.merged?.length ? t('legMerged', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1, merged: o.merged }), from: o.merged.join(t('legJoin')) }) : t('leg', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1 }) })) : copy ? t('tapToCopy') : t('noCopy')}</b>
                     <span className="num text-faint">{t('reserve', { amount: usd(o.reserved) })}</span>
                 </div>
                 <div className="grid grid-cols-[1fr_1fr_1.2fr] gap-2">
@@ -405,7 +409,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     // say is left out. The live price is a reference, not an alarm: neutral, never red.
     const notes: NoteLine[] = [
         planType === 'ladder' && fallback && orders[0]?.ok ? { key: 'ladderFallback', text: t('ladderFallback') } : null,
-        isLadder && orders.length < 3 ? { key: 'ladderMerged', text: t('ladderMerged', { count: orders.length }) } : null,
+        ...(isLadder ? orders.filter((o) => o.merged?.length).map((o) => ({ key: `ladderMerged-${o.leg}`, text: t('ladderMerged', { from: o.merged!.join(t('legJoin')), into: o.leg ?? 1, count: orders.length }) })) : []),
         isLadder ? { key: 'ladderSweep', text: t('ladderSweep') } : null,
         guide?.importState.state === 'never' ? { key: 'importNever', text: t('importNever') } : null,
         liveCmp ? {
@@ -601,17 +605,18 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
             </details>
 
             {/* R66: settings are changed only in Profile; the card shows the rules in force in one line */}
-            <p className="card flex flex-wrap items-center gap-x-2 gap-y-1 p-4 text-[13px] text-faint" data-testid="rules-line">
+            <p className={cn('card flex flex-wrap items-center gap-x-2 gap-y-1 p-4 text-[13px]', rulesState === 'failed' ? 'text-down' : 'text-faint')} data-testid="rules-line" data-state={rulesState} role={rulesState === 'failed' ? 'alert' : undefined}>
                 <span>
-                    {t('rulesLine', {
+                    {rulesState === 'loading' ? t('policyLoading') : rulesState === 'failed' ? t('policyFailedRules') : t('rulesLine', {
                         symbols: basket.join(' / '),
                         orderType: t(planType === 'ladder' ? 'ruleOrder.ladder' : 'ruleOrder.single'),
                         shares: t(shareMode === 'frac' ? 'ruleShares.frac' : 'ruleShares.whole'),
                         closed: st.closed.length,
                     })}
-                    {policyFailed ? ` ${t('policyFailedShort')}` : policy === undefined ? '' : ruled ? ` ${t('policyRules', { version: ruled.version })}` : ` ${t('noPolicy')}`}
-                    {ruled && policy!.pending.length > 0 ? ` ${t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) })}` : ''}
+                    {rulesState === 'policy' ? ` ${t('policyRules', { version: ruled!.version })}` : rulesState === 'default' ? ` ${t('noPolicy')}` : ''}
+                    {rulesState === 'policy' && policy!.pending.length > 0 ? ` ${t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) })}` : ''}
                 </span>
+                {rulesState === 'failed' ? <button type="button" className="btn btn-ghost h-7" onClick={loadPolicy}><RefreshCw className="size-3.5" /> {t('refresh')}</button> : null}
                 <Link href="/profile?tab=plan#policy" className="underline">{t('policyEdit')}</Link>
             </p>
 

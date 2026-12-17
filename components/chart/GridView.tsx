@@ -182,7 +182,13 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
                             </li>
                         );
                     })}
-                    {!data && Array.from({ length: per }, (_, i) => <li key={i} style={{ height: cellChart + 30 }} className="animate-pulse rounded-lg bg-hover/60" />)}
+                    {/* 12-17 test report N-7: placeholders the size of a cell (header row + chart), visible on the dark card */}
+                    {(!data || (loading && data.cells.length === 0)) && Array.from({ length: per }, (_, i) => (
+                        <li key={i} data-grid-skeleton aria-hidden="true" className="flex flex-col gap-1 rounded-lg border border-line bg-card p-2">
+                            <span className="h-[18px] w-2/3 animate-pulse rounded bg-hover" />
+                            <span className="block w-full animate-pulse rounded bg-hover" style={{ height: cellChart }} />
+                        </li>
+                    ))}
                 </ul>
             )}
 
@@ -193,7 +199,7 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
                 <nav className="ms-auto flex items-center gap-1" aria-label={t('pagesLabel')} data-grid-pager>
                     <button type="button" className="btn btn-ghost h-7 px-1.5" onClick={() => go(0)} disabled={page === 0} aria-label={t('firstPage')}><ChevronFirst className="size-3.5" /></button>
                     <button type="button" className="btn btn-ghost h-7 px-1.5" onClick={() => go(page - 1)} disabled={page === 0} aria-label={t('prevPage')}><ChevronLeft className="size-3.5" /></button>
-                    <span className="text-muted-foreground" data-grid-range-shown>{t('shown', { first, last, total })}</span>
+                    <span className="text-muted-foreground" data-grid-range-shown>{!data && !failed ? t('loadingRange') : t('shown', { first, last, total })}</span>
                     <button type="button" className="btn btn-ghost h-7 px-1.5" onClick={() => go(page + 1)} disabled={page >= pages - 1} aria-label={t('nextPage')}><ChevronRight className="size-3.5" /></button>
                     <button type="button" className="btn btn-ghost h-7 px-1.5" onClick={() => go(pages - 1)} disabled={page >= pages - 1} aria-label={t('lastPage')}><ChevronLast className="size-3.5" /></button>
                 </nav>

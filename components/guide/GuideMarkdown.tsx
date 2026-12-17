@@ -86,7 +86,7 @@ function components(markdown: string): Components {
                 <img src={src} alt={alt ?? ''} loading="lazy" className="h-auto max-w-full rounded-lg border border-line" />
             </a>
         ) : null),
-        code: ({ children }) => <code className="mono rounded bg-hover px-1 py-0.5 text-[0.88em] text-foreground">{children}</code>,
+        code: ({ children }) => <code className="mono rounded bg-hover px-1 py-0.5 text-[0.88em] text-foreground [overflow-wrap:anywhere]">{children}</code>,
         pre: ({ children }) => <pre className="card my-4 overflow-x-auto p-4 text-[13px] [&_code]:bg-transparent [&_code]:p-0">{children}</pre>,
         ul: ({ node, children }: React.ComponentProps<'ul'> & ExtraProps) => {
             const cards = node ? cardItems(node as unknown as Hast) : null;
@@ -145,7 +145,7 @@ function GuideInline({ node }: { node: Hast }) {
             case 'p': return <React.Fragment key={k}>{kids}</React.Fragment>;
             case 'strong': return <strong key={k} className="text-foreground">{kids}</strong>;
             case 'em': return <em key={k}>{kids}</em>;
-            case 'code': return <code key={k} className="mono rounded bg-hover px-1 py-0.5 text-[0.88em] text-foreground">{kids}</code>;
+            case 'code': return <code key={k} className="mono rounded bg-hover px-1 py-0.5 text-[0.88em] text-foreground [overflow-wrap:anywhere]">{kids}</code>;
             case 'a': return <a key={k} href={String(n.properties?.href ?? '')} className="text-brand-ink hover:underline">{kids}</a>;
             case 'ul': return <ul key={k} className="mt-1 list-disc ps-5 text-muted-foreground">{kids}</ul>;
             case 'li': return <li key={k}>{kids}</li>;

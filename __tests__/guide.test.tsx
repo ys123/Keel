@@ -263,7 +263,7 @@ describe('B249 batch ten in the guide', () => {
         const tabs = sub('profile-tabs');
         for (const q of ['plan', 'portfolio', 'broker', 'data', 'prefs', 'security']) expect(tabs).toContain(`\`${q}\``);
         const p = sub('portfolio');
-        for (const w of ['**名字**', '**数据来源**', '**用途**', '**Cash Position**', '**归档**', '**删除**']) expect(p).toContain(w);
+        for (const w of ['**名字**', '**数据来源**', '**用途**', '**现金**', '**归档**', '**删除**']) expect(p).toContain(w);
     });
     it('every batch-ten history row has its PR number', () => {
         const rows = section('history').split('\n').filter((l) => l.startsWith('| 第十批'));
