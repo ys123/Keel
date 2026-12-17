@@ -22,7 +22,7 @@ export default function SeasonalityCard({ symbol, points, basis, lineLabel }: { 
             <span className="font-semibold">{t('title', { symbol })}</span>
             {res.ok && <span className="text-[12px] text-muted-foreground" data-season-span>{t('span', { from: res.data.from, to: res.data.to, n: Math.round(res.data.samples / 12) })}</span>}
             <span className="text-[12px] text-faint">{lineLabel}</span>
-            <InfoTip label={t('titleShort')} guide="watch-gallery">{t('info')}</InfoTip>
+            <InfoTip label={t('titleShort')} guide="seasonality">{t('info')}</InfoTip>
         </p>
     );
     if (!res.ok) {
