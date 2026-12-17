@@ -111,11 +111,19 @@ export async function storedSymbolEntries(userId: string, now = new Date()): Pro
     const notes = await readNotes([...live, ...pausedSet]);
     const expected = assessFreshness(null, now).expected;
     const entries: Entry[] = [];
+    // Most symbols share their newest date: work each date out once (assessFreshness walks the trading calendar, about
+    // 65 µs a call; 2,000 calls were most of this tab's server time and failed the 500 ms check on CI)
+    const staleByDate = new Map<string, boolean>();
+    const staleOn = (d: string) => {
+        let v = staleByDate.get(d);
+        if (v === undefined) { v = assessFreshness(d, now).stale; staleByDate.set(d, v); }
+        return v;
+    };
     for (const symbol of [...live, ...pausedSet]) {
         const note = notes.get(symbol);
         const paused = pausedSet.has(symbol);
         const failure = !paused ? note?.failure : undefined;
-        const stale = !note?.lastDate || assessFreshness(note.lastDate, now).stale;
+        const stale = !note?.lastDate || staleOn(note.lastDate);
         entries.push({
             symbol,
             kind: paused ? 'paused' : 'live',

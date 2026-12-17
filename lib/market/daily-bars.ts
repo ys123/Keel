@@ -136,15 +136,27 @@ async function readStoreInputs(): Promise<StoreInputs & { everStored: string[] }
 
 /** Which symbols are stored now, which the cap left out and which are paused. Cached ten minutes; forgotten when a
  *  watchlist, the plan or a looked-at symbol changes it. */
+// Review of batch 11: callers that ask at the same moment while the cache is cold (Profile's data-sources tab asks twice
+// in one Promise.all) share one read instead of each reading every status row and working the set out again.
+let storeLoading: Promise<StoreState> | null = null;
+let storeGen = 0;
+
 export async function getStoreState(): Promise<StoreState> {
     if (storeCache && storeCache.until > Date.now()) return storeCache.state;
-    const [inputs, plan] = await Promise.all([readStoreInputs(), backgroundPlan()]);
-    const cap = tiingoLimits(plan).maxStored;
-    const pick = pickStored(plan, inputs, cap);
-    const paused = inputs.everStored.filter((s) => !pick.stored.has(s));
-    const state: StoreState = { ...pick, plan, cap, paused };
-    storeCache = { state, until: Date.now() + STORED_TTL_MS };
-    return state;
+    if (storeLoading) return storeLoading;
+    const gen = storeGen;
+    const load = (async () => {
+        const [inputs, plan] = await Promise.all([readStoreInputs(), backgroundPlan()]);
+        const cap = tiingoLimits(plan).maxStored;
+        const pick = pickStored(plan, inputs, cap);
+        const paused = inputs.everStored.filter((s) => !pick.stored.has(s));
+        const state: StoreState = { ...pick, plan, cap, paused };
+        // Forgotten while it was read (a watchlist or the plan changed): use it this once, don't keep it
+        if (gen === storeGen) storeCache = { state, until: Date.now() + STORED_TTL_MS };
+        return state;
+    })().finally(() => { if (storeLoading === load) storeLoading = null; });
+    storeLoading = load;
+    return load;
 }
 
 /** The symbols kept up to date, held and basket first. */
@@ -164,6 +176,8 @@ async function backgroundPlan(): Promise<TiingoPlan> {
 /** Forget the cached stored set (a watchlist or the plan changed): the next read works it out again. */
 export function forgetStoredSymbols() {
     storeCache = null;
+    storeLoading = null;
+    storeGen++;
 }
 
 const viewNoted = new Map<string, number>();
@@ -615,6 +629,8 @@ export async function getStoredLatest(symbols: readonly string[], opts: { count?
 // Tests only
 export function resetDailyBarsState() {
     storeCache = null;
+    storeLoading = null;
+    storeGen++;
     viewNoted.clear();
     lastAttempt.clear();
     syncing.clear();
