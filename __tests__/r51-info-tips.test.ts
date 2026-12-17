@@ -37,7 +37,7 @@ const PANEL_SUBS = [
     'LedgerPage.reconcileSub', 'LedgerPage.reconcileNone',
     'LedgerPage.entriesSub', 'LedgerPage.ibkrNotConnected', 'LedgerPage.lastImport', 'LedgerPage.neverImported',
     'LedgerPage.pendingEventsSub',
-    'Chart.watchSub', 'Chart.decisionSub', 'Market.compareSub',
+    'Chart.watchSub', 'Chart.decisionSub',
     'ProfilePage.passwordSub',
     'Guide.sub',
 ];

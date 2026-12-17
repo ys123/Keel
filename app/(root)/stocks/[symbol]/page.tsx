@@ -5,9 +5,9 @@ import { LineChart } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import StockHeader, { StockHeaderSkeleton } from "@/components/stocks/StockHeader";
 import DecisionChart, { CHART_HEIGHT } from "@/components/chart/DecisionChart";
-import WatchChart from "@/components/chart/WatchChart";
+import WatchWorkspace from "@/components/chart/WatchWorkspace";
+import { readWatchLayout } from "@/lib/chart/watch-layout-store";
 import ViewToggle from "@/components/chart/ViewToggle";
-import WatchSessionBeacon from "@/components/chart/WatchSessionBeacon";
 import Panel from "@/components/Panel";
 import { TipText } from "@/components/ui/info-tip";
 import { getEtfProfile, getFinancials, hasFinancialsSource } from '@/lib/actions/fundamentals.actions';
@@ -137,7 +137,10 @@ async function FundamentalsBand({ symbol, view }: { symbol: string; view: ChartV
 async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: ChartView; inPlan: boolean }) {
     // The watch view reads no ledger and works out no normal range (it shows neither)
     const load = view === 'watch'
-        ? requireUserIdForRead().then((userId) => readWatchData(userId, symbol)).then((d) => (d ? { kind: 'watch' as const, d } : null)).catch(() => null)
+        ? requireUserIdForRead().then(async (userId) => {
+            const [d, layout] = await Promise.all([readWatchData(userId, symbol), readWatchLayout(userId)]);
+            return d ? { kind: 'watch' as const, d, layout } : null;
+        }).catch(() => null)
         : getChartData(symbol).then((d) => (d ? { kind: 'plan' as const, d } : null));
     const [loaded, t] = await Promise.all([load, getTranslations('Chart')]);
     const toggle = <ViewToggle symbol={symbol} view={view} inPlan={inPlan} />;
@@ -157,7 +160,7 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
         const etf = data.isFund ? await getEtfProfile(symbol).catch(() => null) : null;
         return (
             <Panel title={t('title')} sub={t('watchSub')} action={toggle}>
-                <WatchChart data={data} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} />
+                <WatchWorkspace context="stock" data={data} layout={loaded.layout} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} />
             </Panel>
         );
     }
@@ -211,7 +214,6 @@ export default async function StockDetails({ params, searchParams }: StockDetail
 
     return (
         <>
-            {view === 'watch' && <WatchSessionBeacon path={`/stocks/${symbol}`} />}
             <Suspense fallback={<StockHeaderSkeleton />}>
                 <StockHeader symbol={symbol} />
             </Suspense>

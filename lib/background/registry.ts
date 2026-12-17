@@ -17,6 +17,7 @@ import { getOrderGuide, getOrderSettings, saveOrderSettings } from '@/lib/action
 import { checkPolicyEtf, getEtfPreCheck, getPolicyState } from '@/lib/actions/policy.actions';
 import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
 import { pullNow } from '@/lib/actions/pull.actions';
+import { saveWatchLayout } from '@/lib/actions/watch-layout.actions';
 
 export const BACKGROUND = {
     getRegretPrompt, markWatchRecoveryAsked, getBoundaryChoices,
@@ -24,6 +25,8 @@ export const BACKGROUND = {
     getCalendarExtras, getIntraday, getWatchData, searchStocks, getFundingState,
     getOrderGuide, getOrderSettings, saveOrderSettings,
     checkPolicyEtf, getEtfPreCheck, getPolicyState, listStoredSymbols,
+    // R68: saved on a 500 ms debounce while the watch page is used
+    saveWatchLayout,
     // Started by a button but can run for 30 s or more (Tiingo check, IBKR Flex, provider pulls): the user may well
     // switch tabs meanwhile, which would hit the same router race
     checkTiingoConnection, testIbkrConnection, syncIbkrNow, pullNow,

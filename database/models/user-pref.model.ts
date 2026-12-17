@@ -14,6 +14,8 @@ export interface IUserPref {
     withholdingRate?: number;
     focusHidesMarket?: boolean;
     watchPromptAt?: Date;
+    /** R68: the watch page's mode, range, line, layers and grid (lib/chart/watch-layout.ts checks it, at most 8 KB). */
+    watchLayout?: unknown;
 }
 
 const UserPrefSchema = new Schema<IUserPref>(
@@ -25,6 +27,7 @@ const UserPrefSchema = new Schema<IUserPref>(
         withholdingRate: { type: Number, min: 0, max: 0.3 },
         focusHidesMarket: { type: Boolean },
         watchPromptAt: { type: Date },
+        watchLayout: { type: Schema.Types.Mixed },
     },
     { collection: 'user_prefs', versionKey: false, timestamps: true }
 );

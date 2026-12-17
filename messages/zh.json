@@ -1123,7 +1123,14 @@
     },
     "qualityOffPlan": "计划外，不计入",
     "qualityNotCounted": "不计入",
-    "cycleWindowNoneDone": "还没有结束的周期"
+    "cycleWindowNoneDone": "还没有结束的周期",
+    "watchByMode": "按模式（分钟）",
+    "watchModes": {
+      "single": "单图",
+      "compare": "对比",
+      "grid": "多图",
+      "gallery": "多周期"
+    }
   },
   "FocusMode": {
     "label": "专注模式",
@@ -1526,8 +1533,6 @@
     "search": "搜索代码",
     "recent": "最近看过",
     "recentNone": "还没有看过的代码。",
-    "compareTitle": "对比",
-    "compareSub": "税后总回报，起点归一到 0%",
     "noData": "暂无日线数据。",
     "prompt": {
       "text": "过去 4 周看盘后出现了计划外操作，要不要把看盘页也放进专注模式？",
@@ -1705,5 +1710,33 @@
     "failed": "后台数据加载失败（{status}），页面上的部分数字可能不完整。请刷新；还不行就看容器日志里的 [background]。",
     "network": "连不上服务器，后台数据没有加载。请检查网络后刷新。",
     "signedOut": "登录已过期，请重新登录。"
+  },
+  "Watch": {
+    "modeLabel": "看盘模式",
+    "modeButton": "看盘模式：{mode}（点开切换）",
+    "modeFoot": "记住上次的选择 · 快捷键 1–4 · 各模式看盘时长分别记入复盘",
+    "modes": {
+      "single": {
+        "name": "单图",
+        "desc": "一个代码，图层和画线都在这里"
+      },
+      "compare": {
+        "name": "对比",
+        "desc": "最多 4 个代码，税后总回报从 0% 起；两个代码时可切换比值 A÷B"
+      },
+      "grid": {
+        "name": "多图",
+        "desc": "3×3 小图看一组股票：指数成分、ETF 持仓、持仓、自选"
+      },
+      "gallery": {
+        "name": "多周期",
+        "desc": "同一代码日 / 周 / 月并排，加月度季节性"
+      }
+    },
+    "fullscreen": "全屏",
+    "exitFullscreen": "退出全屏",
+    "changeSymbol": "换代码",
+    "gridSoon": "多图在下一个版本接入。",
+    "gallerySoon": "多周期在下一个版本接入。"
   }
 }

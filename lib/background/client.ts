@@ -65,3 +65,4 @@ export const checkTiingoConnection = bind('checkTiingoConnection');
 export const testIbkrConnection = bind('testIbkrConnection');
 export const syncIbkrNow = bind('syncIbkrNow');
 export const pullNow = bind('pullNow');
+export const saveWatchLayout = bind('saveWatchLayout');

@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-chart-canvas /> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {}, replace() {} }) }));
 
-import WatchChart from '@/components/chart/WatchChart';
+import WatchWorkspace from '@/components/chart/WatchWorkspace';
+import { DEFAULT_LAYOUT } from '@/lib/chart/watch-layout';
 import ViewToggle from '@/components/chart/ViewToggle';
 import { isInPlan, resolveView } from '@/lib/chart/view';
 import { watchSpec, type WatchLabels } from '@/lib/chart/spec';
@@ -105,7 +106,7 @@ describe('watch view has no order information (B88)', () => {
         expect(watchSpec(data, { range: '1y', interval: 'day', line: 'post', candles: true, labels }).candles).toBeNull();
     });
     it('renders no limit, shares or link to this week\'s order', () => {
-        const html = render(<WatchChart data={data} />);
+        const html = render(<WatchWorkspace context="stock" data={data} layout={DEFAULT_LAYOUT} save={async () => ({ ok: true })} />);
         expect(html).toContain('data-chart="watch"');
         for (const word of ['限价', '股数', '本周下单', '/plan', 'data-limit', '成本', '波动带', '阴影']) expect(html).not.toContain(word);
         const toggle = render(<ViewToggle symbol="SCHD" view="watch" inPlan={false} />);
@@ -113,7 +114,7 @@ describe('watch view has no order information (B88)', () => {
         expect(toggle).not.toContain('?view=plan');
     });
     it('the watch chart and the toggle use no order-card translation keys', () => {
-        for (const f of ['components/chart/WatchChart.tsx', 'components/chart/ViewToggle.tsx']) {
+        for (const f of ['components/chart/WatchWorkspace.tsx', 'components/chart/ViewToggle.tsx']) {
             const src = readFileSync(f, 'utf8');
             expect(src).not.toMatch(/useTranslations\('(Calculator|OrderCard|Plan|StockOrder)'\)/);
             expect(src).not.toMatch(/\b(limit|shares|limitAt|avgCost|band)\b['"]/);

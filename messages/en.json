@@ -1123,7 +1123,14 @@
     },
     "qualityOffPlan": "off-plan, not counted",
     "qualityNotCounted": "not counted",
-    "cycleWindowNoneDone": "no finished cycle yet"
+    "cycleWindowNoneDone": "no finished cycle yet",
+    "watchByMode": "By mode (minutes)",
+    "watchModes": {
+      "single": "Single",
+      "compare": "Compare",
+      "grid": "Grid",
+      "gallery": "Timeframes"
+    }
   },
   "FocusMode": {
     "label": "Focus mode",
@@ -1526,8 +1533,6 @@
     "search": "Search a symbol",
     "recent": "Recently viewed",
     "recentNone": "No symbols viewed yet.",
-    "compareTitle": "Compare",
-    "compareSub": "After-tax total return, each starting at 0%",
     "noData": "No daily bars yet.",
     "prompt": {
       "text": "In the last 4 weeks, watching was followed by off-plan actions. Put the watch page under focus mode too?",
@@ -1705,5 +1710,33 @@
     "failed": "Background data failed to load ({status}); some numbers on this page may be missing. Refresh; if it persists, check [background] in the container log.",
     "network": "Can't reach the server; background data didn't load. Check the network and refresh.",
     "signedOut": "Your session has expired. Sign in again."
+  },
+  "Watch": {
+    "modeLabel": "Watch mode",
+    "modeButton": "Watch mode: {mode} (click to switch)",
+    "modeFoot": "Remembers your last choice · keys 1–4 · time per mode goes to the review page",
+    "modes": {
+      "single": {
+        "name": "Single",
+        "desc": "One symbol, with layers and drawings"
+      },
+      "compare": {
+        "name": "Compare",
+        "desc": "Up to 4 symbols, after-tax total return from 0%; with two, a ratio A÷B"
+      },
+      "grid": {
+        "name": "Grid",
+        "desc": "3×3 small charts for a group: index members, ETF holdings, holdings, watchlists"
+      },
+      "gallery": {
+        "name": "Timeframes",
+        "desc": "One symbol daily / weekly / monthly side by side, plus monthly seasonality"
+      }
+    },
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "changeSymbol": "Change symbol",
+    "gridSoon": "The grid comes in the next version.",
+    "gallerySoon": "Timeframes come in the next version."
   }
 }
