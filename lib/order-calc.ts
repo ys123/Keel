@@ -42,7 +42,8 @@ export function orderFor(C: number, P: number, mode: ShareMode, mk: number, mMin
     return { ok: true, mode, cap, L, n, nCap, tight, reserved: n * L, est: n * P };
 }
 
-export type LegInfo = { leg: 1 | 2 | 3; offset: number; C: number };
+/** merged: the later legs (under 1 share) whose money this leg carries, so its share of C is above its own weight. */
+export type LegInfo = { leg: 1 | 2 | 3; offset: number; C: number; merged: (2 | 3)[] };
 export type Ladder = { fallback: boolean; legs: ((Order | OrderFail) & LegInfo)[] };
 
 /** Optional floor ladder (§3.7): 50% at +mk, 30% at −1%, 20% at −2%. A later leg under 1 share merges into the leg
@@ -51,6 +52,7 @@ export function ladderFor(C: number, P: number, mode: ShareMode, mk: number, mMi
     const offsets = [mk, LADDER_LOW_OFFSETS[0], LADDER_LOW_OFFSETS[1]];
     const cs = [Math.floor(C * LADDER_WEIGHTS[0]), Math.floor(C * LADDER_WEIGHTS[1])];
     cs.push(C - cs[0] - cs[1]);
+    const merged: (2 | 3)[][] = [[], [], []];
     const legs: (Order & LegInfo)[] = [];
     for (let k = 2; k >= 1; k--) {
         const Ck = cs[k];
@@ -64,13 +66,18 @@ export function ladderFor(C: number, P: number, mode: ShareMode, mk: number, mMi
             const n = Math.floor(Ck / L);
             o = n >= 1 ? { ok: true, mode, L, cap: L, n, nCap: n, tight: false, reserved: n * L, est: n * L } : null;
         }
-        if (o) legs.unshift({ ...o, leg: (k + 1) as 2 | 3, offset: offsets[k], C: Ck });
-        else cs[k - 1] += Ck;
+        if (o) legs.unshift({ ...o, leg: (k + 1) as 2 | 3, offset: offsets[k], C: Ck, merged: merged[k] });
+        else { cs[k - 1] += Ck; merged[k - 1] = [...merged[k - 1], (k + 1) as 2 | 3, ...merged[k]].sort() as (2 | 3)[]; }
     }
     const first = orderFor(cs[0], P, mode, mk, mMin);
-    if (!first.ok) return { fallback: true, legs: [{ ...orderFor(C, P, mode, mk, mMin), leg: 1, offset: mk, C }] };
-    return { fallback: false, legs: [{ ...first, leg: 1, offset: mk, C: cs[0] }, ...legs] };
+    if (!first.ok) return { fallback: true, legs: [{ ...orderFor(C, P, mode, mk, mMin), leg: 1, offset: mk, C, merged: [] }] };
+    return { fallback: false, legs: [{ ...first, leg: 1, offset: mk, C: cs[0], merged: merged[0] }, ...legs] };
 }
+
+/** A ladder leg's share of the buy in whole percent (its own weight plus any merged legs'): 12-17 test report N-1,
+ *  where leg 2 carried leg 3's money but was still labelled 30%. */
+export const legPercent = (leg: { leg: 1 | 2 | 3; merged?: readonly (2 | 3)[] }) =>
+    Math.round(100 * [leg.leg, ...(leg.merged ?? [])].reduce((sum, k) => sum + LADDER_WEIGHTS[k - 1], 0));
 
 // R55: how many opening gaps the markup looks back over. Chosen by scripts/markup-window-check.mjs with the rule fixed
 // in advance (among 60 / 120 / 250 / 500 sessions, fill rate on the day >= 97%, then the lowest average price against

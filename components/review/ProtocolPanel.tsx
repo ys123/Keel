@@ -19,7 +19,7 @@ export default async function ProtocolPanel({ view }: { view: ProtocolView | nul
     return (
         <Panel title={t('protocolTitle', { date: view.reviewDate })} sub={t('protocolSub', { version: view.version })} info={<><TipText>{t('protocolInfo', { date: view.reviewDate })}</TipText><TipText>{t('protocolHow', { factor: MDE_FACTOR, min: MIN_N, precision: PRECISION_PCT })}</TipText></>} guide="review-protocol">
             <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-[13px] tabular-nums" data-protocol>
+                <table className="stack-sm w-full min-w-[760px] text-[13px] tabular-nums" data-protocol>
                     <thead className="whitespace-nowrap text-[12px] text-faint">
                         <tr>
                             <th className="px-3.5 py-2 text-start font-medium">{t('protocolQuestion')}</th>
@@ -49,33 +49,33 @@ export default async function ProtocolPanel({ view }: { view: ProtocolView | nul
                                 </td>
                                 {q.id === 'timing' || q.id === 'splitVsLump' ? (
                                     <>
-                                        <td className="px-3.5 py-2.5 text-end">{q.sample.n}</td>
-                                        <td className="px-3.5 py-2.5 text-end">{signed(q.sample.enough ? q.sample.mean : null)}</td>
-                                        <td className="px-3.5 py-2.5 text-end">{q.sample.enough ? `[${signed(q.sample.lo)}, ${signed(q.sample.hi)}]` : '—'}</td>
-                                        <td className="px-3.5 py-2.5 text-end">{q.sample.mde === null ? '—' : `${q.sample.mde.toFixed(3)}%`}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-label="n">{q.sample.n}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-label={t('protocolEstimate')}>{signed(q.sample.enough ? q.sample.mean : null)}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-label={t('protocolInterval')}>{q.sample.enough ? `[${signed(q.sample.lo)}, ${signed(q.sample.hi)}]` : '—'}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-label="MDE">{q.sample.mde === null ? '—' : `${q.sample.mde.toFixed(3)}%`}</td>
                                     </>
                                 ) : q.id === 'focus' ? (
                                     <>
-                                        <td className="whitespace-nowrap px-3.5 py-2.5 text-end">{q.onBlocks} / {q.offBlocks}</td>
-                                        <td className="px-3.5 py-2.5 text-end text-faint" colSpan={3}>{t('protocolBlocks', { on: q.onBlocks, off: q.offBlocks, min: FOCUS_MIN_BLOCKS })}</td>
+                                        <td className="whitespace-nowrap px-3.5 py-2.5 text-end" data-label="n">{q.onBlocks} / {q.offBlocks}</td>
+                                        <td className="px-3.5 py-2.5 text-end text-faint" colSpan={3} data-label={t('protocolEstimate')}>{t('protocolBlocks', { on: q.onBlocks, off: q.offBlocks, min: FOCUS_MIN_BLOCKS })}</td>
                                     </>
                                 ) : q.id === 'withholding' ? (
                                     <>
-                                        <td className="px-3.5 py-2.5 text-end">—</td>
-                                        <td className="px-3.5 py-2.5 text-end" colSpan={3}>{t('protocolWithholding', { actual: rate(q.actual), setting: rate(q.setting) })}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-stack-hide>—</td>
+                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{t('protocolWithholding', { actual: rate(q.actual), setting: rate(q.setting) })}</td>
                                     </>
                                 ) : q.id === 'idle' ? (
                                     <>
-                                        <td className="px-3.5 py-2.5 text-end">—</td>
-                                        <td className="px-3.5 py-2.5 text-end" colSpan={3}>{q.waitDays === null ? t('protocolIdlePending') : t('protocolIdle', { days: q.waitDays.toFixed(1) })}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-stack-hide>—</td>
+                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{q.waitDays === null ? t('protocolIdlePending') : t('protocolIdle', { days: q.waitDays.toFixed(1) })}</td>
                                     </>
                                 ) : q.id === 'limitNet' ? (
                                     <>
-                                        <td className="px-3.5 py-2.5 text-end">{q.cycles}</td>
-                                        <td className="px-3.5 py-2.5 text-end" colSpan={3}>{q.netCents === null ? t('protocolLimitNetPending') : t('protocolLimitNet', { net: money(q.netCents), savings: money(q.savingsCents), missed: money(q.missedCents), pending: q.pending })}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-label="n">{q.cycles}</td>
+                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{q.netCents === null ? t('protocolLimitNetPending') : t('protocolLimitNet', { net: money(q.netCents), savings: money(q.savingsCents), missed: money(q.missedCents), pending: q.pending })}</td>
                                     </>
                                 ) : null}
-                                <td className="px-3.5 py-2.5">
+                                <td className="px-3.5 py-2.5" data-label={t('status')}>
                                     <span className={statusClass(q.status)}>{t(`protocolStatus.${q.status}`)}</span>
                                     {q.status === 'insufficient' && (q.id === 'timing' || q.id === 'splitVsLump') && <div className="text-[12px] text-faint">{t('protocolNoChange')}</div>}
                                     {q.status === 'met' && <div className="text-[12px]">{t(`protocolThen.${q.id}`, params)}</div>}

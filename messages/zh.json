@@ -296,11 +296,13 @@
     "underOne": "{amount} 不够买 1 股 {symbol}。本次不下单，钱滚到下一次买入。",
     "ladderFallback": "这次金额太小，第 1 档买不到 1 股，所以只下一张单。",
     "leg": "第 {leg} 档 · {pct}%",
+    "legMerged": "第 {leg} 档 · {pct}%（含并入的第 {from} 档）",
+    "legJoin": "、",
     "tapToCopy": "点一下复制，再粘贴到 Schwab",
     "reserve": "占用 {amount}",
     "regularHours": "常规交易时段",
     "tightened": "限价收紧到 {limit}，正好买 {n} 股。",
-    "ladderMerged": "有一档不足 1 股，已并入上一档：共 {count} 张单。",
+    "ladderMerged": "第 {from} 档不足 1 股，已并入第 {into} 档：共 {count} 张单。",
     "ladderSweep": "本周最后一个交易日开盘前：撤掉没成交的档位，剩下的按当天收盘价 × 1.005 买入。",
     "copyAll": "复制全部 {count} 张单",
     "copied": "已复制 {value}",
@@ -409,10 +411,11 @@
       "frac": "碎股（≥ 1 股）"
     },
     "noPolicy": "还没有保存策略，用的是默认规则；去个人资料 → 定投 保存。",
+    "policyLoading": "正在读取投资策略…",
+    "policyFailedRules": "无法读取投资策略，请刷新。读到之前不显示规则，也不出下单卡。",
     "noEtfPortfolio": "还没有 ETF 定投 Portfolio，去个人资料 → Portfolio 设置。",
     "noEtfPortfolioLink": "去个人资料 → Portfolio →",
     "policyFailed": "无法读取投资策略，所以这里不出下单卡（不会用默认规则代替）。请刷新；还不行就看容器日志。",
-    "policyFailedShort": "（投资策略没有读到，上面的规则不一定是生效版本）",
     "money": {
       "notPositive": "要大于 0。",
       "notNumber": "请填数字。",
@@ -1972,6 +1975,7 @@
       "prevPage": "上一页",
       "nextPage": "下一页",
       "lastPage": "末页",
+      "loadingRange": "正在读取…",
       "shown": "第 {first}–{last} 个，共 {total} 个"
     },
     "shortcuts": {

@@ -103,6 +103,12 @@ export function latestStatements(xml: string): StatementBlock[] {
     return [...byAccount.values()];
 }
 
+/** One record that was not booked, as the ledger lists it (12-17 test report, BUG-08): date · what · amount · why. */
+export function note(date: string, what: string, amount: string | undefined, currency: string | undefined, why: string): string {
+    const amt = amount !== undefined && amount !== '' ? ` · ${amount} ${currency || 'USD'}` : currency && currency !== 'USD' ? ` · ${currency}` : '';
+    return `${date ? `${date} · ` : ''}${what.replace(/\s+/g, ' ').trim()}${amt} · not booked: ${why}`;
+}
+
 export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     if (typeof xml !== 'string' || !/<FlexQueryResponse[\s>]/.test(xml) || !/<FlexStatement[\s>]/.test(xml)) return { ok: false, reason: 'not-flex' };
     const rows: FlexRow[] = [];
@@ -116,7 +122,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         if (!detailOk(t, ['EXECUTION'])) continue;
         const id = t.tradeID || t.transactionID;
         const date = flexDate(t.tradeDate || t.dateTime);
-        if (!id || !date) { warnings.push(`Trade without tradeID or date (${t.symbol ?? '?'})`); continue; }
+        if (!id || !date) { warnings.push(note(date, `Trade ${t.symbol ?? '?'} ${t.quantity ?? ''}`, t.netCash ?? t.proceeds, t.currency, 'no tradeID or date')); continue; }
         const qty = num(t.quantity);
         const price = num(t.tradePrice);
         if (t.assetCategory === 'CASH') {
@@ -129,11 +135,24 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
                     symbol: '', amountCents: cents(usd), action: usd > 0 ? 'FX' : 'FX OUT', description: `${t.symbol} @ ${t.tradePrice}`,
                     sourceRef: `ibkr:trade:${id}`, source: 'ibkr_flex',
                 });
-            } else warnings.push(`FX trade ${t.symbol} ${t.quantity} not booked: no USD bought or sold`);
+            } else warnings.push(note(date, `FX trade ${t.symbol} ${t.quantity}`, t.proceeds, String(t.symbol ?? '').split('.')[1], 'no USD bought or sold'));
+            // 12-17 test report (BUG-08): IBKR charges each conversion a commission (usually USD 2), outside the
+            // traded amount. It was never booked, so the ledger kept a few dollars IBKR no longer held.
+            const fxFee = num(t.ibCommission);
+            if (Number.isFinite(fxFee) && fxFee !== 0) {
+                const feeCcy = t.ibCommissionCurrency || 'USD';
+                if (feeCcy === 'USD') {
+                    rows.push({
+                        kind: 'cash_flow', account: 'ibkr', postedDate: flexDate(t.settleDateTarget) || date, effectiveDate: date, type: 'other',
+                        symbol: '', amountCents: -Math.abs(cents(fxFee)), action: 'FX FEE', description: `Commission on ${t.symbol} ${t.quantity}`,
+                        sourceRef: `ibkr:trade:${id}:fee`, source: 'ibkr_flex',
+                    });
+                } else warnings.push(note(date, `FX commission on ${t.symbol}`, t.ibCommission, feeCcy, 'only USD is booked'));
+            }
             continue;
         }
-        if ((t.currency ?? 'USD') !== 'USD') { warnings.push(`Trade ${id} in ${t.currency} not booked`); continue; }
-        if (!Number.isFinite(qty) || qty === 0 || !Number.isFinite(price)) { warnings.push(`Trade ${id} has no quantity or price`); continue; }
+        if ((t.currency ?? 'USD') !== 'USD') { warnings.push(note(date, `Trade ${t.buySell ?? ''} ${t.symbol ?? '?'} ${t.quantity ?? ''}`, t.netCash, t.currency, 'only USD is booked')); continue; }
+        if (!Number.isFinite(qty) || qty === 0 || !Number.isFinite(price)) { warnings.push(note(date, `Trade ${t.symbol ?? '?'} #${id}`, t.netCash, t.currency, 'no quantity or price')); continue; }
         const signed = (t.buySell ?? '').toUpperCase().startsWith('SELL') ? -Math.abs(qty) : Math.abs(qty);
         const commission = num(t.ibCommission);
         const netCash = num(t.netCash);
@@ -160,10 +179,11 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             unknown.set(type, u);
             continue;
         }
-        if ((c.currency ?? 'USD') !== 'USD') { warnings.push(`${type} ${c.amount} ${c.currency} not booked (only USD is)`); continue; }
-        const amount = num(c.amount);
         const date = flexDate(c.dateTime || c.reportDate || c.settleDate);
-        if (!Number.isFinite(amount) || !date) { warnings.push(`Cash transaction ${id} has no amount or date`); continue; }
+        const what = `${type}${c.symbol ? ` ${c.symbol}` : ''}`;
+        if ((c.currency ?? 'USD') !== 'USD') { warnings.push(note(date, what, c.amount, c.currency, 'only USD is booked')); continue; }
+        const amount = num(c.amount);
+        if (!Number.isFinite(amount) || !date) { warnings.push(note(date, `${what} #${id}`, c.amount, c.currency, 'no amount or date')); continue; }
         rows.push({
             kind: 'cash_flow', account: 'ibkr', postedDate: flexDate(c.settleDate) || date, effectiveDate: date, type: known,
             symbol: String(c.symbol ?? '').trim().toUpperCase(), // withholding is tied to its ETF or stock, like a distribution
@@ -181,8 +201,13 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const id = a.transactionID || a.actionID;
         const qty = num(a.quantity);
         const date = flexDate(a.reportDate || a.dateTime);
-        if (!id || !date || !Number.isFinite(qty) || qty === 0) continue;
-        const amount = num(a.proceeds ?? a.amount);
+        // 12-17 test report (BUG-08): a corporate action that can't be booked was skipped silently; now it is listed
+        if (!id || !date || !Number.isFinite(qty) || qty === 0) {
+            if (qty !== 0) warnings.push(note(date, `Corporate action ${a.type ?? ''} ${a.symbol ?? '?'} ${a.quantity ?? ''}`, a.proceeds ?? a.amount, a.currency, !id || !date ? 'no transactionID or date' : 'no quantity'));
+            continue;
+        }
+        if ((a.currency ?? 'USD') !== 'USD' && Number(a.proceeds ?? a.amount ?? 0) !== 0) warnings.push(note(date, `Corporate action ${a.type ?? ''} ${a.symbol ?? '?'}`, a.proceeds ?? a.amount, a.currency, 'shares booked, the cash in another currency is not'));
+        const amount = (a.currency ?? 'USD') === 'USD' ? num(a.proceeds ?? a.amount) : NaN;
         rows.push({
             kind: 'fill', account: 'ibkr', postedDate: date, effectiveDate: date, symbol: String(a.symbol ?? '').trim().toUpperCase(),
             qty, price: 0, feesCents: 0, amountCents: Number.isFinite(amount) ? cents(amount) : 0,
@@ -191,6 +216,11 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         });
     }
 
+    // 12-17 test report (BUG-08): shares IBKR shows that the ledger never saw (0.0778 IBKR) come in by transfer or
+    // corporate action; when the Flex Query leaves those sections out, nothing tells the user why. Say which are missing.
+    const missing = (['Transfers', 'CorporateActions'] as const).filter((sec) => !new RegExp(`<${sec}[\\s>/]`).test(xml));
+    if (missing.length) warnings.push(note('', `Flex Query sections ${missing.join(', ')}`, undefined, undefined, 'not in the query, so shares or cash moved that way are not seen; add them in IBKR → Flex Queries'));
+
     // ---- Transfers (internal, ACATS, …) ----
     for (const x of elements(xml, 'Transfer')) {
         if (!detailOk(x, ['DETAIL', 'TRANSFER'])) continue;
@@ -198,12 +228,12 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const date = flexDate(x.date || x.reportDate || x.dateTime || x.settleDate);
         const out = String(x.direction ?? '').toUpperCase().startsWith('OUT');
         const label = `Transfer ${x.type ?? ''} ${x.direction ?? ''} ${x.symbol ?? ''} ${x.quantity ?? x.cashTransfer ?? ''}`.replace(/\s+/g, ' ').trim();
-        if (!id || !date) { warnings.push(`${label} not booked: no transactionID or date`); continue; }
-        if ((x.currency ?? 'USD') !== 'USD') { warnings.push(`${label} ${x.currency} not booked (only USD is)`); continue; }
+        if (!id || !date) { warnings.push(note(date, label, x.cashTransfer ?? x.amount, x.currency, 'no transactionID or date')); continue; }
+        if ((x.currency ?? 'USD') !== 'USD') { warnings.push(note(date, label, x.cashTransfer ?? x.amount, x.currency, 'only USD is booked')); continue; }
         const isCash = x.assetCategory === 'CASH' || !x.symbol || x.symbol === '--';
         if (isCash) {
             const raw = num(x.cashTransfer ?? x.amount ?? x.quantity);
-            if (!Number.isFinite(raw) || raw === 0) { warnings.push(`${label} not booked: no amount`); continue; }
+            if (!Number.isFinite(raw) || raw === 0) { warnings.push(note(date, label, undefined, x.currency, 'no amount')); continue; }
             const amount = out ? -Math.abs(raw) : raw;
             rows.push({
                 kind: 'cash_flow', account: 'ibkr', postedDate: date, effectiveDate: date, type: 'deposit', symbol: '',
@@ -213,7 +243,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             continue;
         }
         const q = num(x.quantity);
-        if (!Number.isFinite(q) || q === 0) { warnings.push(`${label} not booked: no quantity`); continue; }
+        if (!Number.isFinite(q) || q === 0) { warnings.push(note(date, label, undefined, x.currency, 'no quantity')); continue; }
         const qty = out ? -Math.abs(q) : q;
         const price = num(x.transferPrice ?? x.price);
         rows.push({

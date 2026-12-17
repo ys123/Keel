@@ -296,11 +296,13 @@
     "underOne": "{amount} is less than 1 share of {symbol}. No order; the money rolls into the next buy.",
     "ladderFallback": "This buy is too small for leg 1 to get 1 share, so it is one order.",
     "leg": "Leg {leg} · {pct}%",
+    "legMerged": "Leg {leg} · {pct}% (includes merged leg {from})",
+    "legJoin": " and ",
     "tapToCopy": "Tap to copy, then paste into Schwab",
     "reserve": "Reserves {amount}",
     "regularHours": "Regular hours",
     "tightened": "Limit tightened to {limit} to fit exactly {n} shares.",
-    "ladderMerged": "One leg was under 1 share and merged into the leg above: {count} orders.",
+    "ladderMerged": "Leg {from} came to under 1 share and was merged into leg {into}: {count} orders in all.",
     "ladderSweep": "Before the open on the week's last trading day: cancel unfilled legs and buy the rest at that day's At Close × 1.005.",
     "copyAll": "Copy all {count} orders",
     "copied": "Copied {value}",
@@ -409,10 +411,11 @@
       "frac": "fractional (≥ 1 share)"
     },
     "noPolicy": "No policy saved yet, so the defaults apply; save one in Profile → plan.",
+    "policyLoading": "Reading your investment policy…",
+    "policyFailedRules": "Couldn't read your investment policy; refresh. No rules or orders are shown until it's read.",
     "noEtfPortfolio": "No ETF plan Portfolio yet: set one in Profile → Portfolio.",
     "noEtfPortfolioLink": "Go to Profile → Portfolio →",
     "policyFailed": "Couldn't read your investment policy, so no order is shown (the defaults are not used instead). Refresh; if it persists, check the container log.",
-    "policyFailedShort": "(The investment policy couldn't be read, so these may not be the rules in force.)",
     "money": {
       "notPositive": "Must be more than 0.",
       "notNumber": "Enter a number.",
@@ -1972,6 +1975,7 @@
       "prevPage": "Previous page",
       "nextPage": "Next page",
       "lastPage": "Last page",
+      "loadingRange": "Loading…",
       "shown": "{first}–{last} of {total}"
     },
     "shortcuts": {
