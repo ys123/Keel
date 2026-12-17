@@ -20,6 +20,7 @@ import { listStoredSymbols } from '@/lib/actions/stored-symbols.actions';
 import { pullNow } from '@/lib/actions/pull.actions';
 import { saveWatchLayout } from '@/lib/actions/watch-layout.actions';
 import { clearWatchDrawings, deleteWatchDrawing, getWatchDrawings, saveWatchDrawing } from '@/lib/actions/watch-drawings.actions';
+import { getFundamentalSeries } from '@/lib/actions/fundamental-series.actions';
 
 export const BACKGROUND = {
     getRegretPrompt, markWatchRecoveryAsked, getBoundaryChoices,
@@ -33,6 +34,8 @@ export const BACKGROUND = {
     getWatchDrawings, saveWatchDrawing, deleteWatchDrawing, clearWatchDrawings,
     // R77: a stock's 13F holders and peers, read when its "Owners & peers" tab is opened
     getCompanyRelations,
+    // R76: a stock's quarterly fundamentals for the watch chart (Alpha Vantage at most weekly per symbol)
+    getFundamentalSeries,
     // Started by a button but can run for 30 s or more (Tiingo check, IBKR Flex, provider pulls): the user may well
     // switch tabs meanwhile, which would hit the same router race
     checkTiingoConnection, testIbkrConnection, syncIbkrNow, pullNow,

@@ -6,7 +6,7 @@ import { getTranslations } from "next-intl/server";
 import StockHeader, { StockHeaderSkeleton } from "@/components/stocks/StockHeader";
 import DecisionChart, { CHART_HEIGHT } from "@/components/chart/DecisionChart";
 import WatchWorkspace from "@/components/chart/WatchWorkspace";
-import { readLayerRefs, readWatchLayout } from "@/lib/chart/watch-layout-store";
+import { readLayerFundamentals, readLayerRefs, readWatchLayout } from "@/lib/chart/watch-layout-store";
 import { readDrawings } from "@/lib/chart/drawings-store";
 import ViewToggle from "@/components/chart/ViewToggle";
 import Panel from "@/components/Panel";
@@ -141,8 +141,9 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
     const load = view === 'watch'
         ? requireUserIdForRead().then(async (userId) => {
             const [d, layout] = await Promise.all([readWatchData(userId, symbol), readWatchLayout(userId)]);
-            const [refs, drawings] = d ? await Promise.all([readLayerRefs(userId, layout), readDrawings(userId, symbol)]) : [[], []];
-            return d ? { kind: 'watch' as const, d, layout, refs, drawings } : null;
+            if (!d) return null;
+            const [refs, drawings, fundamentals] = await Promise.all([readLayerRefs(userId, layout), readDrawings(userId, symbol), readLayerFundamentals(layout, d)]);
+            return { kind: 'watch' as const, d, layout, refs, drawings, fundamentals };
         }).catch(() => null)
         : getChartData(symbol).then((d) => (d ? { kind: 'plan' as const, d } : null));
     const [loaded, t] = await Promise.all([load, getTranslations('Chart')]);
@@ -165,7 +166,7 @@ async function PriceSection({ symbol, view, inPlan }: { symbol: string; view: Ch
         const ownership = !data.isFund && hasFinnhubCompanyData(symbol) ? <OwnershipTab symbol={symbol} /> : undefined;
         return (
             <Panel title={t('title')} sub={t('watchSub')} action={toggle}>
-                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} ownership={ownership} />
+                <WatchWorkspace context="stock" data={data} layout={loaded.layout} refs={loaded.refs} drawings={loaded.drawings} fundamentals={loaded.fundamentals} holdings={etf ? <EtfHoldingsCard profile={etf} /> : undefined} ownership={ownership} />
             </Panel>
         );
     }

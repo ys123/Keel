@@ -1,7 +1,8 @@
 import 'server-only';
 // Deliberately NOT a 'use server' module: these spend the user's Alpha Vantage quota (25 requests a day), so the
-// browser can't call them directly. Only server components import this. Alpha Vantage has two jobs here: ETF
-// holdings (ETF_PROFILE, weekly) and a stock's annual income statement (daily cache).
+// browser can't call them directly. Only server components import this. Alpha Vantage has three jobs here: ETF
+// holdings (ETF_PROFILE, weekly), a stock's annual income statement (daily cache) and, R76, a stock's quarterly
+// EPS / revenue / shares for the watch chart's fundamentals layers (weekly, stored in fundamental_series).
 
 import { createHash } from 'node:crypto';
 import { getApiKey } from '@/lib/secrets/api-keys';
@@ -168,7 +169,29 @@ export async function refetchEtfProfile(symbol: string): Promise<'ok' | Provider
 export async function fetchAlphaVantageUncached(fn: string, params: Record<string, string>, timeoutMs = FETCH_TIMEOUT_MS): Promise<Outcome | null> {
     const apiKey = await getApiKey('alphavantage');
     if (!apiKey) return null;
+    // Shares the daily 25 with R76's fundamentals and the rest
+    if ((await alphaVantageUsedToday()) >= ALPHA_VANTAGE_DAILY_CAP) return { ok: false, error: 'quota' };
     return spaced(() => request(apiKey, fn, params, timeoutMs));
+}
+
+/** R76: the three quarterly answers a stock's fundamentals layers need (EARNINGS, INCOME_STATEMENT, BALANCE_SHEET),
+ *  one after another a second apart. Only lib/fundamentals/store.ts calls it, at most once a week per symbol; it
+ *  refuses up front when the three wouldn't fit in today's 25 (so a half-fetched series is rare). */
+export type FundamentalBodies = { earnings: unknown; income: unknown; balance: unknown };
+export async function fetchFundamentalBodies(symbol: string): Promise<{ ok: true; bodies: FundamentalBodies } | { ok: false; error: ProviderError | 'no-key' }> {
+    if (!hasFinnhubCompanyData(symbol)) return { ok: false, error: 'no-data' };
+    const apiKey = await getApiKey('alphavantage');
+    if (!apiKey) return { ok: false, error: 'no-key' };
+    if ((await alphaVantageUsedToday()) + 3 > ALPHA_VANTAGE_DAILY_CAP) return { ok: false, error: 'quota' };
+    const params = { symbol: symbol.toUpperCase() };
+    const earnings = await fetchCached(apiKey, 'EARNINGS', params, ETF_PROFILE_TTL_MS);
+    // EARNINGS decides: without it no quarter has a public date
+    if (!earnings.ok) return { ok: false, error: earnings.error };
+    const [income, balance] = await Promise.all([
+        fetchCached(apiKey, 'INCOME_STATEMENT', params),
+        fetchCached(apiKey, 'BALANCE_SHEET', params, ETF_PROFILE_TTL_MS),
+    ]);
+    return { ok: true, bodies: { earnings: earnings.body, income: income.ok ? income.body : null, balance: balance.ok ? balance.body : null } };
 }
 
 // Tests only

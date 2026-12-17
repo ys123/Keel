@@ -11,7 +11,7 @@ import {
 import type { LayerSetting } from '@/lib/chart/watch-layout';
 import { cn } from '@/lib/utils';
 
-const GROUPS = ['overlay', 'pane', 'long'] as const satisfies readonly LayerGroup[];
+const GROUPS = ['overlay', 'pane', 'long', 'fund'] as const satisfies readonly LayerGroup[];
 const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/;
 
 export type LayersMenuProps = {
@@ -25,6 +25,10 @@ export type LayersMenuProps = {
     volume: boolean;
     /** A reference symbol (beta, RS) was picked: load its bars (in the click, never in an effect). */
     onRef?: (symbol: string) => void;
+    /** R76: the symbol is a stock (not a fund): the fundamentals group can be ticked. */
+    stock?: boolean;
+    /** R76: a fundamentals layer was ticked: load the stock's quarterly data (in the click). */
+    onFundamentals?: () => void;
 };
 
 /** The (i) after a layer's name: what it is, how it is worked out with the current parameters, how to read it. */
@@ -50,7 +54,7 @@ export function useLayerName() {
 
 // R69: the layers button and its popover (mockup 7): one tick box per indicator, in three columns, each with its own
 // parameters behind the gear; a kind that can be added twice (SMA, EMA) gets a row per line and "+ add another".
-export default function LayersMenu({ layers, onChange, compare, pays, volume, onRef }: LayersMenuProps) {
+export default function LayersMenu({ layers, onChange, compare, pays, volume, onRef, stock = false, onFundamentals }: LayersMenuProps) {
     const t = useTranslations('Watch.layers');
     const tl = useTranslations('WatchLayers');
     const [note, setNote] = useState<string | null>(null);
@@ -63,6 +67,7 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
         const next = newLayer(layers, kind);
         onChange([...layers, next]);
         if (LAYER_BY_KIND.get(kind)?.ref) onRef?.(paramsOf(next).ref!);
+        if (LAYER_BY_KIND.get(kind)?.fundamentals) onFundamentals?.();
     };
     const remove = (uid: string) => { setNote(null); onChange(layers.filter((l) => l.uid !== uid)); };
     const setParams = (uid: string, params: LayerSetting['params']) => onChange(layers.map((l) => (l.uid === uid ? { ...l, params: { ...l.params, ...params } } : l)));
@@ -70,6 +75,7 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
     const why = (kind: string): string | null => {
         const def = LAYER_BY_KIND.get(kind)!;
         if (compare && !def.compare) return t('compareOnly');
+        if (def.stock && !stock) return t('stockOnly');
         if (def.payer && !pays) return t('payerOnly');
         if (def.volume && !volume) return t('noVolume');
         return null;
@@ -83,11 +89,11 @@ export default function LayersMenu({ layers, onChange, compare, pays, volume, on
                     <span>{t('button', { n: shown.length })}</span>
                 </button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-[min(92vw,760px)] p-3" data-layers-menu>
+            <PopoverContent align="end" className="w-[min(92vw,960px)] p-3" data-layers-menu>
                 <p className="mb-2 text-[13px] font-semibold">{t('title')}</p>
                 {note && <p className="mb-2 rounded-md bg-warn/10 px-2 py-1 text-[12px] text-warn" role="alert" data-layers-note>{note}</p>}
                 {compare && <p className="mb-2 text-[12px] text-muted-foreground" data-compare-only>{t('compareOnly')}</p>}
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {GROUPS.map((g) => (
                         <section key={g} aria-label={t(`groups.${g}`)} className="min-w-0">
                             <h3 className="mb-1 text-[11.5px] font-semibold uppercase tracking-wide text-faint">{t(`groups.${g}`)}</h3>
