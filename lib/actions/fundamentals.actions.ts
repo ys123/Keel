@@ -192,6 +192,8 @@ export async function fetchFundamentalBodies(symbol: string): Promise<{ ok: true
 export async function fetchAlphaVantageUncached(fn: string, params: Record<string, string>, timeoutMs = FETCH_TIMEOUT_MS): Promise<Outcome | null> {
     const apiKey = await getApiKey('alphavantage');
     if (!apiKey) return null;
+    // Shares the daily 25 with R76's fundamentals and the rest: past it, no request (company_relations retries in 6 h)
+    if ((await alphaVantageUsedToday()) >= ALPHA_VANTAGE_DAILY_CAP) return { ok: false, error: 'quota' };
     return spaced(() => request(apiKey, fn, params, timeoutMs));
 }
 
