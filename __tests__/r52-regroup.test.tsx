@@ -39,6 +39,7 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
             rulesTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
             statementTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
             manualTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
+            holdingsTitle: 'the dashboard (components/ledger/LedgerDashboard.tsx), a row of pictures per holding; the table is folded under details',
         },
     },
     {
@@ -84,15 +85,17 @@ describe('no block lost (B179)', () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
 
-    it('/ledger: per Portfolio data status → holdings → reconcile → entries → audits; pending events last (backlog 2026-12-16)', () => {
+    it('/ledger: formula cards → dashboards → per Portfolio data status → reconcile → holdings table → entries → audits; pending events last (backlog 2026-12-16)', () => {
         const src = read('app/(root)/ledger/page.tsx');
         const at = (s: string, from = 0) => { const i = src.indexOf(s, from); expect(i, s).toBeGreaterThan(-1); return i; };
         const sec = at('<h2 id={`portfolio-${v.account}`}');
-        expect(sec).toBeLessThan(at('{dataStatus(v)}', sec));
-        expect(at('{dataStatus(v)}', sec)).toBeLessThan(at('{holdingsPanel(v)}', sec));
-        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{reconcilePanel(v', sec));
-        expect(at('{reconcilePanel(v', sec)).toBeLessThan(at('{recordPanels(v', sec));
-        expect(at('data-testid="account-cards"')).toBeLessThan(at('{sections}'));
+        expect(sec).toBeLessThan(at('{dataStatus(inputs[i])}', sec));
+        expect(at('{dataStatus(inputs[i])}', sec)).toBeLessThan(at('{reconcilePanel(v', sec));
+        expect(at('{reconcilePanel(v', sec)).toBeLessThan(at('{holdingsPanel(v)}', sec));
+        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{recordPanels(v', sec));
+        // the formula row, then a dashboard per view (mockup v3), then the details per Portfolio
+        expect(at('data-testid="account-cards"')).toBeLessThan(at('<LedgerDashboard'));
+        expect(at('<LedgerDashboard')).toBeLessThan(at('{sections}'));
         expect(at('{sections}')).toBeLessThan(at('id="pending-events"'));
     });
 

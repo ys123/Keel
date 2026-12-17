@@ -113,6 +113,6 @@ describe('facts only (B206)', () => {
     });
     it('the result type carries no score field', () => {
         const r = etfPreCheck({ symbol: 'X', bars: [], withholding: 0.3, holdings: null, basket: {}, reference: null, expenseRatio: 0.68, netAssets: 1e9 });
-        expect(Object.keys(r).sort()).toEqual(['asOf', 'common', 'distributions', 'drawdown', 'expenseRatio', 'netAssets', 'overlap', 'reference', 'referenceDrawdown', 'symbol', 'withholding']);
+        expect(Object.keys(r).sort()).toEqual(['asOf', 'common', 'distMonths', 'distributions', 'drawdown', 'expenseRatio', 'netAssets', 'overlap', 'reference', 'referenceDrawdown', 'symbol', 'underwater', 'withholding']);
     });
 });

@@ -18,7 +18,7 @@ const MOVED: Record<string, string> = {
     dataSourcesSub: 'components/profile/ProfileSections.tsx',
     apiKeysSub: 'components/profile/ProfileSections.tsx',
     signInMethodsSub: 'components/profile/ProfileSections.tsx',
-    holdingsSub: 'app/(root)/ledger/page.tsx',
+    holdingsSub: 'components/ledger/LedgerDashboard.tsx',
     manualSub: 'components/profile/DataEntryPanels.tsx',
     'audit.sub': 'app/(root)/ledger/page.tsx',
     'audit.stockSub': 'app/(root)/ledger/page.tsx',
