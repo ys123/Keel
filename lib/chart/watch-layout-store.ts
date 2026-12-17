@@ -4,7 +4,9 @@ import 'server-only';
 import { connectToDatabase } from '@/database/mongoose';
 import { userPrefModel } from '@/database/models/user-pref.model';
 import { layoutOrDefault, parseWatchLayout, type WatchLayout } from '@/lib/chart/watch-layout';
-import { refsNeeded } from '@/lib/chart/layers';
+import { needsFundamentals, refsNeeded } from '@/lib/chart/layers';
+import { readStoredFundamentals } from '@/lib/fundamentals/store';
+import type { StoredFundamentals } from '@/lib/fundamentals/series';
 import { readWatchData, type WatchData } from '@/lib/chart/store';
 
 const MAX_REFS = 3;
@@ -33,4 +35,13 @@ export async function readLayerRefs(userId: string, layout: WatchLayout): Promis
     const symbols = refsNeeded(layout.layers).slice(0, MAX_REFS);
     const got = await Promise.all(symbols.map((s) => readWatchData(userId, s).catch(() => null)));
     return got.filter((d): d is WatchData => d !== null);
+}
+
+/** R76: the single chart's stock's stored fundamentals, read with the page when a fundamentals layer is ticked. Only
+ *  MongoDB: Alpha Vantage is never asked on the page's request (the browser asks /api/background when this is missing
+ *  or due). Null for a fund, or when no fundamentals layer is ticked. */
+export async function readLayerFundamentals(layout: WatchLayout, data: Pick<WatchData, 'symbol' | 'isFund'> | null | undefined): Promise<StoredFundamentals | null> {
+    if (!data || data.isFund || !needsFundamentals(layout.layers)) return null;
+    const got = await readStoredFundamentals(data.symbol).catch(() => null);
+    return got ? { symbol: data.symbol, ...got } : null;
 }

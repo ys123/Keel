@@ -1747,7 +1747,8 @@
       "groups": {
         "overlay": "On the price",
         "pane": "Panes",
-        "long": "Long-run statistics"
+        "long": "Long-run statistics",
+        "fund": "Fundamentals (stocks)"
       },
       "addAnother": "Add another",
       "settings": "{name} settings",
@@ -1772,7 +1773,13 @@
         "signal": "Signal",
         "years": "Years"
       },
-      "foot": "Worked out in the browser from the stored daily bars; no new data requests (except the first time beta or relative strength uses a symbol)."
+      "foot": "Worked out in the browser from the stored daily bars; no new data requests (except the first time beta or relative strength uses a symbol, and fundamentals: once a week per stock from Alpha Vantage).",
+      "stockOnly": "Stocks only (funds have no such data)",
+      "fundLoading": "Loading fundamentals…",
+      "fundNoKey": "Needs an Alpha Vantage key (Profile → Data sources)",
+      "fundNone": "Alpha Vantage has no quarterly data for this stock",
+      "fundQuota": "Alpha Vantage's daily quota is used up; try again later",
+      "fundFailed": "Could not load fundamentals"
     },
     "draw": {
       "toolbar": "Drawing tools",
@@ -1896,6 +1903,22 @@
     "dist": {
       "name": "Each distribution",
       "info": "What: the cash per share on each ex-date. How: Tiingo's divCash, split-adjusted to today's shares, before tax, on the ex-date. Reading: whether payments are growing, shrinking or uneven. Historical numbers, not a forecast."
+    },
+    "pe": {
+      "name": "P/E TTM",
+      "info": "What: the price as a multiple of the last 12 months' earnings per share. How: the day's close ÷ the sum of the last four quarters' EPS public by that day (Alpha Vantage quarterly reports; a report after the close counts from the next day); no point when that sum is ≤ 0. Reading: compare with this stock's own history; higher means a richer price for the same earnings. Historical numbers, not a forecast."
+    },
+    "shares": {
+      "name": "Shares outstanding",
+      "info": "What: the company's common shares. How: the latest public quarter's balance sheet (Alpha Vantage, restated to today's shares after splits); it changes when a report comes out. Reading: falling means buybacks, rising means new shares or stock pay. Historical numbers, not a forecast."
+    },
+    "revenue": {
+      "name": "Revenue TTM",
+      "info": "What: the last 12 months' total revenue. How: the sum of the last four quarters public by that day (Alpha Vantage quarterly income statements). Reading: whether the business itself is growing or shrinking, next to the price. Historical numbers, not a forecast."
+    },
+    "dps": {
+      "name": "Dividends per share",
+      "info": "What: the cash paid per share over the last 12 months. How: Tiingo divCash on ex-dates in the past 365 days, split-adjusted to today's shares, before tax; drawn once a full year of history is behind the day. Reading: whether the dividend is growing, flat or cut. Historical numbers, not a forecast."
     }
   }
 }
