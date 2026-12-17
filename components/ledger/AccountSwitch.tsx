@@ -53,7 +53,7 @@ export function AccountCard({ id, href, children }: { id: string | null; href: s
                 select(id);
             }}
             // inset ring: the row scrolls sideways (overflow-x-auto), which clipped an outer ring
-            className={cn('card flex min-w-[180px] flex-col gap-1 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover', on && 'ring-1 ring-inset ring-brand')}
+            className={cn('card flex min-w-[240px] flex-1 flex-col gap-3 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover', on && 'bg-brand-soft/40 ring-1 ring-inset ring-brand')}
         >
             {children}
         </a>
@@ -70,3 +70,15 @@ export function AccountSection({ id, children }: { id: string; children: ReactNo
     );
 }
 
+
+/** One view of the dashboard: shown only while its card is the selected one (null: "All"). `also` shows it under
+ *  "All" too (a single Portfolio, where the formula row is not drawn). */
+export function AccountView({ id, also = false, children }: { id: string | null; also?: boolean; children: ReactNode }) {
+    const { selected } = useSwitch();
+    const on = selected === id || (also && selected === null);
+    return (
+        <div className={cn(!on && 'hidden')} hidden={!on} data-account-view={id ?? 'all'}>
+            {children}
+        </div>
+    );
+}

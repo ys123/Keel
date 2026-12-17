@@ -14,6 +14,7 @@ import WithholdingCard from '@/components/profile/WithholdingCard';
 import MarketClosuresCard from '@/components/profile/MarketClosuresCard';
 import StockPlansCard from '@/components/profile/StockPlansCard';
 import PortfolioCard from '@/components/profile/PortfolioCard';
+import DataEntryPanels, { type DataEntryPortfolio } from '@/components/profile/DataEntryPanels';
 import type { PortfolioRow } from '@/lib/actions/portfolio.actions';
 import type { StockPanel } from '@/lib/actions/stock-plan.actions';
 import type { ComponentProps } from 'react';
@@ -81,12 +82,17 @@ export function PortfolioTab({ data }: { data: { portfolios: PortfolioRow[]; ope
     );
 }
 
-export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrStatus; audit: AuditRow[] } }) {
+// Backlog 2026-12-16: the brokers (IBKR token, pull now, XML upload), then each Portfolio's own way in (Schwab CSV
+// import and rules, the numbers the broker shows) and hand-entered rows. /ledger only shows the result.
+export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrStatus; audit: AuditRow[]; entry?: DataEntryPortfolio[] } }) {
     const t = useTranslations('ProfilePage');
     return (
-        <Panel id="broker-connection" title={t('brokerConnectionTitle')} info={t('brokerConnectionSub')}>
-            <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} />
-        </Panel>
+        <>
+            <Panel id="broker-connection" title={t('brokerConnectionTitle')} info={t('brokerConnectionSub')}>
+                <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} />
+            </Panel>
+            <DataEntryPanels portfolios={data.entry ?? []} />
+        </>
     );
 }
 
