@@ -153,6 +153,27 @@ describe('B257 full screen', () => {
     });
 });
 
+describe('review: popovers in real full screen', () => {
+    it('the mode menu opens inside the full-screen panel, not under document.body (which the browser hides)', async () => {
+        const proto = HTMLElement.prototype as { requestFullscreen?: unknown };
+        const saved = proto.requestFullscreen;
+        let fsEl: Element | null = null;
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl });
+        proto.requestFullscreen = function (this: Element) { fsEl = document.querySelector('[data-chart="watch"]'); document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+        await render(<WatchWorkspace context="market" data={watch('QQQI')} layout={{ ...DEFAULT_LAYOUT, mode: 'single' }} save={async () => ({})} />);
+        const panel = document.querySelector('[data-chart="watch"]')!;
+        await click(document.querySelector('[data-fullscreen-button]'));
+        expect(panel.getAttribute('data-fullscreen')).toBe('true');
+        expect(panel.className).not.toContain('fixed');
+        await click(document.querySelector('[data-mode-button]'));
+        const menu = document.querySelector('[data-mode-menu]');
+        expect(menu).not.toBeNull();
+        expect(panel.contains(menu)).toBe(true);
+        proto.requestFullscreen = saved;
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null });
+    });
+});
+
 describe('B258 time per mode', () => {
     it('30 s single, then 20 s grid, then leave: two beacons, single then grid', async () => {
         vi.useFakeTimers({ now: Date.parse('2026-12-14T15:00:00Z') });

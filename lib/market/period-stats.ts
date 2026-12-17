@@ -46,6 +46,9 @@ export async function updateSymbolStats(symbol: string, rates: readonly number[]
 export type StatsRun = { checked: number; updated: number; failed: number };
 
 let running: Promise<StatsRun> | null = null;
+// A full run (every stored symbol) asked for while one is going: at most one waits behind it. scripts/backfill-volume.mjs
+// calls sync-bars every few seconds, and each call asks for a full run: without this the chain grew by one run per call.
+let queuedFull: Promise<StatsRun> | null = null;
 
 /**
  * Brings the table up to date: a symbol whose newest stored bar is newer than its numbers, or that lacks a rate in
@@ -53,9 +56,14 @@ let running: Promise<StatsRun> | null = null;
  * default every stored symbol (after sync-bars). One run at a time; a second call waits for it and then runs too.
  */
 export function updatePeriodStats(symbols?: readonly string[]): Promise<StatsRun> {
-    const go = () => updateOnce(symbols);
+    if (!symbols && queuedFull) return queuedFull;
+    const go = () => {
+        if (!symbols) queuedFull = null;
+        return updateOnce(symbols);
+    };
     const next = (running ?? Promise.resolve(null)).then(go, go).finally(() => { if (running === next) running = null; });
     running = next;
+    if (!symbols) queuedFull = next;
     return next;
 }
 
@@ -101,4 +109,5 @@ async function updateOnce(only?: readonly string[]): Promise<StatsRun> {
 // Tests only
 export function resetPeriodStatsState() {
     running = null;
+    queuedFull = null;
 }

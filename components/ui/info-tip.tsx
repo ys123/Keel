@@ -6,6 +6,7 @@ import { Info } from 'lucide-react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
+import { usePortalContainer } from '@/components/ui/portal-container';
 
 // R51: a long explanation ("why, how it is computed, where the data comes from") behind a small (i) icon. Opens on
 // hover after ~150 ms and closes when the pointer leaves, opens on keyboard focus, toggles on click or tap, closes on
@@ -30,6 +31,7 @@ type InfoTipProps = {
 export default function InfoTip({ label, children, guide, className, side = 'bottom', align = 'start' }: InfoTipProps) {
     const t = useTranslations('InfoTip');
     const id = React.useId();
+    const container = usePortalContainer();
     const [open, setOpen] = React.useState(false);
     const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const clear = () => {
@@ -73,7 +75,7 @@ export default function InfoTip({ label, children, guide, className, side = 'bot
                     <Info className="size-3.5" aria-hidden />
                 </button>
             </PopoverPrimitive.Trigger>
-            <PopoverPrimitive.Portal>
+            <PopoverPrimitive.Portal container={container}>
                 <PopoverPrimitive.Content
                     side={side}
                     align={align}

@@ -195,6 +195,17 @@ describe('B308 a link restores the view', () => {
         expect(layoutFromQuery(base, {}).fromUrl).toBe(false);
         expect(layoutFromQuery(base, { mode: 'bogus' }).layout.mode).toBe('single');
     });
+    it('review: reloading the page\'s own address (it only repeats the stored view) keeps saving changes', () => {
+        // The page wrote its own view into the address; a reload brings it back: not a link to another view
+        const stored: WatchLayout = { ...DEFAULT_LAYOUT, mode: 'compare', range: '5y' };
+        const own = Object.fromEntries(new URLSearchParams(queryOf(stored, { symbols: ['QQQI', 'QQQ', 'SCHD'] })));
+        expect(layoutFromQuery(stored, own, ['QQQI', 'QQQ', 'SCHD']).fromUrl).toBe(false);
+        const single: WatchLayout = { ...DEFAULT_LAYOUT, mode: 'single', range: '10y' };
+        expect(layoutFromQuery(single, Object.fromEntries(new URLSearchParams(queryOf(single, { symbols: ['QQQI'] }))), ['QQQI', 'QQQ']).fromUrl).toBe(false);
+        // Another view is still "this time only"
+        expect(layoutFromQuery(stored, { ...own, range: '10y' }, ['QQQI', 'QQQ', 'SCHD']).fromUrl).toBe(true);
+        expect(layoutFromQuery(stored, { ...own, s: 'SPY,QQQ' }, ['QQQI', 'QQQ', 'SCHD']).fromUrl).toBe(true);
+    });
     it('the address written for a view reads back to the same view', () => {
         const l: WatchLayout = { ...base, mode: 'grid', grid: { source: 'iwm', sort: 'maxDd', dir: 'asc', size: 3, range: '10y' } };
         const q = queryOf(l, { symbols: [], page: 2 });

@@ -23,7 +23,7 @@ export async function generateMetadata() {
 async function Workspace({ defaults, noData, query }: { defaults: string[]; noData: string; query: ViewQuery }) {
     const userId = await requireUserIdForRead();
     // R80: a link's view wins over the stored one, and opening it doesn't change the stored one
-    const { layout, page, fromUrl } = layoutFromQuery(await readWatchLayout(userId), query);
+    const { layout, page, fromUrl } = layoutFromQuery(await readWatchLayout(userId), query, defaults);
     const symbols = layout.compare.length ? layout.compare : defaults;
     const one = (layout.mode === 'single' || layout.mode === 'gallery') && layout.symbol && !symbols.includes(layout.symbol) ? layout.symbol : null;
     const [series, single, refs] = await Promise.all([

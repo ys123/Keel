@@ -1942,7 +1942,7 @@
       "sizeLabel": "Cells per page",
       "ready": "Ready {ready} / {total}",
       "filling": "the rest is filling in the background; ready ones show first",
-      "notFilling": "the rest has no daily bars yet (Starter stores 30, or Tiingo's hourly budget ran out); check after tonight's sync",
+      "notFilling": "the rest has no numbers yet (Starter stores 30, Tiingo has no bars for it, or the hourly budget ran out); check after tonight's sync",
       "errors": {
         "needsPower": "This source needs Tiingo Power (thousands of symbols' daily bars are stored; Starter stores 30). Switch the plan in Profile → Data sources.",
         "noAlphaVantage": "ETF holdings come from Alpha Vantage: add an Alpha Vantage key in Profile → Data sources → API keys first.",

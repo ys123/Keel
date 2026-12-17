@@ -12,14 +12,22 @@ const MAX_PAGE = 10_000;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.slice(0, 200);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What a layout shows: no compared symbols means the page's defaults (QQQI, QQQ and the basket), no single symbol
+ *  the first compared one. The address always names the symbols, the stored layout may not. */
+function shown(l: WatchLayout, defaults: readonly string[]): WatchLayout {
+    const compare = l.compare.length ? l.compare : defaults.slice(0, 4);
+    return { ...l, compare: [...compare], symbol: l.symbol ?? compare[0] ?? null };
+}
+
 /** Applies one field and keeps it only when the layout check lets exactly that value through. */
 function tryField<K extends keyof WatchLayout>(l: WatchLayout, key: K, value: WatchLayout[K]): WatchLayout {
     const next = parseWatchLayout({ ...l, [key]: value });
     return next && same(next[key], value) ? next : l;
 }
 
-/** The layout a link asks for on top of the stored one, its grid page (from 0), and whether the link asked for anything. */
-export function layoutFromQuery(base: WatchLayout, q: ViewQuery): { layout: WatchLayout; page: number | null; fromUrl: boolean } {
+/** The layout a link asks for on top of the stored one, its grid page (from 0), and whether the link shows a view other
+ *  than the stored one (then nothing done on the page is saved: the guide's "this time, look at this"). */
+export function layoutFromQuery(base: WatchLayout, q: ViewQuery, defaults: readonly string[] = []): { layout: WatchLayout; page: number | null; fromUrl: boolean } {
     let l = base;
     const has = VIEW_KEYS.some((k) => one(q[k]) !== undefined);
     if (!has) return { layout: base, page: null, fromUrl: false };
@@ -45,7 +53,10 @@ export function layoutFromQuery(base: WatchLayout, q: ViewQuery): { layout: Watc
     }
     const p = Number(one(q.p));
     const page = Number.isInteger(p) && p >= 1 && p <= MAX_PAGE ? p - 1 : null;
-    return { layout: l, page, fromUrl: true };
+    // The page writes its own view into the address (replaceState), so a reload or the browser's back button brings back
+    // an address that only repeats the stored layout: that is not "a link to another view", and the changes made after it
+    // are saved as usual (review of batch 11: after one reload the watch page stopped remembering anything).
+    return { layout: l, page, fromUrl: !same(shown(l, defaults), shown(base, defaults)) };
 }
 
 /** The address of a view on /market (the query string, without "?"). */

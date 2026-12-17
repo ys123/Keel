@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { ChevronDown, Columns3, PanelRight, PenLine, GitCompareArrows, LayoutGrid, Maximize2, Minimize2, Square, X, type LucideIcon } from 'lucide-react';
 import SheetPopover from '@/components/ui/sheet-popover';
+import { PortalContainer } from '@/components/ui/portal-container';
 import ChartBoundary from '@/components/chart/ChartBoundary';
 import StatsTable from '@/components/chart/StatsTable';
 import GridView from '@/components/chart/GridView';
@@ -349,6 +350,8 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     );
 
     return (
+        // In the browser's real full screen only the panel is drawn: its popovers and sheets portal into it (review of batch 11)
+        <PortalContainer.Provider value={fs.full && !fs.overlay ? panel.current : null}>
         <div ref={panel} data-chart="watch" data-watch-mode={mode} data-fullscreen={fs.full || undefined}
             className={cn('flex flex-col gap-2 bg-card p-3', fs.full && 'overflow-auto', fs.overlay && 'fixed inset-0 z-50')}>
             <WatchSessionBeacon path={context === 'market' ? '/market' : `/stocks/${data.symbol}`} mode={mode} fullscreen={fs.full} />
@@ -372,6 +375,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 </>
             )}
         </div>
+        </PortalContainer.Provider>
     );
 }
 

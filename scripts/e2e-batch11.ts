@@ -179,6 +179,15 @@ const CHECKS: Check[] = [
             const inFs = await page.evaluate(() => document.fullscreenElement?.getAttribute('data-chart') ?? null);
             if (inFs !== 'watch') problems.push(`B257: fullscreenElement is ${inFs}`);
             await shot('fullscreen');
+            // Review of batch 11: a popover opened in full screen is drawn inside the panel (the browser shows nothing else)
+            await page.click('[data-mode-button]');
+            const menuInside = await page.waitForFunction(() => {
+                const m = document.querySelector('[data-mode-menu]');
+                return !!m && !!document.fullscreenElement?.contains(m) && (m as HTMLElement).getBoundingClientRect().height > 0;
+            }, null, { timeout: 5_000 }).then(() => true, () => false);
+            if (!menuInside) problems.push('B257: the mode menu did not open inside the full-screen panel');
+            await shot('fullscreen-mode-menu');
+            await page.keyboard.press('Escape');
             await page.keyboard.press('Escape');
             await page.waitForFunction(() => !document.fullscreenElement, null, { timeout: 5_000 }).catch(() => problems.push('B257: Esc did not leave full screen'));
         },
