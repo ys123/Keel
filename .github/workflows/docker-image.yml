@@ -42,7 +42,8 @@ jobs:
             type=ref,event=branch
             type=sha,format=short
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/strip-marketing' }}
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
@@ -54,3 +55,15 @@ jobs:
             GIT_SHA=${{ github.sha }}
           cache-from: type=gha,scope=arm64
           cache-to: type=gha,scope=arm64,mode=max
+      # The pre-rename name (#116). The router's compose still pulled ghcr.io/ys123/openstock:latest after the rename,
+      # so it stayed on the last image before #116 and never got batch 11 (scripts/backfill-volume.mjs was missing).
+      # Copy the same image (same digest, no second build) to the old name too, so a compose that was not switched
+      # keeps updating. Best effort: if the old package refuses the push, the keel image above is already published.
+      - name: Mirror to the pre-rename name ghcr.io/ys123/openstock
+        continue-on-error: true
+        run: |
+          docker buildx imagetools create \
+            -t ghcr.io/ys123/openstock:latest \
+            -t ghcr.io/ys123/openstock:strip-marketing \
+            -t ghcr.io/ys123/openstock:sha-${GITHUB_SHA::7} \
+            ghcr.io/ys123/keel@${{ steps.build.outputs.digest }}

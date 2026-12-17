@@ -78,7 +78,7 @@ Keel 是一个自用的定投工具：自己部署在家里路由器的 Docker �
    ```sh
    docker compose pull && docker compose up -d
    ```
-   镜像是 Next.js standalone 输出，以 `node` 用户运行，带 `HEALTHCHECK`（`/api/health`，不查数据库）。私有包要先 `docker login ghcr.io`。改名前的镜像在 `ghcr.io/ys123/openstock`，已有的标签还在，但不再更新。
+   镜像是 Next.js standalone 输出，以 `node` 用户运行，带 `HEALTHCHECK`（`/api/health`，不查数据库）。私有包要先 `docker login ghcr.io`。改名前的名字 `ghcr.io/ys123/openstock` 也会同步推送同一个镜像（`latest`、`strip-marketing`、`sha-<提交>`，同一个 digest），没改 compose 的部署照样能更新；新部署请用 `ghcr.io/ys123/keel`。确认路由器跑的是哪个版本：`docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' openstock`，或看 `/guide` 顶部的短哈希。
 
    > 改名只改了镜像名。compose 目录、服务名、容器名（`openstock`、`openstock-mongodb`）、数据库名 `openstock` 和 `.env` 里的变量名（如 `OPENSTOCK_MEM_LIMIT`）都**保持不变**，下面的命令照旧能用，已有数据不用迁移。
 
