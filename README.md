@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center"><b>中文</b> | <a href="README.en.md">English</a></p>
+
 # Keel
 
 **龙骨让船不被风浪带偏。Keel 让定投不被行情带偏：每周固定买一笔，把账记清、把单下对、把规则有没有用量出来。**
@@ -21,7 +23,7 @@ Keel 是一个自用的定投工具：自己部署在家里路由器的 Docker �
 
 > 不是券商，也不构成投资建议。行情可能有延迟。
 
-**完整的使用说明在 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**（应用里侧栏“使用说明”打开 `/guide`，显示的就是这个文件）：每个页面为什么要有、怎么用、操作顺序、公式、数据存储规则、用户做过的决定、版本记录和未来规划。**每个 PR 都要同步更新它**：改了哪个功能就改对应章节，并在“版本记录”加一行，PR 描述里写明改了哪几节（见 `.github/pull_request_template.md`）。
+**完整的使用说明在 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**（应用里侧栏“使用说明”打开 `/guide`，显示的就是这个文件）：每个页面为什么要有、怎么用、操作顺序、公式、数据存储规则、用户做过的决定、版本记录和未来规划。**每个 PR 都要同步更新它**：改了哪个功能就改对应章节，并在“版本记录”加一行，PR 描述里写明改了哪几节（见 `.github/pull_request_template.md`）。改了本 README 时，英文版 [`README.en.md`](README.en.md) 一起改。
 
 **来历**：项目最早 fork 自 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock)，之后删掉了行情终端、营销和赞助部分，只留下围绕每周定投的功能，现已脱离 fork 网络独立维护，不再合并上游。应用界面、`package.json` 和镜像名（`ghcr.io/ys123/keel`）都已改成 Keel；为了不动路由器上已有的部署和数据，容器名、数据库名和 `.env` 变量名仍叫 openstock。许可和署名见[最后一节](#license)。
 
