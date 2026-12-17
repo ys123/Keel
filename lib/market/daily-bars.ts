@@ -7,7 +7,8 @@ import 'server-only';
 //   Power:   every symbol looked at is stored: opened on a stock page, compared on /market, picked in search, plus
 //            watchlists, holdings and the ETF basket. Ten years on first sight, then one bar each trading day after
 //            the close (sync-bars). Kept up to date for good: no rule stops a symbol that nobody opens any more.
-//            Safety cap 2,000 symbols (lib/tiingo-plan.ts); past it a new symbol is shown but not stored.
+//            Safety cap 6,000 symbols by default (R72; TIINGO_MAX_STORED in .env, lib/tiingo-plan.ts); past it a new
+//            symbol is shown but not stored.
 //   Starter: what the system needs is always stored, plus watchlist symbols: (1) holdings and the ETF basket, always,
 //            even past the cap (the order card, ledger and total return read them); (2) watchlist symbols, first added
 //            first, until both together make 30; (3) nothing else. Everything else is shown from memory for six hours
@@ -165,7 +166,7 @@ const viewNoted = new Map<string, number>();
 
 /**
  * R54: someone looked at a symbol (stock page, /market compare, search). Always noted (lastViewedAt, viewedBy: record
- * only). On Power a symbol not yet stored starts being stored from now, unless the 2,000 cap is reached. Answers
+ * only). On Power a symbol not yet stored starts being stored from now, unless the cap (6,000 by default) is reached. Answers
  * whether the symbol is stored after the note.
  */
 export async function noteViewed(rawSymbol: string, userId?: string, now = new Date()): Promise<boolean> {
@@ -262,7 +263,7 @@ async function noteAttempt(symbol: string, at: Date, reason: BarFailureReason | 
 }
 
 // A symbol stored only because someone looked at it (Power) that Tiingo has no bars for (a typo, a delisted or
-// non-US ticker): it leaves the stored set again, so it doesn't take one of the 2,000 places and one request every
+// non-US ticker): it leaves the stored set again, so it doesn't take one of the stored places and one request every
 // sync-bars run for good. Held, basket and watchlist symbols are picked again from their own lists.
 async function forgetUnknownViewed(symbol: string) {
     try {
@@ -361,8 +362,8 @@ export type SyncBarsResult = {
 /**
  * Brings every stored symbol's bars up to date, without waiting for a page to read them (a watchlist-only symbol
  * was never read, so it was never stored). Symbols with nothing stored go first, then the most out of date. At most
- * SYNC_MAX_REQUESTS Tiingo requests per run (Power: 500), inside the shared hourly and daily budget; what is left waits
- * for the next run. Does not widen the stored set or its cap (R54: Starter 30, Power 2,000). The run is logged in provider_events.
+ * SYNC_MAX_REQUESTS Tiingo requests per run (Power: its stored cap, R72), inside the shared hourly and daily budget; what is left waits
+ * for the next run. Does not widen the stored set or its cap (R54: Starter 30; R72: Power 6,000 by default). The run is logged in provider_events.
  */
 // One run at a time: a second crontab line or a retry while a run is going waits for that run (each would otherwise
 // take its own requests from the shared budget).
@@ -391,6 +392,8 @@ async function recordFillRun(out: SyncBarsResult, trigger: 'cron' | 'manual', at
 // A failure that every other symbol would meet as well (Tiingo's 429, a bad or missing key): the run stops there
 // instead of spending its remaining requests on the same answer.
 const STOPS_RUN: ReadonlySet<BarFailureReason> = new Set(['rateLimited', 'invalidKey']);
+/** R72: Tiingo requests a Power fill keeps in flight at once. */
+export const POWER_SYNC_CONCURRENCY = 6;
 
 async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promise<SyncBarsResult> {
     const symbols = await getStoredSymbols();
@@ -410,18 +413,31 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
         console.warn('[sync-bars] no Tiingo key: set TIINGO_API_KEY in .env or save one in Profile → API keys');
         return out;
     }
-    let k = 0;
-    for (; k < behind.length; k++) {
-        const s = behind[k];
-        const r = await ensureBars(s, limit, now);
-        if (r.status === 'budget') { out.stoppedBy = 'budget'; break; }
-        if (r.status === 'stored') { if (latest[s]) out.updated++; else out.added++; }
-        else if (r.status === 'failed') {
-            out.failed++;
-            out.failures[s] = r.reason;
-            if (STOPS_RUN.has(r.reason)) { out.stoppedBy = r.reason; k++; break; }
+    // R72: Power fills a large new source (an index's 1,770 holdings) in one run, a few symbols at a time; Starter
+    // one at a time as before. The run's limit and Tiingo's hourly cap still apply to every request: when either runs
+    // out the run stops and the symbols not reached stay behind for the next run (none is lost: each run starts from
+    // what the store holds).
+    const workers = plan === 'power' ? POWER_SYNC_CONCURRENCY : 1;
+    let next = 0;
+    let stop = false;
+    const done = new Set<number>();
+    const work = async () => {
+        while (!stop && next < behind.length) {
+            const i = next++;
+            const s = behind[i];
+            const r = await ensureBars(s, limit, now);
+            if (r.status === 'budget') { out.stoppedBy ??= 'budget'; stop = true; continue; }
+            done.add(i);
+            if (r.status === 'stored') { if (latest[s]) out.updated++; else out.added++; }
+            else if (r.status === 'failed') {
+                out.failed++;
+                out.failures[s] = r.reason;
+                if (STOPS_RUN.has(r.reason)) { out.stoppedBy ??= r.reason; stop = true; }
+            }
         }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(workers, behind.length) }, work));
+    const k = done.size;
     out.remaining = behind.length - k;
     out.requests = maxRequests - limit.left;
     const why = Object.entries(out.failures).map(([sym, r]) => `${sym}:${r}`).join(',');
@@ -491,7 +507,7 @@ export async function getDailyBars(symbol: string, sinceDate?: string): Promise<
 export const daysAgo = (days: number, now = new Date()) => addDays(now.toISOString().slice(0, 10), -days);
 
 // Newest stored bar per symbol, for Profile's data-sources card. No fetching.
-// count: false skips counting each symbol's rows (sync-bars only needs the date; on Power that is up to 2,000 counts).
+// count: false skips counting each symbol's rows (sync-bars only needs the date; on Power that is up to 6,000 counts).
 export async function getStoredLatest(symbols: readonly string[], opts: { count?: boolean } = {}): Promise<Record<string, { date: string; close: number; fetchedAt: string; count: number } | null>> {
     const out: Record<string, { date: string; close: number; fetchedAt: string; count: number } | null> = {};
     try {

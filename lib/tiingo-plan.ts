@@ -36,7 +36,8 @@ export type TiingoLimits = {
     hourly: number;
     daily: number;
     /** R54: symbols whose daily bars are stored and kept up to date. Starter: held and basket always, then watchlist
-     *  symbols first come first served, 30 in all. Power: every symbol looked at, a safety cap of 2,000. */
+     *  symbols first come first served, 30 in all. Power: every symbol looked at, a safety cap of 6,000 by default
+     *  (R72; TIINGO_MAX_STORED in .env, 30 to 20,000). */
     maxStored: number;
     /** Requests one background fill (POST /api/market/sync-bars) may make. */
     syncMaxRequests: number;
@@ -46,12 +47,43 @@ export type TiingoLimits = {
 
 /** R54 caps on stored symbols. docs/USER_GUIDE.md (#data-storage) quotes both numbers; a test keeps them equal. */
 export const STARTER_MAX_STORED = 30;
-export const POWER_MAX_STORED = 2_000;
+/** R72: Power's default cap: room for the S&P 500, Russell 2000, Nasdaq 100 and the watchlists, with some to spare. */
+export const POWER_MAX_STORED = 6_000;
+export const POWER_STORED_MIN = 30;
+export const POWER_STORED_MAX = 20_000;
+
+/**
+ * R72: Power's cap from TIINGO_MAX_STORED (.env, server only; the browser has no such variable and gets the default).
+ * Missing or not a number: the default. Outside 30 to 20,000: the nearest bound, with a warning in the log.
+ */
+export function powerMaxStored(raw: string | undefined = typeof process !== 'undefined' ? process.env?.TIINGO_MAX_STORED : undefined): number {
+    const text = (raw ?? '').trim();
+    if (!text) return POWER_MAX_STORED;
+    const n = Math.floor(Number(text.replace(/[,_]/g, '')));
+    if (!Number.isFinite(n)) {
+        console.warn(`[tiingo-plan] TIINGO_MAX_STORED=${JSON.stringify(text)} is not a number; using ${POWER_MAX_STORED}`);
+        return POWER_MAX_STORED;
+    }
+    const clamped = Math.min(POWER_STORED_MAX, Math.max(POWER_STORED_MIN, n));
+    if (clamped !== n) console.warn(`[tiingo-plan] TIINGO_MAX_STORED=${n} is outside ${POWER_STORED_MIN}-${POWER_STORED_MAX}; using ${clamped}`);
+    return clamped;
+}
+
+const powerLimits = (maxStored: number): TiingoLimits =>
+    // 6,000 symbols x one request a trading day = 6,000 a day, 7.5% of Power's 80,000; one run may update (or, R72,
+    // backfill) all of them: the run's own limit is the cap, the hourly 8,000 is the real brake
+    ({ hourly: 8_000, daily: 80_000, maxStored, syncMaxRequests: maxStored, etfChecks: 200 });
 
 export const TIINGO_LIMITS: Record<TiingoPlan, TiingoLimits> = {
     starter: { hourly: 40, daily: 200, maxStored: STARTER_MAX_STORED, syncMaxRequests: 20, etfChecks: 20 },
-    // 2,000 symbols x one request a trading day = 2,000 a day, 2.5% of Power's 80,000; one run may update all of them
-    power: { hourly: 8_000, daily: 80_000, maxStored: POWER_MAX_STORED, syncMaxRequests: 2_000, etfChecks: 200 },
+    power: powerLimits(POWER_MAX_STORED),
 };
 
-export const tiingoLimits = (plan: TiingoPlan): TiingoLimits => TIINGO_LIMITS[plan] ?? TIINGO_LIMITS.starter;
+let powerCache: { raw: string | undefined; limits: TiingoLimits } | null = null;
+
+export const tiingoLimits = (plan: TiingoPlan): TiingoLimits => {
+    if (plan !== 'power') return TIINGO_LIMITS.starter;
+    const raw = typeof process !== 'undefined' ? process.env?.TIINGO_MAX_STORED : undefined;
+    if (!powerCache || powerCache.raw !== raw) powerCache = { raw, limits: powerLimits(powerMaxStored(raw)) };
+    return powerCache.limits;
+};

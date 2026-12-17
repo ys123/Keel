@@ -136,7 +136,7 @@
     "basedOn": "基于 OpenStock",
     "sourceCode": "源代码",
     "apiKeysInfo": "加密保存，保存后不再显示。",
-    "dataSourcesInfo": "Tiingo 日线存储只有两条规则。Power：查过的都存（个股页、/market 对比、搜索里选中过的代码，加上自选、持仓、篮子），第一次回补 10 年，之后每个交易日收盘后更新，一直更新，安全上限 2,000 个。Starter：持仓和篮子必存（即使超过 30 个）；自选的才存，与持仓和篮子合计最多 30 个，先加入的先存；其他代码只临时显示 6 小时。切换计划不删已存的日线，降到 Starter 时多出来的标“停更”。",
+    "dataSourcesInfo": "Tiingo 日线存储只有两条规则。Power：查过的都存（个股页、/market 对比、搜索里选中过的代码，加上自选、持仓、篮子），第一次回补 10 年，之后每个交易日收盘后更新，一直更新，安全上限默认 6,000 个（.env 的 TIINGO_MAX_STORED 可改）。Starter：持仓和篮子必存（即使超过 30 个）；自选的才存，与持仓和篮子合计最多 30 个，先加入的先存；其他代码只临时显示 6 小时。切换计划不删已存的日线，降到 Starter 时多出来的标“停更”。",
     "stockPlansTitle": "股票计划",
     "stockPlansSub": "每只股票的亏损预算、分几笔买和理由卡。计划改动按冷静期生效，理由卡每次保存为新版本。个股页只显示摘要。",
     "marketClosuresSub": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。"
@@ -529,7 +529,9 @@
     },
     "healthOk": "正常",
     "healthDown": "异常",
-    "healthNever": "还没响应过"
+    "healthNever": "还没响应过",
+    "storageUsage": "存储占用：日线 {docs} 行 · 数据 {size} · 索引 {index}",
+    "storageUsageWarn": "检查路由器磁盘剩余空间"
   },
   "ProfileForm": {
     "nameLabel": "姓名",

@@ -42,6 +42,8 @@ const FAILED = new Set(Array.from({ length: 5 }, (_, k) => sym(500 + k)));
 const EMPTY = new Set(Array.from({ length: 3 }, (_, k) => sym(1500 + k)));
 
 beforeAll(async () => {
+    // R72 raised Power's default cap to 6,000; these 2,000 symbols fill a cap set to 2,000 in .env
+    vi.stubEnv('TIINGO_MAX_STORED', '2000');
     await startMemoryDb();
     await clearMemoryDb();
     const db = mongoose;
