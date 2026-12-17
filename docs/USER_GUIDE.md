@@ -855,7 +855,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 ### 部署 {#dev-deploy}
 
-推送到 `strip-marketing` → GitHub Actions 先跑类型检查、lint、测试、构建 → 通过后构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/keel:latest`（改名前是 `ghcr.io/ys123/openstock`，路由器的 compose 要把 `image:` 换成新名字；容器名和数据库名不变。构建时传入 `GIT_SHA`，本页顶部显示版本号和 git 短哈希）→ 路由器上 `docker compose pull && docker compose up -d`。compose 目录 `/mnt/nvme0n1p1/openstock`，容器 `openstock` 和 `openstock-mongodb`。
+推送到 `strip-marketing` → GitHub Actions 先跑类型检查、lint、测试、构建 → 通过后构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/keel:latest`（同一个镜像也推送到改名前的 `ghcr.io/ys123/openstock`，标签相同，所以没改 compose 的路由器也能更新；建议还是把 `image:` 换成新名字。容器名和数据库名不变。构建时传入 `GIT_SHA`，本页顶部显示版本号和 git 短哈希）→ 路由器上 `docker compose pull && docker compose up -d`。拉完后核对版本：`docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' openstock` 应等于 `strip-marketing` 最新提交，或看本页顶部的短哈希；对不上说明 compose 拉的不是最新镜像。compose 目录 `/mnt/nvme0n1p1/openstock`，容器 `openstock` 和 `openstock-mongodb`。
 
 ### 环境变量 {#dev-env}
 
@@ -932,6 +932,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 | 批次 | 内容 | PR |
 |---|---|---|
 | 测试报告修复（2026-12-17） | 按 2026-12-17 测试报告：下单卡读到投资策略之前规则行只写“正在读取投资策略…”，读失败红字提示，不再闪现默认的“单笔限价 · 整股”，策略和订单设置同时读（N-3）；阶梯档位标签写实际占比，“并入”说明写清哪档并到哪档，规则本身不变（N-1）；IBKR 换汇手续费入账（账本比报表多出的现金）、未入账记录写日期、金额、币种和原因，公司行动不再悄悄跳过，Flex Query 缺 Transfers / Corporate Actions 时提示（BUG-08）；多图加载占位块（N-7）；复盘协议表手机上竖排（N-8）；本说明“Cash Position”改为“现金”；“用户做过的决定”加 2026-12-17 一条 | #131 |
+| 镜像同步到旧名（2026-12-17） | 改名 Keel（#116）后镜像只发布到 `ghcr.io/ys123/keel`，路由器 compose 还在拉 `ghcr.io/ys123/openstock:latest`，停在改名前，所以第十一批没装上，`scripts/backfill-volume.mjs` 报 `Cannot find module`。现在每次构建同时把同一个镜像推到旧名；[部署](#dev-deploy)加了核对版本的命令 | 本 PR |
 | 第十一批审查（2026-12-16） | 多图：算不出统计的代码一小时内不再回填，页面不再一直每 8 秒刷新；额度用完时回填停 5 分钟；补成交量脚本反复调用时统计表不再排长队；全屏时弹框和 ⓘ 在全屏里显示（以前打不开看不见）；刷新看盘页后改动照常记住；数据源页并行读存储用量；基本面图层不再把季度报表整份留在内存；机构持仓在 Alpha Vantage 当天 25 次用完后不再请求（R77 漏合的一处）；Profile 数据源 tab 服务器时间约减半（每个日期只算一次是否过期，存储名单同时读只读一次） | #129 |
 | 第十一批（2026-12-16） | 看盘页全部放开（只在看盘页，决策图不变）：存储上限 6,000（R72）、成交量入库（R71）、一个面板四种[模式](#watch-modes)和全屏（R68）、[指标图层](#watch-layers)（R69）和基本面图层（R76）、[画线和备注](#watch-drawing)（R70）、[测量 / 数据窗口 / 模板 / 标记](#watch-tools)（R79）、[多图](#lots-of-charts)（R73）、比值（R74）、[多周期](#watch-gallery)和[季节性](#seasonality)（R75）、机构与同业（R77）、打磨（R80）；本说明看盘一节重写、“用户做过的决定”加一条（R78） | #114–#128 |
 | 第十一批 R80（2026-12-16） | 看盘页打磨：每个图层的 (i) 和[公式](#formula-watch-layers)；[快捷键一览](#watch-shortcuts)（`?`）；图下说明合成一行；副标题进 (i)；“最近看过”收进搜索框；窄屏抽屉和“画线”按钮；地址栏还原视图，看盘备注可“打开当时的视图”；说明里加 6 张截图（`scripts/guide-screenshots.mjs`）；修多图区间（3 年、10 年等）存不住的问题 | #127 |
