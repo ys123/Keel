@@ -1399,6 +1399,15 @@
       "tooLarge": "文件太大（最大 8 MB）",
       "noPortfolio": "没有 IBKR Flex 的 Portfolio：先在个人资料 → Portfolio 建一个"
     },
+    "notFlexGot": {
+      "csv": "IBKR 发来的是 CSV / 文本格式。到 Client Portal → Flex Queries 编辑这个查询，把 Format 改回 XML 后保存。",
+      "html": "IBKR 返回了一个网页（可能在维护），稍后再试。",
+      "empty": "IBKR 返回了空内容，稍后再试。",
+      "xml-no-statement": "报表里没有任何账户的数据，检查查询的账户和 Period。",
+      "text": "IBKR 返回的不是 XML，检查查询的 Format 是否为 XML。",
+      "ibkr": "IBKR 返回错误代码 {code}，稍后再试。",
+      "other": "收到的是 {what}，检查查询的 Format 是否为 XML。"
+    },
     "unbooked": "上次拉取有 {count} 条记录没有入账（点开看是哪些）",
     "unbookedHelp": "例如非美元的现金、缺金额的转账。对账不一致时先看这里；需要的话在账本里手动补一条。"
   },

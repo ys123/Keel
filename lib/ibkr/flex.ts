@@ -87,8 +87,10 @@ async function call(path: 'SendRequest' | 'GetStatement', token: string, q: stri
         const res = await deps.fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' });
         if (!res.ok) return { ok: false, error: 'unreachable', message: `HTTP ${res.status}` };
         const body = await res.text();
-        // An error answer is a FlexStatementResponse with Status Fail; a report is anything else
-        if (/<FlexStatementResponse[\s>]/i.test(body) && /<Status>\s*Fail/i.test(body)) {
+        // An error answer is a FlexStatementResponse whose Status is not Success (Fail, and Warn for 1019 "statement
+        // is being generated": 2026-12-17 that Warn was taken for a report and the pull said "not a Flex Query XML").
+        // A report is a FlexQueryResponse; SendRequest's own success is a FlexStatementResponse with Status Success.
+        if (!/<FlexQueryResponse[\s>]/i.test(body) && /<FlexStatementResponse[\s>]/i.test(body) && !/<Status>\s*Success/i.test(body)) {
             const code = tag(body, 'ErrorCode');
             return { ok: false, error: errorOf(code), code, message: maskToken(tag(body, 'ErrorMessage'), token).slice(0, 200) };
         }
