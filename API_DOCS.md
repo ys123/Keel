@@ -6,8 +6,8 @@
 |---|---|---|---|
 | `/api/quotes` | GET | 登录会话 | 页面上的报价轮询 |
 | `/api/quotes/stream` | GET（SSE） | 登录会话 | 页面上的实时价 |
-| `/api/ledger/ibkr-sync` | POST | `CRON_SECRET` | 路由器 crontab（`scripts/ibkr-sync.sh`） |
-| `/api/market/sync-bars` | POST | `CRON_SECRET` | 路由器 crontab（`scripts/sync-bars.sh`） |
+| `/api/ledger/ibkr-sync` | POST | `CRON_SECRET` | 主机 crontab（`scripts/ibkr-sync.sh`） |
+| `/api/market/sync-bars` | POST | `CRON_SECRET` | 主机 crontab（`scripts/sync-bars.sh`） |
 | `/api/behavior/watch-session` | POST | 登录会话 | 看盘页离开时的 `navigator.sendBeacon` |
 | `/api/health` | GET | 无 | Docker `HEALTHCHECK` |
 | `/api/auth/*` | — | — | Better Auth 自己的登录接口 |

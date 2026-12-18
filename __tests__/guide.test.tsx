@@ -194,7 +194,7 @@ describe('B189 version history', () => {
 describe('B190 decisions', () => {
     it('lists the three things not to do from batch 8, R48, and the two storage rules', () => {
         const text = section('decisions');
-        expect(text).toMatch(/端口[^\n]*192\.168\.100\.1/);
+        expect(text).toMatch(/端口[^\n]*只绑某个内网地址/);
         expect(text).toMatch(/不做\*\*局域网 HTTPS/);
         expect(text).toMatch(/IBKR 令牌表单在 HTTP 下禁用/);
         expect(text).toMatch(/R48（QQQI vs QQQ 对照）不要/);
