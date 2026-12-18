@@ -13,7 +13,9 @@ import { getFocusHidesMarket, getFocusMode } from '@/lib/actions/behavior.action
 import { getApiKeyStatus } from '@/lib/actions/api-keys.actions';
 import { getPullStatus } from '@/lib/actions/pull.actions';
 import { getMarketDataStatus } from '@/lib/market/data-status';
-import { getLedgerSummary } from '@/lib/actions/ledger.actions';
+import { getLedgerSummary, getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
+import { basketInForce } from '@/lib/market/is-fund';
+import type { DataEntryPortfolio } from '@/components/profile/DataEntryPanels';
 import { getPortfolioTab } from '@/lib/actions/portfolio.actions';
 import { getIbkrStatus, getSecretAudit } from '@/lib/actions/ibkr.actions';
 import type { ProfileTab } from '@/lib/profile-tabs';
@@ -28,9 +30,29 @@ export async function loadPortfolioTab(open?: string) {
     const portfolios = await getPortfolioTab();
     return { portfolios, ...(open ? { open: open.slice(0, 32) } : {}) };
 }
+/** getLedgerSummary's answer from ledgers already read: the CSV-imported Portfolio's (the ETF one when several). */
+export function summaryOf(ledgers: readonly Pick<LedgerView, 'account' | 'portfolio' | 'lastImport' | 'reconcile' | 'statement'>[]) {
+    const csv = ledgers.find((v) => v.portfolio.source === 'schwab_csv' && v.portfolio.role === 'etf') ?? ledgers.find((v) => v.portfolio.source === 'schwab_csv') ?? ledgers[0];
+    if (!csv) return { lastImportAt: null, reconciled: null, lastReconciledAsOf: null };
+    return { lastImportAt: csv.lastImport?.at ?? null, reconciled: csv.reconcile ? csv.reconcile.ok : null, lastReconciledAsOf: csv.statement?.asOf ?? null, account: csv.account };
+}
+// Backlog 2026-12-16: data comes in here (CSV import, rules, broker numbers, hand-entered rows), /ledger only shows it
 export async function loadBrokerTab() {
-    const [ledger, ibkr, audit] = await Promise.all([getLedgerSummary(), getIbkrStatus(), getSecretAudit()]);
-    return { ledger, ibkr, audit };
+    const [ibkr, audit, ledgers, basket] = await Promise.all([
+        getIbkrStatus(), getSecretAudit(), getLedgers().catch(() => null), basketInForce().catch(() => [] as string[]),
+    ]);
+    // the summary is read from the same ledgers (getLedgerSummary would read the CSV Portfolio's ledger a second time)
+    const ledger = ledgers ? summaryOf(ledgers) : await getLedgerSummary();
+    const entry: DataEntryPortfolio[] = (ledgers ?? []).map((v) => {
+        const symbols = Object.keys(v.holdings.positions).sort();
+        return {
+            id: v.account, name: v.portfolio.name, source: v.portfolio.source, role: v.portfolio.role,
+            lastImport: v.lastImport ? { at: v.lastImport.at, added: v.lastImport.added, skipped: v.lastImport.skipped } : null,
+            rules: v.rules,
+            symbols: symbols.length ? symbols : basket,
+        };
+    });
+    return { ledger, ibkr, audit, entry };
 }
 // R62: `bars` opens the stored-bars table on a filter (the Overview's "stale" link opens it on problems)
 export async function loadDataTab(userId: string, bars?: string) {

@@ -1,9 +1,6 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
-import LedgerImport from '@/components/ledger/LedgerImport';
-import StatementForm from '@/components/ledger/StatementForm';
-import ManualEntryForm from '@/components/ledger/ManualEntryForm';
 import EntryList, { type FillMark } from '@/components/ledger/EntryList';
 import { getFillQuality } from '@/lib/review/store';
 import ValueTable from '@/components/ledger/ValueTable';
@@ -13,14 +10,17 @@ import { getPendingEvents } from '@/lib/actions/events.actions';
 import { getEntryAudit } from '@/lib/market/entry-audit';
 import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
-import { AccountCard, AccountSection, AccountSwitchProvider } from '@/components/ledger/AccountSwitch';
+import { AccountCard, AccountSection, AccountSwitchProvider, AccountView } from '@/components/ledger/AccountSwitch';
+import LedgerDashboard, { cameBad, cameText, statusOk } from '@/components/ledger/LedgerDashboard';
+import { Sparkline } from '@/components/ledger/charts';
+import { buildView, colorsOf, type CheckState, type DataCame, type PortfolioInput } from '@/lib/ledger/dashboard-model';
+import { tradingDates, valueHistory, type Close } from '@/lib/ledger/dashboard';
+import { getDailyBarsResult } from '@/lib/market/daily-bars';
+import { nowInNewYork } from '@/lib/nyse-calendar';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
-import IbkrSyncControls from '@/components/ibkr/IbkrSyncControls';
-import CronLastRun from '@/components/CronLastRun';
-import { basketInForce } from '@/lib/market/is-fund';
 import { formatCents } from '@/lib/ledger/money';
 import { getLedgerPrices } from '@/lib/ledger/prices';
-import { sumTotals, valueLedger } from '@/lib/ledger/value';
+import { valueLedger } from '@/lib/ledger/value';
 import { getDividendSnapshots } from '@/lib/actions/dividends.actions';
 import { WHEN_FORMAT } from '@/lib/display-time';
 
@@ -82,23 +82,24 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
     );
 }
 
-// /ledger (R10, R60): a card per Portfolio on top ("All" + each one in use, ?account=<id> picks one), then one section
-// per Portfolio shown: holdings, how its data comes in (IBKR Flex pull, Schwab CSV import, or nothing for a manual
-// one), its reconciliation, entries and entry audits. Nothing is mixed between Portfolios; "All" adds them up.
+// /ledger (R10, R60; redrawn for the 2026-12-16 backlog, mockup v3 2026-12-17). Only shows: every way data comes in
+// is on Profile → Brokers & records. On top the formula "All = <Portfolio> + <Portfolio>" (the user's names, as many as
+// there are; not drawn with only one), each card with total return, cash, this month, holdings, 30 days and its data
+// status; a click shows that view at once (every view is on the page, the switch is in the browser). Each view is a
+// dashboard of pictures (components/ledger/LedgerDashboard.tsx). Under them, per Portfolio: data status, its
+// reconciliation, the holdings table, records and entry audits; pending events last.
 export default async function LedgerPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
     const t = await getTranslations('LedgerPage');
-    const tIbkr = await getTranslations('Ibkr');
-    const tCron = await getTranslations('CronLastRun');
     const locale = await getLocale();
     const { account } = await searchParams;
     // R56: the fill quality marker on each buy (the same numbers as /performance; stored IEX averages only, no fetch)
     const [ledgers, ibkrStatus, pendingEvents, stockSymbols, quality] = await Promise.all([getLedgers(), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null)]);
     const selected = ledgers.find((v) => v.account === account) ?? null;
-    // Every Portfolio's section is rendered; the cards on top show or hide them on the client (AccountSwitch)
     const shown = ledgers;
     const marks: Record<string, FillMark> = Object.fromEntries((quality?.rows ?? []).map((r) => [r.id, { vsOpenPct: r.vsOpenPct, vsTypicalPct: r.vsTypicalPct, vsIexPct: r.vsIexPct, limit: r.limit, withinLimit: r.withinLimit, savingsCents: r.savingsCents }]));
     const symbolsOf = (v: LedgerView) => Object.keys(v.holdings.positions).sort();
-    const allSymbols = [...new Set(ledgers.flatMap(symbolsOf))];
+    const everHeld = [...new Set(ledgers.flatMap((v) => v.entries.flatMap((e) => (e.kind === 'fill' && e.symbol ? [e.symbol.toUpperCase()] : []))))];
+    const allSymbols = [...new Set([...ledgers.flatMap(symbolsOf), ...everHeld])];
     const heldOf = (v: LedgerView) => symbolsOf(v).filter((s) => v.holdings.positions[s] !== 0);
     // R26: fills of planned stocks are audited as their own group, so they don't blend into the ETF result
     const isStock = new Set(stockSymbols);
@@ -107,33 +108,69 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         const fills = fillsOf(v, true);
         return fills.some((f) => f.qty > 0) ? getEntryAudit(fills) : Promise.resolve(null);
     };
-    const [prices, dividends, audits, stockAudits] = await Promise.all([
+    const today = nowInNewYork().date;
+    const firstEntry = ledgers.flatMap((v) => v.entries.map((e) => e.effectiveDate)).reduce((m, d) => (d < m ? d : m), today);
+    // the stored daily closes since the first record: the value-vs-money-in line and the 30-day pictures. storedOnly:
+    // a symbol sold long ago is not stored, and rendering the page must not spend Tiingo requests on it (the line uses
+    // its fill price instead, lib/ledger/dashboard.ts)
+    const closesOf = async (s: string): Promise<[string, Close[]]> => {
+        const r = await getDailyBarsResult(s, firstEntry, { storedOnly: true }).catch(() => null);
+        return [s, (r?.bars ?? []).filter((b) => b.close > 0).map((b) => ({ date: b.date, close: b.close }))];
+    };
+    const [prices, dividends, audits, stockAudits, closeList] = await Promise.all([
         getLedgerPrices(allSymbols),
         getDividendSnapshots([...new Set(shown.flatMap(heldOf))]).catch(() => ({})),
         Promise.all(shown.map((v) => getEntryAudit(fillsOf(v, false)))),
         Promise.all(shown.map(stockAuditOf)),
+        Promise.all(allSymbols.map(closesOf)),
     ]);
+    const closes: Record<string, Close[]> = Object.fromEntries(closeList);
+    const dates = tradingDates(closes).filter((d) => d <= today);
     const values = new Map(ledgers.map((v) => [v.account, valueLedger(v.entries, prices.prices)]));
-    const total = sumTotals(ledgers.map((v) => values.get(v.account)!.totals));
-    const totalCash = ledgers.reduce((sum, v) => sum + values.get(v.account)!.cashCents, 0);
-    // Next ex-date per holding, from the stored Tiingo history (estimated from the usual gap unless already listed)
-    const nextExOf = (v: LedgerView) => Object.fromEntries(heldOf(v).map((s) => {
+    const nextEx = Object.fromEntries(shown.flatMap(heldOf).map((s) => {
         const d = (dividends as Record<string, { nextExDate: string | null; nextEstimated: boolean }>)[s];
         return [s, d?.nextExDate ? { date: d.nextExDate, estimated: d.nextEstimated } : null];
     }));
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const asOf = Object.values(prices.asOf).sort().at(-1) ?? null;
+    const when = (iso: string) => {
+        const d = new Date(iso);
+        const day = d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+        return day === today ? t('dataStatus.today', { time: d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false }) }) : d.toLocaleString(locale, WHEN_FORMAT);
+    };
     const money = (n: number | null) => (n === null ? '—' : formatCents(n));
-    const signed = (n: number | null) => (n === null ? '—' : `${n > 0 ? '+' : ''}${formatCents(n)}`);
+    const signed = (n: number | null) => (n === null ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${formatCents(Math.abs(n))}`);
     const tone = (n: number | null) => (!n ? '' : n > 0 ? 'text-up' : 'text-down');
 
-    // R52: each Portfolio reads top to bottom as "result → data in → check → records": holdings and cash, then how its
-    // data comes in (IBKR Flex pulls itself; a CSV is imported, with its classification rules right after the import
-    // and the numbers the broker shows; a manual one only has those numbers), the reconciliation that checks it, the
-    // entries, and the two entry audits together.
+    const cameOf = (v: LedgerView): DataCame => {
+        if (v.portfolio.source === 'ibkr_flex') {
+            if (!ibkrStatus.connected) return { kind: 'notConnected' };
+            return ibkrStatus.lastSyncAt ? { kind: 'pulled', at: ibkrStatus.lastSyncAt, ok: ibkrStatus.lastSyncOk !== false } : { kind: 'neverPulled' };
+        }
+        if (v.portfolio.source === 'schwab_csv') return v.lastImport ? { kind: 'imported', at: v.lastImport.at } : { kind: 'neverImported' };
+        return { kind: 'manual' };
+    };
+    const checkOf = (v: LedgerView): CheckState => (!v.reconciledThisMonth ? 'notReconciled' : v.reconcile && !v.reconcile.ok ? 'reconcileBad' : 'reconciled');
+    const inputs: PortfolioInput[] = ledgers.map((v, index) => ({
+        id: v.account, name: v.portfolio.name, source: v.portfolio.source, role: v.portfolio.role, index,
+        entries: v.entries.map((e) => ({ ...e, type: e.kind === 'cash_flow' ? e.type : undefined })),
+        value: values.get(v.account)!,
+        history: valueHistory(v.entries, closes, dates),
+        reconcileHistory: v.history,
+        check: checkOf(v),
+        came: cameOf(v),
+    }));
+    const qualityRows = (quality?.rows ?? []).map((r) => ({ account: r.account, symbol: r.symbol, date: r.date, withinLimit: r.withinLimit, vsOpenPct: r.vsOpenPct, savingsCents: r.savingsCents }));
+    const common = { closes, asOf, today, quality: qualityRows, isStock: (s: string) => isStock.has(s), nextEx };
+    const allView = buildView({ key: null, name: t('totals.all'), source: null, list: inputs, ...common });
+    const views = inputs.map((p) => buildView({ key: p.id, name: p.name, source: p.source, list: [p], ...common }));
+    const profileOf = (p: { id: string; source: string }) => (p.source === 'ibkr_flex' ? '/profile?tab=broker#ibkr' : `/profile?tab=broker#data-in-${encodeURIComponent(p.id)}`);
+    const single = ledgers.length === 1;
+
     const holdingsPanel = (v: LedgerView) => (
-        <Panel title={t('holdingsTitle')} info={<><TipText>{t('holdingsSub')}</TipText><TipText>{t('value.closeNote')}</TipText></>} guide="ledger">
-            <ValueTable value={values.get(v.account)!} prices={prices} nextEx={nextExOf(v)} />
-        </Panel>
+        <details className="hatch" data-holdings-table={v.account}>
+            <summary className="section-head cursor-pointer"><span className="section-title">{t('dash.holdingsTable')}</span></summary>
+            <ValueTable value={values.get(v.account)!} prices={prices} nextEx={Object.fromEntries(heldOf(v).map((s) => [s, nextEx[s] ?? null]))} />
+        </details>
     );
     const reconcilePanel = (v: LedgerView, auto: boolean) => (
         <Panel id={`reconcile-${v.account}`} title={t('reconcileTitle', { name: v.portfolio.name })} sub={v.statement ? t('reconcileSub', { date: v.statement.asOf }) : t('reconcileNone')} info={t('reconcileAsOf')} guide="reconcile">
@@ -157,92 +194,84 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             </div>
         </>
     );
-    const dataIn = async (v: LedgerView) => {
-        if (v.portfolio.source === 'ibkr_flex') {
-            return (
-                <Panel title={t('ibkrPullTitle')} sub={ibkrStatus.connected ? <CronLastRun at={ibkrStatus.lastCronAt} usual={tCron('ibkrTime')} /> : t('ibkrNotConnected')} info={<><TipText>{t('ibkrPullInfo')}</TipText><TipText>{tIbkr('uploadHelp')}</TipText></>} guide="ibkr">
-                    <div className="p-4">
-                        <IbkrSyncControls status={ibkrStatus} upload />
-                    </div>
-                </Panel>
-            );
-        }
-        const statement = (
-            <Panel title={t('statementTitle')} info={t('statementHelp')} guide="reconcile">
-                <StatementForm account={v.account} symbols={symbolsOf(v).length ? symbolsOf(v) : await basketInForce()} />
-            </Panel>
-        );
-        if (v.portfolio.source === 'manual') return statement;
-        return (
-            <div className="flex min-w-0 flex-col gap-3">
-                <Panel
-                    title={t('importTitle')}
-                    sub={v.lastImport ? t('lastImport', { time: when(v.lastImport.at), added: v.lastImport.added, skipped: v.lastImport.skipped }) : t('neverImported')}
-                    info={t('importHelp')}
-                    guide="schwab-import"
-                >
-                    <LedgerImport portfolioId={v.account} />
-                </Panel>
-                {v.rules.length > 0 && (
-                    <Panel title={t('rulesTitle')}>
-                        <ul className="row-list text-[13px]">
-                            {v.rules.map((rule) => (
-                                <li key={rule.action} className="flex justify-between px-3.5 py-2"><span>{rule.action}</span><span className="text-faint">{t(`types.${rule.type}`)}</span></li>
-                            ))}
-                        </ul>
-                    </Panel>
-                )}
-                {statement}
-            </div>
-        );
-    };
-    const sections = await Promise.all(shown.map(async (v, i) => (
+    // Backlog 2026-12-16: data comes in on Profile → Brokers & records; here one line says when it last came in and
+    // whether the last reconciliation matched, with a link to where it is entered.
+    const dataStatus = (p: PortfolioInput) => (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12.5px]" data-data-status={p.id}>
+            <span className="text-faint">{t('dataStatus.label')}</span>
+            <span className={cameBad(p.came) ? 'text-down' : ''}>{cameText(t, p.came, when)}</span>
+            <span className="text-faint">·</span>
+            <span className={p.check === 'reconciled' ? 'text-up' : 'text-down'} data-check={p.check}>{t(`dataStatus.${p.check}`)}</span>
+            <a href={profileOf(p)} className="ms-auto text-faint underline underline-offset-2">{t('dataStatus.goProfile')}</a>
+        </p>
+    );
+    const sections = shown.map((v, i) => (
         <AccountSection key={v.account} id={v.account}>
             <h2 id={`portfolio-${v.account}`} className="section-title mt-2 flex items-baseline gap-2 px-1">
                 {v.portfolio.name}<span className="text-[12px] font-normal text-faint">{t(`sources.${v.portfolio.source}`)}</span>
             </h2>
+            {dataStatus(inputs[i])}
+            {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
             {holdingsPanel(v)}
-            <div className="grid items-start gap-3 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]">
-                {await dataIn(v)}
-                {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
-            </div>
             {recordPanels(v, audits[i], stockAudits[i])}
         </AccountSection>
-    )));
-    const card = (href: string, id: string | null, title: string, subTitle: string, value: number | null, cash: number, ret: number | null) => (
+    ));
+
+    // One card of the formula row: name and how data comes in, account value, then total return (after withholding),
+    // cash to invest, this month and holdings, with the 30-day line and the data status underneath.
+    const card = (href: string, id: string | null, view: typeof allView, subTitle: string, status: { text: string; ok: boolean }, index: number | null) => (
         <AccountCard key={id ?? 'all'} id={id} href={href}>
-            <span className="flex items-baseline justify-between gap-2"><b className="text-[14px]">{title}</b><span className="text-[11.5px] text-faint">{subTitle}</span></span>
-            <span className="num text-[18px] font-bold" data-card-value>{money(value)}</span>
-            <span className="text-faint">{t('totals.cash')} <span className="num" data-card-cash>{formatCents(cash)}</span></span>
-            <span className={tone(ret)}>{t('totals.totalReturn')} <span className="num">{signed(ret)}</span></span>
+            <span className="flex items-start justify-between gap-3">
+                <span className="min-w-0"><b className="block truncate text-[15px]">{view.name}</b><span className="text-[12px] text-faint">{subTitle}</span></span>
+                <span className="num text-[22px] font-bold leading-none" data-card-value>{money(view.valueCents)}</span>
+            </span>
+            <span className="grid grid-cols-[1.4fr_1fr_1fr_0.6fr] gap-2 border-t border-line pt-2.5 text-[12.5px]">
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.totalReturn')}</span><b className={tone(view.totalReturnCents)}>{signed(view.totalReturnCents)}</b>{view.totalReturnPct !== null && <small className={`ms-1 ${tone(view.totalReturnCents)}`}>{`${view.totalReturnPct > 0 ? '+' : view.totalReturnPct < 0 ? '−' : ''}${Math.abs(view.totalReturnPct).toFixed(1)}%`}</small>}</span>
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('totals.cash')}</span><b data-card-cash>{formatCents(view.cashCents)}</b></span>
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.thisMonth')}</span><b className={tone(view.monthCents)}>{signed(view.monthCents)}</b></span>
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.holdingsCount')}</span><b>{t('dash.count', { count: view.holdingsCount })}</b></span>
+            </span>
+            <span className="flex items-center justify-between gap-3">
+                <span className={`flex min-w-0 items-center gap-1.5 text-[12px] ${status.ok ? 'text-faint' : 'text-warn'}`} data-card-status>
+                    <i className="size-1.5 shrink-0 rounded-full" style={{ background: status.ok ? 'var(--up)' : 'var(--warn)' }} />
+                    <span className="truncate">{status.text}</span>
+                </span>
+                <Sparkline values={view.spark} color={index === null ? 'var(--brand)' : colorsOf(index)[0]} width={110} height={24} />
+            </span>
         </AccountCard>
     );
+    const pendingChecks = inputs.filter((p) => !statusOk(p.came, p.check)).length;
 
     return (
         <AccountSwitchProvider initial={selected?.account ?? null} ids={ledgers.map((v) => v.account)}>
         <div className="flex flex-col gap-3">
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
-            <section className="hatch">
-                <nav className="flex gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">
-                    {card('/ledger', null, t('totals.all'), t('totals.allSub', { count: ledgers.length }), total.accountValueCents, totalCash, total.totalReturnCents)}
-                    {ledgers.map((v) => {
-                        const value = values.get(v.account)!;
-                        return card(`/ledger?account=${encodeURIComponent(v.account)}`, v.account, v.portfolio.name, t(`sources.${v.portfolio.source}`), value.totals.accountValueCents, value.cashCents, value.totals.totalReturnCents);
-                    })}
+            {!single && ledgers.length > 0 && (
+                <nav className="flex items-stretch gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">
+                    {card('/ledger', null, allView, t('dash.allSub'), { text: pendingChecks ? t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks }) : t('dash.allStatusOk', { count: ledgers.length }), ok: pendingChecks === 0 }, null)}
+                    {inputs.map((p, i) => (
+                        <span key={p.id} className="contents">
+                            <span className="self-center px-0.5 text-[22px] font-light text-faint" aria-hidden="true">{i === 0 ? '=' : '+'}</span>
+                            {card(`/ledger?account=${encodeURIComponent(p.id)}`, p.id, views[i], t(`sources.${p.source}`), { text: `${cameText(t, p.came, when)} · ${t(`dataStatus.${p.check}`)}`, ok: statusOk(p.came, p.check) }, p.index)}
+                        </span>
+                    ))}
                 </nav>
-            </section>
+            )}
 
+            {!single && <AccountView id={null}><LedgerDashboard view={allView} profileHref="/profile?tab=broker" /></AccountView>}
+            {views.map((view, i) => (
+                <AccountView key={view.key} id={view.key} also={single}>
+                    <LedgerDashboard view={view} profileHref={profileOf(inputs[i])} />
+                </AccountView>
+            ))}
+
+            <h2 id="records" className="section-title mt-4 px-1">{t('dash.detailsTitle')}</h2>
             {sections}
 
-            {/* Low-frequency: a hand-entered row, and events waiting for a yes (the Overview status bar says when) */}
-            <div className="mt-2 grid items-start gap-3 xl:grid-cols-2">
-                <Panel title={t('manualTitle')} info={t('manualSub')}>
-                    <ManualEntryForm portfolios={ledgers.map((v) => ({ id: v.account, name: v.portfolio.name }))} initial={selected?.account ?? ledgers.find((v) => v.portfolio.role === 'etf')?.account} />
-                </Panel>
-                <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
-                    <PendingEventsCard events={pendingEvents} />
-                </Panel>
-            </div>
+            {/* Events waiting for a yes stay here (the Overview status bar says when); everything else is entered on Profile */}
+            <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
+                <PendingEventsCard events={pendingEvents} />
+            </Panel>
         </div>
         </AccountSwitchProvider>
     );

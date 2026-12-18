@@ -57,7 +57,8 @@ export default function IbkrConnectionForm({ status }: { status: IbkrStatus }) {
                     {status.token?.state === 'expired' && ` · ${t('expired')}`}
                 </p>
             )}
-            {status.connected && <IbkrSyncControls status={status} />}
+            {/* Backlog 2026-12-16: pull now and the one-time XML upload both live here now (/ledger only shows) */}
+            <IbkrSyncControls status={status} upload />
             {status.canSave ? (
                 <form onSubmit={save} className="flex flex-col gap-2">
                     <label className="flex flex-wrap items-center gap-2">

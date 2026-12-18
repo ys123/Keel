@@ -40,6 +40,9 @@ const PANEL_SUBS = [
     'Chart.decisionSub', // R80: Chart.watchSub deleted (the mode icon says what is shown)
     'ProfilePage.passwordSub',
     'Guide.sub',
+    // batch 12 ledger dashboard (mockup v3): short states and windows of each picture
+    'LedgerPage.dash.historySub', 'LedgerPage.dash.holdingsSub', 'LedgerPage.dash.holdingsSubAll', 'LedgerPage.dash.dividendsSub',
+    'LedgerPage.dash.reconcileSub', 'LedgerPage.dash.last6', 'LedgerPage.dash.flowSub',
 ];
 // Exceptions, each with its reason
 const SUB_ALLOWLIST: Record<string, string> = {

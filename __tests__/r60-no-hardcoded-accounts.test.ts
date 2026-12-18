@@ -28,6 +28,7 @@ const ALLOW: Record<string, string> = {
     'database/models/audit-event.model.ts': 'audit target names',
     'components/profile/BrokerConnectionCard.tsx': 'message keys of the two import formats (source display names)',
     'scripts/seed-demo.ts': 'demo data written into the two migrated Portfolios',
+    'scripts/e2e-batch12.ts': 'e2e: IBKR records for the migrated demo Portfolio, and its card / Profile anchors',
 };
 
 describe('B247 no hard-coded accounts', () => {
@@ -56,11 +57,12 @@ describe('B248 ledger cards', () => {
     it('one card per Portfolio plus 全部, kept in ?account=; no hard-coded broker lines', () => {
         expect(src).toContain('data-testid="account-cards"');
         expect(src).toContain("card('/ledger', null");
-        expect(src).toContain('`/ledger?account=${encodeURIComponent(v.account)}`');
+        expect(src).toContain('`/ledger?account=${encodeURIComponent(p.id)}`');
         expect(src).not.toMatch(/Charles Schwab|reconcileTitleIbkr/);
     });
-    it('a card shows the same value and cash as its section (both from `values`)', () => {
-        expect(src).toMatch(/const value = values\.get\(v\.account\)!;/);
-        expect(src).toContain('value.totals.accountValueCents, value.cashCents');
+    it('a card shows the same numbers as its dashboard (one view built per Portfolio from `values`)', () => {
+        expect(src).toContain('value: values.get(v.account)!');
+        expect(src).toMatch(/card\(`\/ledger\?account=\$\{encodeURIComponent\(p\.id\)\}`, p\.id, views\[i\]/);
+        expect(src).toMatch(/<LedgerDashboard view=\{view\}/);
     });
 });

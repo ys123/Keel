@@ -18,7 +18,7 @@ export const IBKR_SECRET_PURPOSE = 'ibkr_flex';
 export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'unknownTypes' | 'noPortfolio' | 'failed';
 export type IbkrSyncResult =
     | { ok: true; added: number; skipped: number; warnings: string[] }
-    | { ok: false; error: IbkrSyncError; unknown?: { action: string; count: number; example: string }[] };
+    | { ok: false; error: IbkrSyncError; unknown?: { action: string; count: number; example: string }[]; got?: string };
 
 /** The decrypted token and Query ID, server side only. Never returned by an action. */
 export async function readIbkrCredentials(userId: string): Promise<{ state: 'none' } | { state: 'unreadable' } | { state: 'ok'; token: string; queryId: string; expiresOn: string }> {
@@ -95,8 +95,9 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
                 await record(userId, false, { error: 'unknownTypes', paused: parsed.unknown });
                 return { ok: false, error: 'unknownTypes', unknown: parsed.unknown };
             }
-            await record(userId, false, { error: 'notFlex' });
-            return { ok: false, error: 'notFlex' };
+            await record(userId, false, { error: `notFlex (${parsed.got})` });
+            console.warn(`[ibkr] report not read as Flex XML: ${parsed.got}`);
+            return { ok: false, error: 'notFlex', got: parsed.got };
         }
         const { added, skipped } = await writeImport(userId, {
             account, source: 'ibkr_flex', fileName: upload?.fileName ?? 'Flex Web Service', text: xml ?? '',
