@@ -5,7 +5,7 @@
 
 ## 第 1 部分 | 这是什么、为什么这样设计 {#what}
 
-Keel（原名 OpenStock 个人版）是一个人用的**每周一笔定投的记账、下单和复盘工具**，部署在家里的路由器（NanoPi R5S，arm64）上，只在内网访问。它是 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock) 的 fork，去掉了营销、SEO、赞助、统计和大部分行情终端功能。
+Keel（原名 OpenStock 个人版）是一个人用的**每周一笔定投的记账、下单和复盘工具**，用 Docker 自己部署，只在内网访问。它是 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock) 的 fork，去掉了营销、SEO、赞助、统计和大部分行情终端功能。
 
 ### 目标 {#goal}
 
@@ -163,9 +163,9 @@ IBKR 的 Flex 文件里可能有好几个报表（按天拆开的查询、一年
 
 #### IBKR 自动拉取 {#ibkr}
 
-在 Client Portal 建一个 Activity Flex Query（XML，含 Trades、Cash Transactions、Open Positions、Cash Report、Corporate Actions、Transfers，区间 Last 30 Calendar Days；已经建好的查询请补勾 Transfers），开启 Flex Web Service 拿到令牌，在 Profile → 券商连接里填令牌、Query ID 和到期日（保存时要输密码）。路由器的 crontab 每天调用一次 `ibkr-sync`；已入账的记录跳过。遇到账本没见过的 Cash Transactions 类型时这一批先停，等你在这里归类。历史数据按年导出 XML 上传。令牌到期前 14 天总览会提示。
+在 Client Portal 建一个 Activity Flex Query（XML，含 Trades、Cash Transactions、Open Positions、Cash Report、Corporate Actions、Transfers，区间 Last 30 Calendar Days；已经建好的查询请补勾 Transfers），开启 Flex Web Service 拿到令牌，在 Profile → 券商连接里填令牌、Query ID 和到期日（保存时要输密码）。主机的 crontab 每天调用一次 `ibkr-sync`；已入账的记录跳过。遇到账本没见过的 Cash Transactions 类型时这一批先停，等你在这里归类。历史数据按年导出 XML 上传。令牌到期前 14 天总览会提示。
 
-2026-12-16 起（测试报告 BUG-07/08）：“定时任务”一行只看路由器 crontab，手动拉取不算，从没运行过时红字提示检查 crontab；“最近一次拉取（含手动）”另起一行。把美元换成其他货币记为一笔负的入金（以前只记警告，账本因此多出 IBKR 已经没有的现金），Transfers 里的现金和股票转入转出也入账。读到但记不了的记录（非美元、缺金额等）在这里列出“有 N 条记录没有入账”，对账不一致时先看这里。2026-12-17 起每条写成“日期 · 类型和代码 · 金额 币种 · 原因”，没有编号或日期的公司行动（例如零碎的送股）也列出来，不再悄悄跳过；Flex Query 里没有勾 Transfers 或 Corporate Actions 时也作为一条列出（这样转入的零碎股、转出的现金账本看不到，去 IBKR → Flex Queries 把这两节加上）。换汇时 IBKR 另收的手续费（通常每笔 USD 2）以前没记，账本因此比报表多几美元现金；现在每笔换汇的美元手续费记一条“其他”（`FX FEE`），下次拉取自动补上。港币等非美元的入金、出金本身仍不记，只记换成美元的那笔。
+2026-12-16 起（测试报告 BUG-07/08）：“定时任务”一行只看主机 crontab，手动拉取不算，从没运行过时红字提示检查 crontab；“最近一次拉取（含手动）”另起一行。把美元换成其他货币记为一笔负的入金（以前只记警告，账本因此多出 IBKR 已经没有的现金），Transfers 里的现金和股票转入转出也入账。读到但记不了的记录（非美元、缺金额等）在这里列出“有 N 条记录没有入账”，对账不一致时先看这里。2026-12-17 起每条写成“日期 · 类型和代码 · 金额 币种 · 原因”，没有编号或日期的公司行动（例如零碎的送股）也列出来，不再悄悄跳过；Flex Query 里没有勾 Transfers 或 Corporate Actions 时也作为一条列出（这样转入的零碎股、转出的现金账本看不到，去 IBKR → Flex Queries 把这两节加上）。换汇时 IBKR 另收的手续费（通常每笔 USD 2）以前没记，账本因此比报表多几美元现金；现在每笔换汇的美元手续费记一条“其他”（`FX FEE`），下次拉取自动补上。港币等非美元的入金、出金本身仍不记，只记换成美元的那笔。
 
 #### 嘉信导入 {#schwab-import}
 
@@ -394,12 +394,12 @@ IBKR Flex 令牌、Query ID、到期日（加密保存，页面只显示后四�
 
 Tiingo（选 Starter 或 Power 计划）、Alpha Vantage、Finnhub 的 key，用 AES-256-GCM 加密存进 MongoDB，保存、更换、删除都要输密码并写操作记录。“测试连接”用应用实际会用的 key。
 
-- **Finnhub 也能在这里保存**（2026-12-13 起；之前只能写在服务器 `.env`）。用哪个 key：**你在这里保存的 → 服务器 `.env` 的 `FINNHUB_API_KEYS` / `FINNHUB_API_KEY`（后备）→ 没有**。没有登录用户的调用（路由器定时任务、报价缓存的后台刷新）用站长保存的 key，没有再用 `.env`。保存或删除后立刻生效。测试用 `GET /quote?symbol=AAPL`：401/403 = key 无效，429 = 额度用完。`.env` 里的 Finnhub 变量现在是可选的。
+- **Finnhub 也能在这里保存**（2026-12-13 起；之前只能写在服务器 `.env`）。用哪个 key：**你在这里保存的 → 服务器 `.env` 的 `FINNHUB_API_KEYS` / `FINNHUB_API_KEY`（后备）→ 没有**。没有登录用户的调用（定时任务、报价缓存的后台刷新）用站长保存的 key，没有再用 `.env`。保存或删除后立刻生效。测试用 `GET /quote?symbol=AAPL`：401/403 = key 无效，429 = 额度用完。`.env` 里的 Finnhub 变量现在是可选的。
 - **立即拉取**（每家一个，紧挨“删除”；不碰密钥，所以不用输密码；同一家 60 秒内只能点一次；没有 key 时是灰的；每次点击写一条“最近操作”）：
 
 | 数据源 | 做什么 | 限制 |
 |---|---|---|
-| Tiingo | 立刻跑一次日线补齐（和路由器每天调用 `/api/market/sync-bars` 是同一个函数，同时只跑一个）。**只有本实例的所有者能点**（`OWNER_EMAIL`，没设时是最早注册的账户）：它用服务器的 Tiingo key、补的是所有已存代码，别的账户点了提示“只有所有者能手动补齐日线” | 请求预算照旧：Starter 每次 20 个，Power 每次最多等于存储上限（默认 6,000 个）；结果显示更新、新增、失败、还剩几个下次补、用掉几次请求，失败原因用数据源状态里的说法 |
+| Tiingo | 立刻跑一次日线补齐（和定时任务每天调用 `/api/market/sync-bars` 是同一个函数，同时只跑一个）。**只有本实例的所有者能点**（`OWNER_EMAIL`，没设时是最早注册的账户）：它用服务器的 Tiingo key、补的是所有已存代码，别的账户点了提示“只有所有者能手动补齐日线” | 请求预算照旧：Starter 每次 20 个，Power 每次最多等于存储上限（默认 6,000 个）；结果显示更新、新增、失败、还剩几个下次补、用掉几次请求，失败原因用数据源状态里的说法 |
 | Alpha Vantage | 对**篮子和持仓里的 ETF** 跳过 7 天缓存重取 ETF 资料（持仓、费率、行业） | 免费 key 每天 25 次：每次点击最多 5 个；按钮旁显示“今天本系统已用 x/25”（按纽约日期归零，服务器重启后从 0 计），用满后按钮变灰 |
 | Finnhub | 清掉自选和持仓代码的报价缓存并重取（走原来的请求队列） | 一次最多 60 个代码；结果显示“刷新了 N 个报价” |
 
@@ -465,7 +465,7 @@ SEC 要求每个自动访问 EDGAR 的程序注明联系人。事件采集会把
 | 250 | 98.01% | −0.020% | 0.014 个百分点 |
 | **500（选中）** | 98.13% | −0.020% | 0.007 个百分点 |
 
-- **路由器复核**（2026-12-11，用路由器上存的日线：QQQ 2016-12-05 至 2026-12-10，2457 个交易日），结论相同，选 500：
+- **部署环境复核**（2026-12-11，用部署环境里存的日线：QQQ 2016-12-05 至 2026-12-10，2457 个交易日），结论相同，选 500：
 
 | 窗口 | 当天成交率 | 成交价对开盘（平均） | 加价每周变化 |
 |---|---|---|---|
@@ -474,9 +474,9 @@ SEC 要求每个自动访问 EDGAR 的程序注明联系人。事件采集会把
 | 250 | 97.96% | −0.020% | 0.015 个百分点 |
 | **500（选中）** | 98.09% | −0.021% | 0.009 个百分点 |
 
-- **生效**：2026-12-14 起的买入日用 500，之前的买入日（回放、周期复盘）仍用 60。这是下单规则的改动，所以复盘协议升到版本 2，周期复盘按窗口分开汇总。QQQI 的回测在路由器上跑：`docker exec openstock node scripts/markup-window-check.mjs QQQI QQQ`（先输出 QQQI，再输出 QQQ）。2026-12-11 第一次在路由器上跑时脚本有个错：不带 `--csv` 时会漏掉第一个代码，所以只输出了 QQQ；#99 已修。修好之前的镜像上要写成 `QQQI QQQI`。
+- **生效**：2026-12-14 起的买入日用 500，之前的买入日（回放、周期复盘）仍用 60。这是下单规则的改动，所以复盘协议升到版本 2，周期复盘按窗口分开汇总。QQQI 的回测在部署环境里跑：`docker exec openstock node scripts/markup-window-check.mjs QQQI QQQ`（先输出 QQQI，再输出 QQQ）。2026-12-11 第一次在部署环境里跑时脚本有个错：不带 `--csv` 时会漏掉第一个代码，所以只输出了 QQQ；#99 已修。修好之前的镜像上要写成 `QQQI QQQI`。
 
-- **QQQI**（路由器日线 2024-01-30 至 2026-12-10，659 个交易日，历史不到 3 年，只作参考），也选 500：
+- **QQQI**（部署环境里的日线 2024-01-30 至 2026-12-10，659 个交易日，历史不到 3 年，只作参考），也选 500：
 
 | 窗口 | 当天成交率 | 成交价对开盘（平均） | 加价每周变化 |
 |---|---|---|---|
@@ -762,8 +762,8 @@ SEC 要求每个自动访问 EDGAR 的程序注明联系人。事件采集会把
 | 买入当天的 IEX 均价（R56，一个数） | 不存（没有） | 存 | 只存算好的均价，不存分钟线 | 有买入成交的那天收盘后算一次 |
 | 账本（成交、现金流水、对账）和设置 | 存 | 存 | MongoDB | 导入或保存时 |
 
-- Power 的上限默认 6,000 个（够放标普 500、罗素 2000、纳指 100 和自选），可以用路由器 `.env` 的 `TIINGO_MAX_STORED` 改（只对 Power 生效，范围 30–20,000，超出取边界）。新代码一次性回补 10 年时按每小时 8,000 次封顶排队，一次 `sync-bars` 就能补完；数据源状态里的“存储占用”显示日线行数、数据和索引大小，超过 3 GB 时提示检查路由器磁盘。存到几千个代码后建议把 `.env` 的 `MONGO_CACHE_GB` 调到 0.5–1、`MONGO_MEM_LIMIT` 调到 1–1.5g。
-- 日线每行带当天的成交量 `volume` 和拆股调整后的 `adjVolume`（R71）。R71 之前存的行没有成交量：每天的 `sync-bars` 先把日线补到最新，再用这次剩下的请求给这些代码补成交量，每个代码一次请求（重新取一遍它的历史），只写 `volume`、`adjVolume`，收盘价、复权价、分红、拆股和取数时间都不动，也不加行。补完的代码在 `market_bar_status.volumeFilledAt` 记一笔，中断（每小时封顶、重启）后从没补完的继续。想一次补完可以在路由器上跑 `docker exec openstock node scripts/backfill-volume.mjs`：它反复调用 `sync-bars`，碰到每小时封顶就等 10 分钟再继续，随时可以停、再跑接着补。
+- Power 的上限默认 6,000 个（够放标普 500、罗素 2000、纳指 100 和自选），可以用 `.env` 的 `TIINGO_MAX_STORED` 改（只对 Power 生效，范围 30–20,000，超出取边界）。新代码一次性回补 10 年时按每小时 8,000 次封顶排队，一次 `sync-bars` 就能补完；数据源状态里的“存储占用”显示日线行数、数据和索引大小，超过 3 GB 时提示检查主机磁盘。存到几千个代码后建议把 `.env` 的 `MONGO_CACHE_GB` 调到 0.5–1、`MONGO_MEM_LIMIT` 调到 1–1.5g。
+- 日线每行带当天的成交量 `volume` 和拆股调整后的 `adjVolume`（R71）。R71 之前存的行没有成交量：每天的 `sync-bars` 先把日线补到最新，再用这次剩下的请求给这些代码补成交量，每个代码一次请求（重新取一遍它的历史），只写 `volume`、`adjVolume`，收盘价、复权价、分红、拆股和取数时间都不动，也不加行。补完的代码在 `market_bar_status.volumeFilledAt` 记一笔，中断（每小时封顶、重启）后从没补完的继续。想一次补完可以在主机上跑 `docker exec openstock node scripts/backfill-volume.mjs`：它反复调用 `sync-bars`，碰到每小时封顶就等 10 分钟再继续，随时可以停、再跑接着补。
 - 看盘页[多图](#lots-of-charts)选指数成分或 ETF 持仓作来源时，算作“查过”：Power 下这些代码第一次选时存下（同样受 6,000 上限，超过的不存、一直显示“回填中”）；Starter 下这类来源不能选。
 - 切换计划后已存的日线不删（降到 Starter 时多出来的代码标“停更”）。
 - Power 下查过的代码如果 Tiingo 根本没有日线（打错的代码、已退市或非美股），第一次取不到就移出存储名单，不占存储名额，也不在每天的后台补齐里反复请求。
@@ -789,7 +789,7 @@ Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个�
 
 部署时设 `NEXT_PUBLIC_OPENSTOCK_DATA_MODE=realtime` 才会出现“实时 · 15 秒”（每 15 秒轮询），默认 `cached` 不会。
 
-定时任务（[定时任务](#cron)）的“上次运行时间”显示在账本 → 自动拉取的副标题和 Profile → 数据源状态 → 日线补齐：App 自己不知道路由器 crontab 有没有按时跑，所以只显示上次运行的时间；超过 26 小时没跑时红字提示“检查路由器 crontab”。这里只算 crontab 的调用：Profile 的“立即拉取”、账本的“立即同步”和上传 XML 都不算，所以手动点过也不会把停掉的 crontab 遮住。IBKR 这一行从部署后 crontab 第一次跑起开始记，在那之前显示“还没跑过”。
+定时任务（[定时任务](#cron)）的“上次运行时间”显示在账本 → 自动拉取的副标题和 Profile → 数据源状态 → 日线补齐：App 自己不知道主机 crontab 有没有按时跑，所以只显示上次运行的时间；超过 26 小时没跑时红字提示“检查 crontab”。这里只算 crontab 的调用：Profile 的“立即拉取”、账本的“立即同步”和上传 XML 都不算，所以手动点过也不会把停掉的 crontab 遮住。IBKR 这一行从部署后 crontab 第一次跑起开始记，在那之前显示“还没跑过”。
 
 ### MongoDB 集合 {#collections}
 
@@ -819,12 +819,12 @@ Tiingo（主）、Finnhub（备用）、Alpha Vantage（只用 ETF 持仓和个�
 
 ### 定时任务 {#cron}
 
-路由器 crontab 两条（新加坡时间），都用 `.env` 里的 `CRON_SECRET` 调用接口：
+主机 crontab 两条，都用 `.env` 里的 `CRON_SECRET` 调用接口：
 
-- `ibkr-sync.sh`：每天 09:00，`POST /api/ledger/ibkr-sync`，拉 IBKR Flex 最近 30 天。
-- `sync-bars.sh`：每天 09:30（2026-12-13 从 06:00 改来：Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST；06:00 新加坡时间在冬令时只是美东 17:00，太早。09:30 = 美东 20:30 / 夏令时 21:30），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码，再用剩下的请求给 R71 之前存的日线补成交量（Starter 每次最多 20 个请求，Power 每次最多等于存储上限，默认 6,000 个）。日志多两个数：`volumeFilled`（这次补好的代码）和 `volumeRemaining`（还没补的）。
-- `sync-bars.sh`：每天 09:30（2026-12-13 从 06:00 改来：Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST；06:00 新加坡时间在冬令时只是美东 17:00，太早。09:30 = 美东 20:30 / 夏令时 21:30），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码（Starter 每次最多 20 个请求，Power 每次最多等于存储上限，默认 6,000 个）；接着在后台更新多图的统计表 `market_period_stats`（日志里是 `[period-stats]`，接口不等它算完就返回）。
-- 另外 `backup-mongo.sh` 每天 03:00 备份 MongoDB，`restore-check.sh` 做恢复演练（见 README 的“定时任务和备份”）。
+- `ibkr-sync.sh`：每天美股收盘后，`POST /api/ledger/ibkr-sync`，拉 IBKR Flex 最近 30 天。
+- `sync-bars.sh`：每天美东 20:00 之后（Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码，再用剩下的请求给 R71 之前存的日线补成交量（Starter 每次最多 20 个请求，Power 每次最多等于存储上限，默认 6,000 个）。日志多两个数：`volumeFilled`（这次补好的代码）和 `volumeRemaining`（还没补的）。
+- `sync-bars.sh`：每天美东 20:00 之后（Tiingo 文档说大多数日线 17:30 EST 可用，交易所更正最晚到 20:00 EST），`POST /api/market/sync-bars`，按[存储规则](#data-storage)更新所有已存代码（Starter 每次最多 20 个请求，Power 每次最多等于存储上限，默认 6,000 个）；接着在后台更新多图的统计表 `market_period_stats`（日志里是 `[period-stats]`，接口不等它算完就返回）。
+- 另外 `backup-mongo.sh` 每天备份 MongoDB，`restore-check.sh` 做恢复演练（见 README 的“定时任务和备份”）。
 
 ### 密钥怎么存 {#secrets}
 
@@ -855,7 +855,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 ### 部署 {#dev-deploy}
 
-推送到 `strip-marketing` → GitHub Actions 先跑类型检查、lint、测试、构建 → 通过后构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/keel:latest`（同一个镜像也推送到改名前的 `ghcr.io/ys123/openstock`，标签相同，所以没改 compose 的路由器也能更新；建议还是把 `image:` 换成新名字。容器名和数据库名不变。构建时传入 `GIT_SHA`，本页顶部显示版本号和 git 短哈希）→ 路由器上 `docker compose pull && docker compose up -d`。拉完后核对版本：`docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' openstock` 应等于 `strip-marketing` 最新提交，或看本页顶部的短哈希；对不上说明 compose 拉的不是最新镜像。compose 目录 `/mnt/nvme0n1p1/openstock`，容器 `openstock` 和 `openstock-mongodb`。
+推送到 `strip-marketing` → GitHub Actions 先跑类型检查、lint、测试、构建 → 通过后构建 `linux/arm64` 镜像，发布为 `ghcr.io/ys123/keel:latest`（同一个镜像也推送到改名前的 `ghcr.io/ys123/openstock`，标签相同，所以没改 compose 的旧部署也能更新；建议还是把 `image:` 换成新名字。容器名和数据库名不变。构建时传入 `GIT_SHA`，本页顶部显示版本号和 git 短哈希）→ 部署主机上 `docker compose pull && docker compose up -d`。拉完后核对版本：`docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' openstock` 应等于 `strip-marketing` 最新提交，或看本页顶部的短哈希；对不上说明 compose 拉的不是最新镜像。容器名 `openstock` 不变。
 
 ### 环境变量 {#dev-env}
 
@@ -903,14 +903,14 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 - **2026-12-16**：**搜索股票恢复原版**：搜索框直接调用 Server Action 问 Finnhub（这是“读取不用 Server Action”的唯一例外，只在打开的搜索框里打字时发生）；侧栏“关注中”每行改矮。中文界面里 Profile 统一叫“个人资料”，Portfolio 保留英文。
 - **2026-12-17**：**正式叫 Keel**，个人资料底部“基于 OpenStock · AGPL-3.0 · 源代码”的署名保留（开源协议要求）；地板阶梯**不足 1 股的档并入相邻上一档**（现行规则不变，只改标签和说明）；决策图上“过去一年波动下 90% 的 4 周范围”阴影**保持不变**；Profile 里的 “Portfolio” 照 2026-12-16 的决定保留英文；规则变更记录里的备注是用户自己写的，系统不生成价格判断。
-- **2026-12-16**：**看盘页全部放开**：指标图层、画线、多图、全屏、多周期和季节性都做，但**只在看盘页**（`/market` 和个股页的看盘视图）；**决策图不变**（一个像素都不改）；仍然**不做**价格提醒、推送、下单入口（下单卡、限价、下单链接）和订单流 / Level 2。季节性只作参考，不用于择时。Tiingo Power 存储上限默认 **6,000** 个代码（路由器 `.env` 的 `TIINGO_MAX_STORED` 可改，见[数据存储规则](#data-storage)）。
+- **2026-12-16**：**看盘页全部放开**：指标图层、画线、多图、全屏、多周期和季节性都做，但**只在看盘页**（`/market` 和个股页的看盘视图）；**决策图不变**（一个像素都不改）；仍然**不做**价格提醒、推送、下单入口（下单卡、限价、下单链接）和订单流 / Level 2。季节性只作参考，不用于择时。Tiingo Power 存储上限默认 **6,000** 个代码（`.env` 的 `TIINGO_MAX_STORED` 可改，见[数据存储规则](#data-storage)）。
 
 ### 不做 {#decisions-dont}
 
 - **永远不做**：价格预测、择时信号、技术指标、情绪信号、LLM 选股、卖出按钮、自动下单（IBKR 自动下单只是需求文档附录 A 的可选项）；看盘的分时异动、价格提醒、社区情绪或人气榜、期权、图上下单。
 - **2026-12-04**：不部署到 Cloudflare（构建依赖已删）。
 - **2026-12-06**：第四批草稿里的 R19 按用户要求删除。
-- **2026-12-10**：docker-compose 端口**不**改成只绑内网地址 `192.168.100.1`。
+- **2026-12-10**：docker-compose 端口**不**改成只绑某个内网地址。
 - **2026-12-10**：**不做**局域网 HTTPS（自签名 Caddy）。
 - **2026-12-10**：**不做** IBKR 令牌表单在 HTTP 下禁用；Profile 里现有的 HTTP 警告保持原样，不加也不删。
 - **2026-12-10**：**R48（QQQI vs QQQ 对照）不要**，编号作废，不要实现，也不要再提。
@@ -931,9 +931,9 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 
 | 批次 | 内容 | PR |
 |---|---|---|
-| README 重写和英文版（2026-12-18） | README 按第一次来的访客重写：开头讲清是什么、给谁用、配看盘截图，接着一周怎么用、功能、通用的 Docker 部署（不再写具体主机和路径）、文档链接；新增英文版 `README.en.md`，两个文件顶部加“中文 \| English”切换，中文仍是默认。开发命令、PR 规则、CI 和镜像、维护脚本、改名后保留旧名的清单挪到新文件 `CONTRIBUTING.md`（中英双语）。应用本身不变 | #135 |
+| README 重写和英文版（2026-12-18） | README 按第一次来的访客重写：开头讲清是什么、给谁用、配看盘截图，接着一周怎么用、功能、通用的 Docker 部署（不再写具体主机和路径）、文档链接；新增英文版 `README.en.md`，两个文件顶部加“中文 \| English”切换，中文仍是默认。开发命令、PR 规则、CI 和镜像、维护脚本、改名后保留旧名的清单挪到新文件 `CONTRIBUTING.md`（中英双语）。应用本身不变；README 加一张“人生 K 线”配图（`public/assets/images/life-kline.webp`，已去掉照片元数据）。本说明、`API_DOCS.md` 去掉路由器型号、主机路径、内网地址和所在时区，改成通用说法 | #135 |
 | 测试报告修复（2026-12-17） | 按 2026-12-17 测试报告：下单卡读到投资策略之前规则行只写“正在读取投资策略…”，读失败红字提示，不再闪现默认的“单笔限价 · 整股”，策略和订单设置同时读（N-3）；阶梯档位标签写实际占比，“并入”说明写清哪档并到哪档，规则本身不变（N-1）；IBKR 换汇手续费入账（账本比报表多出的现金）、未入账记录写日期、金额、币种和原因，公司行动不再悄悄跳过，Flex Query 缺 Transfers / Corporate Actions 时提示（BUG-08）；多图加载占位块（N-7）；复盘协议表手机上竖排（N-8）；本说明“Cash Position”改为“现金”；“用户做过的决定”加 2026-12-17 一条 | #131 |
-| 镜像同步到旧名（2026-12-17） | 改名 Keel（#116）后镜像只发布到 `ghcr.io/ys123/keel`，路由器 compose 还在拉 `ghcr.io/ys123/openstock:latest`，停在改名前，所以第十一批没装上，`scripts/backfill-volume.mjs` 报 `Cannot find module`。现在每次构建同时把同一个镜像推到旧名；[部署](#dev-deploy)加了核对版本的命令 | 本 PR |
+| 镜像同步到旧名（2026-12-17） | 改名 Keel（#116）后镜像只发布到 `ghcr.io/ys123/keel`，已有部署的 compose 还在拉 `ghcr.io/ys123/openstock:latest`，停在改名前，所以第十一批没装上，`scripts/backfill-volume.mjs` 报 `Cannot find module`。现在每次构建同时把同一个镜像推到旧名；[部署](#dev-deploy)加了核对版本的命令 | 本 PR |
 | 第十一批审查（2026-12-16） | 多图：算不出统计的代码一小时内不再回填，页面不再一直每 8 秒刷新；额度用完时回填停 5 分钟；补成交量脚本反复调用时统计表不再排长队；全屏时弹框和 ⓘ 在全屏里显示（以前打不开看不见）；刷新看盘页后改动照常记住；数据源页并行读存储用量；基本面图层不再把季度报表整份留在内存；机构持仓在 Alpha Vantage 当天 25 次用完后不再请求（R77 漏合的一处）；Profile 数据源 tab 服务器时间约减半（每个日期只算一次是否过期，存储名单同时读只读一次） | #129 |
 | 第十一批（2026-12-16） | 看盘页全部放开（只在看盘页，决策图不变）：存储上限 6,000（R72）、成交量入库（R71）、一个面板四种[模式](#watch-modes)和全屏（R68）、[指标图层](#watch-layers)（R69）和基本面图层（R76）、[画线和备注](#watch-drawing)（R70）、[测量 / 数据窗口 / 模板 / 标记](#watch-tools)（R79）、[多图](#lots-of-charts)（R73）、比值（R74）、[多周期](#watch-gallery)和[季节性](#seasonality)（R75）、机构与同业（R77）、打磨（R80）；本说明看盘一节重写、“用户做过的决定”加一条（R78） | #114–#128 |
 | 第十一批 R80（2026-12-16） | 看盘页打磨：每个图层的 (i) 和[公式](#formula-watch-layers)；[快捷键一览](#watch-shortcuts)（`?`）；图下说明合成一行；副标题进 (i)；“最近看过”收进搜索框；窄屏抽屉和“画线”按钮；地址栏还原视图，看盘备注可“打开当时的视图”；说明里加 6 张截图（`scripts/guide-screenshots.mjs`）；修多图区间（3 年、10 年等）存不住的问题 | #127 |
@@ -949,7 +949,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 | 第十一批 R71（2026-12-16） | 日线成交量入库：`market_daily_bars` 加 `volume`、`adjVolume`；`sync-bars` 用剩下的请求给旧日线补量，只写量、可断点续跑，一次补完用 `scripts/backfill-volume.mjs`；图表的点带成交量（拆股换算），周线 / 月线为区间之和；1 天 IEX 视图仍不显示成交量（[成交量](#market-volume)） | #120 |
 | 第十一批 R72（2026-12-16） | Tiingo Power 存储上限默认 6,000（`.env` 的 `TIINGO_MAX_STORED` 可改，30–20,000）；新代码回补按每小时封顶排队，一次补完；数据源状态加“存储占用”（[数据存储规则](#data-storage)） | #114 |
 | 项目改名 Keel（2026-12-16） | 仓库已脱离 OpenStock 的 fork 网络，改名 `ys123/keel`；README 开头按新名字 Keel 重写（做什么、不做什么、来历），致谢一节注明最初基于 OpenStock（AGPL-3.0）；界面标题、侧栏和登录页换成 Keel 标志（`components/brand/KeelLogo.tsx`、`app/icon.svg`），登录页去掉上游作者的推荐语；`package.json` 名字、镜像名改为 `ghcr.io/ys123/keel`、源代码链接改为 `github.com/ys123/keel`。容器名、数据库名和 `.env` 变量名不变（[部署](#dev-deploy)） | #116 |
-| 测试报告修复（2026-12-16） | 按 2026-12-15 测试报告：`/api/background` 在路由器上全部 403（来源校验拿服务器监听地址 0.0.0.0 比，现在和浏览器的 Host 比，`ALLOWED_ORIGINS` 可加）；下单卡读不到策略时不出卡、手填价偏离 ±10% 要确认、金额校验、清空后清掉图上限价；搜索恢复原版并区分失败和没结果；限价净效果只算计划内且在限价内的成交；窗口说明带日期；IBKR 定时任务和手动拉取分开、换汇出和转账入账、未入账记录可见；不存在的代码 404；时间统一新加坡时间；页面标题；看盘图骨架；移动端标签和表头；中文用词；关注中行高；`scripts/e2e-test-report.ts` | #115 |
+| 测试报告修复（2026-12-16） | 按 2026-12-15 测试报告：`/api/background` 在部署环境里全部 403（来源校验拿服务器监听地址 0.0.0.0 比，现在和浏览器的 Host 比，`ALLOWED_ORIGINS` 可加）；下单卡读不到策略时不出卡、手填价偏离 ±10% 要确认、金额校验、清空后清掉图上限价；搜索恢复原版并区分失败和没结果；限价净效果只算计划内且在限价内的成交；窗口说明带日期；IBKR 定时任务和手动拉取分开、换汇出和转账入账、未入账记录可见；不存在的代码 404；页面时间统一一个时区；页面标题；看盘图骨架；移动端标签和表头；中文用词；关注中行高；`scripts/e2e-test-report.ts` | #115 |
 | 点击无反应修复（2026-12-13） | 页面自己发起的读取和计数不再用 Server Action（[原因](#nav-hang)）；账本 Portfolio 卡片在页面内切换，修卡片边框被裁；Profile tab 切换立即显示骨架、等待时不锁页面；Portfolio 数据来源锁定时显示“已锁定”和原因；“用途”“数据来源”“Cash Position”“持仓”“亏损预算”“失效条件”“总回报”的长说明收进 ⓘ；数据源 tab 改为上下排列；`npm run e2e:clicks` | #113 |
 | 第十批审查（2026-12-13） | 修复：“立即拉取”的 `etfsToRefresh` 不再从浏览器可调（能读别的账户的篮子和持仓）；Tiingo 立即拉取只给所有者；手动拉取不再算作 crontab 的“上次运行”；Portfolio 全删后不再自动建回；删除 IBKR 报表写入的 Portfolio 一律拦下；删嘉信时一并删旧导入；持仓对目标权重只看 ETF Portfolio（以前没有 ETF Portfolio 时会拿股票账户去比）；CSV 导出的公式注入；Finnhub key 缓存定期清理 | #112 |
 | IBKR 对账修复（2026-12-13） | Flex 文件里有多个报表时只取每个账户最新的那个作期末持仓和现金（以前全加起来，对账一直“不一致”）；只读诊断脚本 `scripts/ibkr-statement-debug.mjs`（[对账](#reconcile)） | #111 |
@@ -965,7 +965,7 @@ npm run e2e:screens    # 构建后用演示数据截图到 screens/
 | 第十批 R64（2026-12-13） | 刷新说明按实际来源显示（[刷新说明](#data-freshness)）；定时任务显示上次运行时间，超过 26 小时警告；日线补齐 crontab 改到 09:30 | #101 |
 | 提示框文字修复（2026-12-13） | 所有 ⓘ 弹出框的字原来几乎看不见（用了背景色当字色），改成亮白字、加深边框；测试防止再用背景色当字色 | #100 |
 | 第九批审查（2026-12-11） | 查过但没有日线的代码移出存储名单；IEX 均价请求失败不再记死；账本页不等 Tiingo；不入库代码取够限价窗口的日线；复盘页、账本页并行读取 | #98 |
-| 限价窗口路由器复核（2026-12-11） | 用路由器日线重跑 QQQ 回测，结论仍是 500（[回测](#formula-markup-window)）；QQQI 也选 500；修回测脚本漏读第一个代码的错 | #99 |
+| 限价窗口部署环境复核（2026-12-11） | 用部署环境里的日线重跑 QQQ 回测，结论仍是 500（[回测](#formula-markup-window)）；QQQI 也选 500；修回测脚本漏读第一个代码的错 | #99 |
 | 第九批（2026-12-11） | Tiingo 存储两条规则（R54）、说明收进图标（R51）、页面重排（R52）、[限价窗口回测](#markup-window)（R55，窗口改为 500）、[成交质量复盘](#fill-quality)（R56）、[加新 ETF 前体检](#etf-precheck)（R57）、使用说明 `/guide`（R53） | #91–#97 |
 | 第八批（2026-12-10，合并 2026-12-11） | CI、镜像瘦身、依赖升级、路由保护和响应头；周期复盘、XIRR、实际预扣、复盘协议、现金闲置；不出卡护栏、对账闭环；测试；README（#81、#82 关闭未合并） | #75–#90 |
 | 第七批（2026-12-09） | 自研图表替换 TradingView；决策图和看盘页；侧栏恢复（#73） | #67–#74 |

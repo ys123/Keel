@@ -37,6 +37,11 @@
 
 **刻意不做**：价格预测、择时信号、卖出按钮、自动下单、提醒和推送。Keel 只帮你按自己的规则执行和检验，不替你判断该不该买。
 
+<p align="center">
+  <img src="public/assets/images/life-kline.webp" alt="把人生画成一张 K 线图：出生、高考、毕业、28 岁、结婚买车买房、有了孩子、60 岁、孩子结婚、80 岁，一辈子平盘收场" width="720">
+  <br><sub>人生的 K 线也是有涨有跌。Keel 不猜下一根往哪走，只帮你每周按计划买一笔、把账记清。</sub>
+</p>
+
 ## 部署
 
 需要 Docker 和 Docker Compose。预构建镜像 `ghcr.io/ys123/keel` 只有 `linux/arm64`；在 x86 机器上请用仓库里的 Dockerfile 自己构建。

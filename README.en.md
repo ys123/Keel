@@ -37,6 +37,11 @@ It's a single-user web app you deploy with Docker on your own server, NAS or any
 
 **Deliberately left out**: price prediction, market-timing signals, a sell button, automatic order placement, alerts and push notifications. Keel helps you follow and test your own rules; it doesn't decide for you whether to buy.
 
+<p align="center">
+  <img src="public/assets/images/life-kline.webp" alt="A life drawn as a candlestick chart: birth, college entrance exam, graduation, age 28, marriage, buying a car and a home, having a child, age 60, the child's wedding, age 80, ending flat" width="720">
+  <br><sub>A life as a candlestick chart (in Chinese): birth, exams, graduation, marriage, a car, a home, kids, retirement, ending "flat for the day". Keel doesn't guess the next candle; it just helps you buy on plan each week and keep the books straight.</sub>
+</p>
+
 ## Deployment
 
 You need Docker and Docker Compose. The prebuilt image `ghcr.io/ys123/keel` is `linux/arm64` only; on x86, build from the Dockerfile in the repo.
