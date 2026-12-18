@@ -14,7 +14,7 @@ import { WHEN_FORMAT } from '@/lib/display-time';
 
 type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeof uploadIbkrXml>>;
 
-// The IBKR pull on /ledger and Profile (R10): when it last ran and how, "Pull now", and (on /ledger) a one-time upload
+// The IBKR pull on Profile (R10): when it last ran and how, "Pull now" (once connected), and (with `upload`) a one-time upload
 // of history XML exported from Client Portal. A Cash Transactions type the parser doesn't know stops the whole batch;
 // it is listed here to classify, then the same pull or file runs again.
 const NOT_FLEX_KINDS = ['csv', 'html', 'empty', 'xml-no-statement', 'text'] as const;

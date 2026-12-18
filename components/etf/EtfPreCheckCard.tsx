@@ -25,7 +25,7 @@ function Underwater({ rows, symbol, reference, label }: { rows: NonNullable<EtfP
     const y = (v: number) => UW.t + (v / lo) * (UW.h - UW.t - UW.b);
     const area = `M${x(0)},${y(0)}${rows.map((r, k) => `L${x(k).toFixed(1)},${y(r.dd).toFixed(1)}`).join('')}L${x(rows.length - 1)},${y(0)}Z`;
     const refPts = rows.map((r, k) => (r.ref === null ? null : `${x(k).toFixed(1)},${y(r.ref).toFixed(1)}`)).filter(Boolean);
-    const ticks = [0, lo / 2, lo].map((v) => Math.round(v));
+    const ticks = [...new Set([0, lo / 2, lo].map((v) => Math.round(v) || 0))];
     return (
         <svg viewBox={`0 0 ${UW.w} ${UW.h}`} className="h-auto w-full" role="img" aria-label={label} data-underwater>
             {ticks.map((v) => (
@@ -61,6 +61,7 @@ export function EtfPreCheckView({ check }: { check: EtfPreCheck }) {
     const d = check.distributions;
     const months = check.distMonths ?? [];
     const maxDist = Math.max(0, ...months.map((m) => m.amount));
+    const top = Math.max(1, ...check.common.map((x) => Math.max(x.newWeight, x.basketWeight)));
     const ddScale = Math.max(1, ...[check.drawdown, check.referenceDrawdown].flatMap((r) => [r?.lastYear?.maxDrawdownPct ?? 0, r?.all?.maxDrawdownPct ?? 0]).map(Math.abs));
     const ddBar = (label: string, rows: DrawdownRows | null, color: string) => rows && (
         <div className="grid grid-cols-[88px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2" key={label}>
@@ -103,7 +104,6 @@ export function EtfPreCheckView({ check }: { check: EtfPreCheck }) {
                                 <div className="flex flex-col gap-1" data-common>
                                     <p className="text-[12px] text-faint">{t('commonList')}</p>
                                     {check.common.map((c) => {
-                                        const top = Math.max(...check.common.map((x) => Math.max(x.newWeight, x.basketWeight)), 1);
                                         return (
                                             <div key={c.key} className="grid grid-cols-[64px_minmax(0,1fr)_44px] items-center gap-2 text-[12px]" title={`${c.name} · ${check.symbol} ${pct(c.newWeight, 2)} · ${c.with} ${pct(c.basketWeight, 2)}`}>
                                                 <span className="truncate">{c.symbol ?? c.name}</span>
