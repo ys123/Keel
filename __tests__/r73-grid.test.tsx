@@ -269,10 +269,10 @@ describe.skipIf(!DB)('grid on the server', () => {
     });
 
     const seedBars = async (symbols: string[], from = '2025-06-02') => {
-        const Bars = marketDailyBarModel(mongoose);
-        for (const [i, s] of symbols.entries()) {
-            await Bars.insertMany(barsFor(i, from).map((b) => ({ ...b, symbol: s, adjClose: b.close, source: 'tiingo', fetchedAt: new Date() })));
-        }
+        // one write for all symbols: 30 sequential inserts of ~400 bars took most of the 5 s test budget on the CI
+        // runner under coverage (B285 timed out at 5,009 ms and its leftover work failed B282 after it)
+        const fetchedAt = new Date();
+        await marketDailyBarModel(mongoose).insertMany(symbols.flatMap((s, i) => barsFor(i, from).map((b) => ({ ...b, symbol: s, adjClose: b.close, source: 'tiingo', fetchedAt }))), { ordered: false });
     };
 
     it('B286: an index source on Starter is refused with the reason', async () => {
@@ -287,7 +287,7 @@ describe.skipIf(!DB)('grid on the server', () => {
         const all = symbolsN(30);
         h.stored = new Set(all);
         await seedBars(all);
-        for (const s of all) await updateSymbolStats(s, [0.3]);
+        await Promise.all(all.map((s) => updateSymbolStats(s, [0.3])));
         h.profile = alphaVantageEtfProfile(avBody(30, 1));
         const spy = vi.spyOn(marketDailyBarModel(mongoose), 'find');
         const p2 = await readGridPage('u1', parseGridQuery({ source: 'qqq', sort: 'ret', dir: 'asc', page: 1 }));
@@ -307,7 +307,7 @@ describe.skipIf(!DB)('grid on the server', () => {
         h.profile = null;
         expect((await readGridPage('u1', parseGridQuery({ source: 'qqq' }))).total).toBe(30);
         spy.mockRestore();
-    });
+    }, 20_000);
 
     it('B282: a new source\'s symbols are stored and filled in the background; ready ones first, the count grows', async () => {
         const all = symbolsN(12);
