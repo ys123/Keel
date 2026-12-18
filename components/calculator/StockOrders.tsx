@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import CopyField from '@/components/calculator/CopyField';
 import OrderNotes, { type NoteLine } from '@/components/calculator/OrderNotes';
 import type { StockOrderCard } from '@/lib/actions/stock-plan.actions';
@@ -35,6 +35,7 @@ export default function StockOrders({ cards }: { cards: StockOrderCard[] }) {
 }
 
 function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) => string }) {
+    const timeZone = useTimeZone() ?? 'UTC';
     const t = useTranslations('StockOrders');
     const s = card.status;
     const head = (
@@ -94,7 +95,7 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
     const stale = !ref || ref.freshness.stale;
     const o = !stale ? orderFor(s.amountCents, ref.closeCents, 'amt', ref.markup) : null;
     const whole = o?.ok ? Math.floor(s.amountCents / o.L) : 0;
-    const sg = marketOpenAt(s.buyDate);
+    const sg = marketOpenAt(s.buyDate, timeZone);
     const notes: NoteLine[] = [
         ref ? { key: 'limit', text: ref.newListing ? t('limitNew', { close: usd(ref.closeCents), date: fmt(ref.date) }) : t('limitRule', { close: usd(ref.closeCents), date: fmt(ref.date), pct: (ref.markup * 100).toFixed(1), gaps: ref.gaps ?? 0, window: ref.window ?? 0 }) } : null,
         o?.ok ? { key: 'whole', text: whole >= 1 ? t('wholeShares', { n: whole, limit: (o.L / 100).toFixed(2) }) : t('noWholeShare') } : null,

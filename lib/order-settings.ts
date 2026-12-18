@@ -94,7 +94,7 @@ export function marketOpenInstant(date: string): { at: Date; summer: boolean } {
 }
 
 /** Wall-clock time in `timeZone` when the New York regular session opens (09:30 ET) on `date`. */
-export function marketOpenAt(date: string, timeZone = 'Asia/Singapore'): { date: string; time: string; summer: boolean } {
+export function marketOpenAt(date: string, timeZone: string): { date: string; time: string; summer: boolean } {
     const { at, summer } = marketOpenInstant(date);
     const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
         .formatToParts(at).map((x) => [x.type, x.value]));

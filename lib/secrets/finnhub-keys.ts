@@ -1,7 +1,7 @@
 import 'server-only';
 // R61: which Finnhub key(s) a request uses. Same order as Tiingo: the signed-in user's key saved in Profile → the server's
 // .env pool (FINNHUB_API_KEYS, comma-separated, or FINNHUB_API_KEY / NEXT_PUBLIC_FINNHUB_API_KEY) → none. A call with no
-// signed-in user (the router's jobs, a shared-cache refresh after the response) uses the instance owner's saved key, else
+// signed-in user (the scheduled jobs, a shared-cache refresh after the response) uses the instance owner's saved key, else
 // the .env pool. Responses stay cached by URL for everyone (market data doesn't depend on the key).
 // Kept a minute in memory per user, so a page of 50 quotes doesn't decrypt 50 times; saving or deleting the key clears it.
 

@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-// The server-side secret for scheduled calls (R10: the router's crontab; later the agent's /api/agent/run).
+// The server-side secret for scheduled calls (R10: the host's crontab; later the agent's /api/agent/run).
 // Sent as "x-cron-secret: <secret>" or "Authorization: Bearer <secret>". No secret configured = every call refused.
 export const MIN_CRON_SECRET_LENGTH = 16;
 

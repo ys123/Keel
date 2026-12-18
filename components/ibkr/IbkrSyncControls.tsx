@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations, useTimeZone } from 'next-intl';
 import { toast } from 'sonner';
 import { RefreshCw, Upload } from 'lucide-react';
 import { uploadIbkrXml, type IbkrStatus } from '@/lib/actions/ibkr.actions';
@@ -10,7 +10,7 @@ import { setActionRule } from '@/lib/actions/ledger.actions';
 import { ibkrRuleKey } from '@/lib/ibkr/parse';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
 import { syncIbkrNow } from '@/lib/background/client';
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { whenFormat } from '@/lib/display-time';
 
 type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeof uploadIbkrXml>>;
 
@@ -21,12 +21,13 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
     const t = useTranslations('Ibkr');
     const tl = useTranslations('LedgerPage');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const router = useRouter();
     const input = useRef<HTMLInputElement>(null);
     const [busy, setBusy] = useState(false);
     const [file, setFile] = useState<{ name: string; text: string } | null>(null);
     const [paused, setPaused] = useState(status.paused);
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
 
     const show = (r: Result) => {
         if (r.ok) {

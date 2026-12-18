@@ -2,14 +2,14 @@
 
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations, useTimeZone } from 'next-intl';
 import { toast } from 'sonner';
 import { proposeStockPlan, saveReasonCard, type StockPanel } from '@/lib/actions/stock-plan.actions';
 import { DEFAULT_CHECKLIST_KEYS, DEFAULT_TOTAL_BUYS, MAX_TOTAL_BUYS, MIN_TOTAL_BUYS, mentionsPrice, weekStart } from '@/lib/stock-plan';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { cn } from '@/lib/utils';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { whenFormat } from '@/lib/display-time';
 
 const usd = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const input = 'h-8 rounded-md border border-input bg-transparent px-2';
@@ -24,6 +24,7 @@ export type StockPlanTarget = Pick<StockPanel, 'symbol' | 'plan' | 'pending' | '
 export function PlanForm({ panel }: { panel: StockPlanTarget }) {
     const t = useTranslations('StockPlan');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const router = useRouter();
     const plan = panel.plan;
     const [budget, setBudget] = useState(plan ? String(plan.lossBudgetCents / 100) : '');
@@ -31,7 +32,7 @@ export function PlanForm({ panel }: { panel: StockPlanTarget }) {
     const [start, setStart] = useState(plan?.startWeek ?? weekStart(nowInNewYork().date));
     const [reason, setReason] = useState('');
     const [pending, startSave] = useTransition();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const cents = Math.round(Number(budget) * 100);
     const changed = !plan || cents !== plan.lossBudgetCents || buys !== plan.totalBuys || weekStart(start) !== plan.startWeek;
 

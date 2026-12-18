@@ -15,7 +15,7 @@ const SETTING_WRITERS = [
     'proposeStockPlan', 'saveReasonCard',
     'saveApiKey', 'deleteApiKey', 'testApiKey', 'setTiingoPlan',
     'saveIbkrConnection', 'deleteIbkrConnection', 'testIbkrConnection',
-    'setFocusMode', 'setFocusHidesMarket', 'setSecContactEmail',
+    'setFocusMode', 'setFocusHidesMarket', 'setSecContactEmail', 'setDisplayTimeZone',
     'updateProfile', 'changePassword',
     'createPortfolio', 'updatePortfolio', 'archivePortfolio', 'deletePortfolio', // R60: Portfolios are managed in Profile only
 ];

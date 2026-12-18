@@ -2,7 +2,7 @@
 
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
@@ -19,6 +19,7 @@ import { currentCycle, dayOfWeek, fundingDayFor, holidayOn, isTradingDay, nowInN
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
+import { timeZoneLabel } from '@/lib/display-time';
 import { DEFAULT_ORDER_SETTINGS, hasUserInput, marketOpenAt, sanitizeOrderSettings, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
 import { rulesLineState } from '@/lib/rules-line';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
@@ -105,6 +106,7 @@ function useOrderLivePrice(symbol: string): { price: number; source: LiveSource 
 export default function Calculator({ compact = false }: { compact?: boolean }) {
     const t = useTranslations('Calculator');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const [st, setSt] = useState<Settings>(DEFAULTS);
     const [ready, setReady] = useState(false);
     const [ref, setRef] = useState<Record<string, Reference | null | 'loading'>>({});
@@ -341,7 +343,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const boundaryRow = boundary && funding ? (() => {
         const lastAmount = basePlanFor(boundary.lastCycle.key, boundary.lastCycle.dates)[boundary.last]?.amount ?? 0;
         const d1Amount = basePlanFor(boundary.d1Cycle.key, boundary.d1Cycle.dates)[boundary.d1]?.amount ?? 0;
-        const sg = marketOpenAt(boundary.last);
+        const sg = marketOpenAt(boundary.last, timeZone);
         return (
             <BoundaryChoice last={fmt(boundary.last)} d1={fmt(boundary.d1)}
                 lastLabel={t('boundaryLast', { month: fmt(ymd(boundary.lastCycle.year, boundary.lastCycle.month, 1), { month: 'long' }), amount: lastAmount ? usd(lastAmount) : '—' })}
@@ -479,8 +481,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             {!next ? '' : me || over != null ? t('when', { date: fmt(next), index: me?.index ?? '?', count: me?.count ?? cyc!.dates.length }) : t('whenSkip', { date: fmt(next) })}
                         </p>
                         {next && (me || over != null) && (() => {
-                            const sg = marketOpenAt(next);
-                            return <p className="section-sub num">{t('placeBy', { date: fmt(next), time: sg.time, season: sg.summer ? 'summer' : 'winter' })}</p>;
+                            const sg = marketOpenAt(next, timeZone);
+                            return <p className="section-sub num">{t('placeBy', { date: fmt(next), time: sg.time, zone: timeZoneLabel(locale, timeZone), season: sg.summer ? 'summer' : 'winter' })}</p>;
                         })()}
                     </div>
                 </div>

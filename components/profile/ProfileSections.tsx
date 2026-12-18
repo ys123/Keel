@@ -8,6 +8,7 @@ import BrokerConnectionCard, { type LedgerSummary } from '@/components/profile/B
 import DataSourcesCard from '@/components/profile/DataSourcesCard';
 import FocusModeCard from '@/components/profile/FocusModeCard';
 import PolicyCard from '@/components/profile/PolicyCard';
+import TimeZoneCard from '@/components/profile/TimeZoneCard';
 import SecEmailCard from '@/components/profile/SecEmailCard';
 import FundingDayCard from '@/components/profile/FundingDayCard';
 import WithholdingCard from '@/components/profile/WithholdingCard';
@@ -40,6 +41,7 @@ export type ProfileData = {
     focusMode: ComponentProps<typeof FocusModeCard>['initial'];
     focusHidesMarket: boolean;
     secEmail: ComponentProps<typeof SecEmailCard>['initial'];
+    timeZone: { saved: string; fallback: string };
     audit: AuditRow[];
 };
 
@@ -112,14 +114,18 @@ export function DataTab({ data }: { data: { apiKeys: ComponentProps<typeof ApiKe
     );
 }
 
-export function PrefsTab({ data }: { data: { focusMode: ComponentProps<typeof FocusModeCard>['initial']; focusHidesMarket: boolean; secEmail: ComponentProps<typeof SecEmailCard>['initial'] } }) {
+export function PrefsTab({ data }: { data: { focusMode: ComponentProps<typeof FocusModeCard>['initial']; focusHidesMarket: boolean; secEmail: ComponentProps<typeof SecEmailCard>['initial']; timeZone: { saved: string; fallback: string } } }) {
     const t = useTranslations('ProfilePage');
     const tFocus = useTranslations('FocusMode');
     const tSec = useTranslations('SecEmail');
+    const tTz = useTranslations('TimeZone');
     return (
         <>
             <Panel id="focus-mode" title={t('focusTitle')} info={tFocus('help')} guide="profile-focus-mode">
                 <FocusModeCard initial={data.focusMode} hidesMarket={data.focusHidesMarket} />
+            </Panel>
+            <Panel id="time-zone" title={t('timeZoneTitle')} info={tTz('help')} guide="profile-time-zone">
+                <TimeZoneCard saved={data.timeZone.saved} fallback={data.timeZone.fallback} />
             </Panel>
             <Panel id="sec-email" title={t('secEmailTitle')} info={tSec('help')} guide="profile-sec-email">
                 <SecEmailCard initial={data.secEmail} />

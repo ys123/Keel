@@ -5,7 +5,7 @@ import { updatePeriodStats } from '@/lib/market/period-stats';
 
 export const dynamic = 'force-dynamic';
 
-// Daily-bar fill (R18), called by the router's crontab at 09:30 Singapore time (after Tiingo's 8 PM EST correction window) with CRON_SECRET.
+// Daily-bar fill (R18), called by the host's crontab daily after 20:00 New York time (after Tiingo's 8 PM EST correction window) with CRON_SECRET.
 // Brings every stored symbol's bars up to date (R54), then fills the volume of rows stored before R71, at most 20 Tiingo
 // requests a run (Power: the stored cap, 6,000 by default, R72). The answer has counts only.
 export async function POST(request: Request) {

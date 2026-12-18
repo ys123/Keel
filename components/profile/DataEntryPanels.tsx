@@ -1,10 +1,10 @@
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import LedgerImport from '@/components/ledger/LedgerImport';
 import StatementForm from '@/components/ledger/StatementForm';
 import ManualEntryForm from '@/components/ledger/ManualEntryForm';
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { whenFormat } from '@/lib/display-time';
 import type { CashFlowType } from '@/lib/ledger/types';
 import type { PortfolioSource } from '@/lib/portfolio-rules';
 
@@ -27,7 +27,8 @@ export default function DataEntryPanels({ portfolios }: { portfolios: DataEntryP
     const t = useTranslations('LedgerPage');
     const tp = useTranslations('ProfilePage');
     const locale = useLocale();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const timeZone = useTimeZone() ?? 'UTC';
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const typed = portfolios.filter((p) => p.source !== 'ibkr_flex');
     return (
         <>

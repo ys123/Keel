@@ -55,7 +55,7 @@ describe('R64 freshness label (B208)', () => {
         vi.useFakeTimers({ toFake: ['Date'], now: OPEN });
         await render(<LocalizedDataFreshness streaming={false} quoteTime={QUOTE_T} />);
         expect(label().dataset.source).toBe('finnhub');
-        expect(label().textContent).toMatch(/^截至 .+（新加坡时间）· Finnhub，最多缓存 1 小时/);
+        expect(label().textContent).toMatch(/^截至 .+（新加坡标准时间）· Finnhub，最多缓存 1 小时/);
     });
 
     it('after the close → … 收盘价', async () => {
@@ -97,18 +97,18 @@ describe('R64 crontab last run (B210)', () => {
     });
     it('shows the last time and the warning', async () => {
         vi.useFakeTimers({ toFake: ['Date'], now });
-        await render(<CronLastRun at="2026-12-11T01:00:00Z" usual="新加坡时间 09:00" />);
+        await render(<CronLastRun at="2026-12-11T01:00:00Z" usual="美股收盘后" />);
         const el = host.querySelector('[data-testid="cron-last-run"]') as HTMLElement;
         expect(el.dataset.state).toBe('late');
         expect(el.textContent).toContain('上次');
-        expect(el.textContent).toContain('定时任务：上次 12月11日 9:00（通常每天 新加坡时间 09:00，由路由器触发）'); // BUG-18: Singapore time
-        expect(el.querySelector('.text-down')?.textContent).toContain('检查路由器 crontab');
-        await render(<CronLastRun at="2026-12-13T01:00:00Z" usual="新加坡时间 09:00" />);
+        expect(el.textContent).toContain('定时任务：上次 12月11日 9:00（通常每天美股收盘后，由 crontab 触发）'); // BUG-18: in the display time zone (Asia/Singapore here)
+        expect(el.querySelector('.text-down')?.textContent).toContain('检查 crontab');
+        await render(<CronLastRun at="2026-12-13T01:00:00Z" usual="美股收盘后" />);
         expect(host.querySelector('.text-down')).toBeNull();
     });
     it('a crontab that never ran says so in red, apart from manual pulls (test report BUG-07)', async () => {
         vi.useFakeTimers({ toFake: ['Date'], now });
-        await render(<CronLastRun at={undefined} usual="新加坡时间 09:00" />);
+        await render(<CronLastRun at={undefined} usual="美股收盘后" />);
         const el = host.querySelector('[data-testid="cron-last-run"]') as HTMLElement;
         expect(el.textContent).toContain('定时任务：还没有运行过');
         expect(el.querySelector('.text-down')?.textContent).toContain('手动拉取不算');

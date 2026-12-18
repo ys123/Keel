@@ -2,14 +2,14 @@
 
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations, useTimeZone } from 'next-intl';
 import { toast } from 'sonner';
 import { proposePolicy, type PolicyState } from '@/lib/actions/policy.actions';
 import { DEFAULT_POLICY, FULL_WEIGHT, MAX_COOLING_DAYS, MAX_ETFS, MAX_SINGLE_STOCK_LIMIT, MIN_SINGLE_STOCK_LIMIT, basketOf, basketOnly, isLegacyPlaceholder, samePolicy, type PolicySettings } from '@/lib/policy';
 import { cn } from '@/lib/utils';
 import EtfPreCheckCard from '@/components/etf/EtfPreCheckCard';
 import { checkPolicyEtf } from '@/lib/background/client';
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { whenFormat } from '@/lib/display-time';
 
 // Investment policy (T11): the plan's settings as numbered versions. A change needs a reason and takes effect after
 // the cooling-off period of the version in force; the old rules apply until then. The ETF basket is the list of
@@ -17,12 +17,13 @@ import { WHEN_FORMAT } from '@/lib/display-time';
 export default function PolicyCard({ state }: { state: PolicyState }) {
     const t = useTranslations('PolicyCard');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const router = useRouter();
     const base = state.versions.at(-1)?.settings ?? DEFAULT_POLICY;
     const [draft, setDraft] = useState<PolicySettings>(base);
     const [reason, setReason] = useState('');
     const [pending, start] = useTransition();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const describe = (s: PolicySettings) => `${t('summary', { symbol: s.symbol, orderType: t(`orderTypes.${s.orderType}`), shares: t(`shareModes.${s.shares}`), days: s.coolingDays })} · ${t('summaryMore', {
         limit: +(s.singleStockLimit * 100).toFixed(2),
         targets: s.etfTargets.map((x) => `${x.symbol} ${+(x.weight / 100).toFixed(2)}%`).join(' / '),
