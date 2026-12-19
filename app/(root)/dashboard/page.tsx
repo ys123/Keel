@@ -7,6 +7,8 @@ import { getOrderGuide } from '@/lib/actions/order-settings.actions';
 import { readStockCards } from '@/lib/stock-store';
 import { countEtf } from '@/lib/overview/orders';
 import { weekKey } from '@/lib/chart/series';
+import HoldingGate from '@/components/overview/HoldingGate';
+import { getMarketState } from '@/lib/actions/behavior.actions';
 import Holdings from '@/components/overview/Holdings';
 import { holdingCards } from '@/lib/overview/holdings';
 import { connectToDatabase } from '@/database/mongoose';
@@ -20,7 +22,7 @@ import { sumTotals, valueLedger } from '@/lib/ledger/value';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
 import { getStoredLatest, storedSeries } from '@/lib/market/daily-bars';
 import { assessFreshness } from '@/lib/market/freshness';
-import { nowInNewYork } from '@/lib/nyse-calendar';
+import { nowInNewYork, cycleOfDate } from '@/lib/nyse-calendar';
 import { getFundingState } from '@/lib/actions/funding.actions';
 import { getOrderSettings } from '@/lib/actions/order-settings.actions';
 import { getBoundaryChoices } from '@/lib/actions/boundary.actions';
@@ -38,7 +40,7 @@ export async function generateMetadata() {
 export default async function Dashboard() {
     const t = await getTranslations('Dashboard');
     const today = nowInNewYork().date;
-    const [funding, orderSettings, choices, reviews, pendingEvents] = await Promise.all([getFundingState(), getOrderSettings(), getBoundaryChoices(), getStockReviews(), getPendingEvents()]);
+    const [funding, orderSettings, choices, reviews, pendingEvents, market] = await Promise.all([getFundingState(), getOrderSettings(), getBoundaryChoices(), getStockReviews(), getPendingEvents(), getMarketState()]);
     // A merged boundary week (R17) moves the next buy to d1
     const cycle = orderCycle(today, new Set(orderSettings?.closed ?? []), funding.schedule, choices);
 
@@ -69,19 +71,24 @@ export default async function Dashboard() {
         valueLedger(etfView?.entries ?? [], prices).positions.map(p => [p.symbol, p.marketValueCents ?? 0])));
     const symbol = defaultSymbol(policy, allocation);
     // Use the same cards as /plan without fetching quotes or base rates for a count.
-    const [guide, cards] = await Promise.all([getOrderGuide(symbol), readStockCards(userId, new Date(), false)]);
+    const [guide, cards] = await Promise.all([getOrderGuide(symbol), readStockCards(userId, new Date(), false).catch(() => [])]);
     const rows = bars[symbol] ?? [];
     const ref = referenceFromBars(symbol, rows, assessFreshness(rows.at(-1)?.date ?? null));
-    const etf = guide.noPortfolio ? 0 : countEtf(cycle, orderSettings, policy, funding.schedule, choices, symbol, ref);
-    const completed = cycle?.dates.filter(d => etfView?.entries.some(e =>
-        e.kind === 'fill' && e.qty > 0 && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d))) ?? [];
+    // After the buy day, cycle.next may already be in another week or funding cycle.
+    const week = guide.buyDate && cycleOfDate(guide.buyDate, new Set(orderSettings?.closed), funding.schedule);
+    const thisWeek = week && guide.buyDate ? { ...week, next: guide.buyDate } : cycle;
+    const etf = guide.noPortfolio ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref);
+    const completed = cycle?.dates.filter((d, i) => etfView?.entries.some(e =>
+        e.kind === 'fill' && e.qty > 0 && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
+        && (!cycle.dates[i + 1] || e.effectiveDate < cycle.dates[i + 1]))) ?? [];
 
     const prefs = await userPrefModel(await connectToDatabase()).findOne({ userId }).lean();
     const values = new Map<string, number | null>();
     for (const account of perAccount) for (const p of account.positions) {
         if (p.qty > 0) values.set(p.symbol, p.marketValueCents === null ? null : (values.get(p.symbol) ?? 0) + p.marketValueCents);
     }
-    const holdings = await holdingCards(userId, views.flatMap(v => v.entries), values, allocation, bars, prefs?.withholdingRate ?? DEFAULT_WITHHOLDING);
+    const hidden = market.hidden || !!(prefs?.focusMode && prefs.focusHidesMarket);
+    const holdings = hidden ? [] : await holdingCards(userId, views.flatMap(v => v.entries), values, allocation, bars, prefs?.withholdingRate ?? DEFAULT_WITHHOLDING);
 
     // R52 ① the status bar: merges the old broker reminder and the data-freshness panel (the per-symbol list is in
     // Profile → data sources)
@@ -98,7 +105,11 @@ export default async function Dashboard() {
                     completed={completed} placed={guide.placed} filled={guide.filled} />
                 <Account totals={totals} names={perAccount.map(a => a.name)} points={points} />
             </div>
-            <Holdings cards={holdings} initial={prefs?.overviewRange ?? 'held'} />
+            {values.size || hidden ? (
+                <HoldingGate today={today} hidden={hidden} defer={cycle?.next === today && !guide.placed}>
+                    <Holdings cards={holdings} initial={prefs?.overviewRange ?? 'held'} />
+                </HoldingGate>
+            ) : <p className="text-sm text-faint">{t('noHoldings')}</p>}
             {reviews.map(r => (
                 <Link key={r.symbol} className="card px-4 py-3 text-sm" href={`/plan#review-${r.symbol}`}>
                     {t('reviewLink', { symbol: r.symbol })}
