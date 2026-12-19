@@ -19,6 +19,7 @@ npm run dev                  # http://localhost:3000
 | `npx tsc --noEmit`、`npm run lint` | 类型检查和 lint（构建也会因为它们失败） |
 | `npx vitest run` | 单元测试和集成测试（集成测试用 `mongodb-memory-server-core`；拿不到下载时用 `MONGOMS_SYSTEM_BINARY` 指向本地 mongod） |
 | `npm run test:coverage` | 覆盖率 |
+| `node --import tsx scripts/bench-overview.ts` | 30 个代码、10 年日线、500 和 10000 笔模拟交易。预热两次后分别测 20 次历史回放和缓存命中，输出中位数和 P95。 |
 | `npm run build`、`npm start` | 生产构建和启动 |
 | `npm run e2e:screens` | 构建后启动应用，用内存 MongoDB 灌入演示数据，在 375、1280、1440 三种宽度下截图到 `screens/`。出现横向滚动、控制台错误、外部图表请求，或看盘页出现下单信息时判为失败 |
 | `node scripts/guide-screenshots.mjs` | 重新生成使用说明和 README 里的看盘截图（`public/guide/`，演示数据） |
@@ -72,6 +73,7 @@ npm run dev                  # http://localhost:3000
 | `npx tsc --noEmit`, `npm run lint` | Type checking and lint (the build fails on them too) |
 | `npx vitest run` | Unit and integration tests (integration tests use `mongodb-memory-server-core`; if its download is blocked, point `MONGOMS_SYSTEM_BINARY` at a local mongod) |
 | `npm run test:coverage` | Coverage |
+| `node --import tsx scripts/bench-overview.ts` | Replay and cache median and p95 for 30 symbols, ten years and 500 or 10,000 synthetic trades. Two warmups and 20 runs per case. |
 | `npm run build`, `npm start` | Production build and start |
 | `npm run e2e:screens` | Builds and starts the app, seeds demo data into an in-memory MongoDB and screenshots it at 375, 1280 and 1440 px into `screens/`. Fails on horizontal scrolling, console errors, external chart requests, or order information on the watch page |
 | `node scripts/guide-screenshots.mjs` | Regenerates the watch-page screenshots used in the user guide and README (`public/guide/`, demo data) |

@@ -76,7 +76,7 @@ export default async function LedgerDashboard({ view, profileHref }: { view: Das
                                         <li key={`${c.label}-${c.kind}`} className="grid grid-cols-[10px_auto_auto_auto] items-center gap-x-2">
                                             <i className="size-2.5 rounded-[2px]" style={{ background: c.color }} />
                                             <span>{c.kind === 'cash' ? t('dash.legendCash', { name: c.label }) : t(`dash.legendHoldings.${c.role === 'stock' ? 'stock' : c.role === 'etf' ? 'etf' : 'other'}`, { name: c.label })}</span>
-                                            <b className="num text-end font-semibold">{whole(c.cents)}</b>
+                                            <b className="num text-end font-semibold" data-composition={c.kind}>{c.kind === 'cash' ? formatCents(c.cents) : whole(c.cents)}</b>
                                             <span className="num text-end text-faint">{total > 0 ? `${Math.round((c.cents / total) * 100)}%` : '—'}</span>
                                         </li>
                                     );

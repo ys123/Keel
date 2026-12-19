@@ -97,12 +97,12 @@ async function main() {
             await shot('ledger-all');
             const one = cards[cards.length - 1]!; // the last Portfolio (in the demo, the ETF one with records)
             await page.goto(`${BASE}/ledger?account=${one}`, { waitUntil: 'networkidle' });
-            const sections = await page.locator('[data-portfolio]').evaluateAll((els) => els.map((e) => e.getAttribute('data-portfolio')));
+            const sections = await page.locator('[data-portfolio]:visible').evaluateAll((els) => els.map((e) => e.getAttribute('data-portfolio')));
             if (sections.join() !== one) problems.push(`B248@${width}: ?account=${one} shows sections ${sections.join(',')}`);
             if ((await page.locator(`[data-account-card="${one}"]`).getAttribute('aria-current')) !== 'page') problems.push(`B248@${width}: card ${one} not highlighted`);
             const cardCash = (await page.locator(`[data-account-card="${one}"] [data-card-cash]`).innerText()).trim();
-            const sectionText = await page.locator(`[data-portfolio="${one}"]`).innerText();
-            if (!sectionText.includes(cardCash)) problems.push(`B248@${width}: card cash ${cardCash} not in the section`);
+            const sectionText = (await page.locator(`[data-account-view="${one}"]:visible [data-composition="cash"]`).innerText()).trim();
+            if (sectionText !== cardCash) problems.push(`B248@${width}: card cash ${cardCash} differs from visible cash ${sectionText}`);
             await shot('ledger-one');
 
             // B212: the watchlist switch, with the server slowed so the in-between state can be seen

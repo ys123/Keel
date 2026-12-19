@@ -188,8 +188,8 @@ describe('watch_session (B96)', () => {
             offPlanFills: [Date.parse('2026-12-08T21:00:00Z')], policyChanges: [Date.parse('2026-12-03T10:00:00Z')], now, weeks: 2,
         });
         expect(weeks).toEqual([
-            { start: '2026-12-07', sessions: 2, minutes: 15, offPlanFills: 1, policyChanges: 0, byMode: { single: 0, compare: 15, grid: 0, gallery: 0 } },
-            { start: '2026-11-30', sessions: 1, minutes: 2, offPlanFills: 0, policyChanges: 1, byMode: { single: 0, compare: 2, grid: 0, gallery: 0 } },
+            { start: '2026-12-07', sessions: 2, minutes: 15, offPlanFills: 1, policyChanges: 0, byMode: { single: 0, compare: 15, grid: 0, gallery: 0, overview: 0 } },
+            { start: '2026-11-30', sessions: 1, minutes: 2, offPlanFills: 0, policyChanges: 1, byMode: { single: 0, compare: 2, grid: 0, gallery: 0, overview: 0 } },
         ]);
     });
 });

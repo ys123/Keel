@@ -110,6 +110,20 @@ async function main() {
                 await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
                 if (new URL(page.url()).pathname !== path) problems.push(`${name}@${width}: landed on ${page.url()}`);
                 await page.waitForTimeout(500);
+                if (path === '/dashboard') {
+                    const root = page.locator('[data-overview]');
+                    const next = root.locator('[data-next]');
+                    const account = root.locator('[data-account]');
+                    const execution = await root.evaluate(el => [el, ...el.querySelectorAll('*')].some(node =>
+                        node.getAttributeNames().some(k => k.startsWith('data-order-'))));
+                    if (execution || /限价|股数|复制|\$[0-9]/.test(await next.innerText())) problems.push(`B311: execution details at ${width}`);
+                    const [a, b] = await Promise.all([next.boundingBox(), account.boundingBox()]);
+                    if (!a || !b || (width < 900 ? a.y + a.height > b.y + 1 : a.x < b.x + b.width - 1)) problems.push(`B320: wrong card order at ${width}`);
+                    const expand = root.locator('[data-deferred] button');
+                    if (await expand.count()) await expand.click();
+                    const held = root.locator('[data-holding]');
+                    if (await held.count() !== 1 || await held.first().getAttribute('data-holding') !== 'QQQI') problems.push('B312: demo holding mismatch');
+                }
                 const file = `${OUT}/${name}-${width}.png`;
                 await page.screenshot({ path: file, fullPage: true });
                 const over = await horizontalOverflow(page);
