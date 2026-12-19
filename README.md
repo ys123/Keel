@@ -16,8 +16,8 @@
 It's a single-user web app you deploy with Docker on your own server, NAS or any small box, best kept on your LAN or behind a VPN. Today it supports Charles Schwab International (CSV import) and Interactive Brokers (daily automatic Flex statement pulls).
 
 <p align="center">
-  <img src="public/guide/watch-single.webp" alt="Keel watch page: one year of QQQI after-tax total return with moving average, Bollinger bands, drawdown, RSI and MACD" width="820">
-  <br><sub>The watch page: one year of QQQI after-tax total return (demo data, Chinese UI)</sub>
+  <img src="public/guide/watch-single-en.webp" alt="Keel watch page: one year of QQQI after-tax total return with moving average, Bollinger bands, drawdown, RSI and MACD" width="820">
+  <br><sub>The watch page: one year of QQQI after-tax total return (demo data, English UI)</sub>
 </p>
 
 ## A week with Keel
@@ -38,8 +38,8 @@ It's a single-user web app you deploy with Docker on your own server, NAS or any
 **Deliberately left out**: price prediction, market-timing signals, a sell button, automatic order placement, alerts and push notifications. Keel helps you follow and test your own rules; it doesn't decide for you whether to buy.
 
 <p align="center">
-  <img src="public/assets/images/life-kline.webp" alt="A life drawn as a candlestick chart: birth, college entrance exam, graduation, age 28, marriage, buying a car and a home, having a child, age 60, the child's wedding, age 80, ending flat" width="720">
-  <br><sub>A life as a candlestick chart (in Chinese): birth, exams, graduation, marriage, a car, a home, kids, retirement, ending "flat for the day". Keel doesn't guess the next candle; it just helps you buy on plan each week and keep the books straight.</sub>
+  <img src="public/assets/images/life-kline-en.webp" alt="A life drawn as a candlestick chart: birth, college entrance exam, graduation, age 28, marriage, buying a car and a home, having a child, age 60, the child's wedding, age 80, ending flat" width="720">
+  <br><sub>A lifetime of ups and downs, ending right where it started. Keel helps you stick to your weekly plan and keep the books straight.</sub>
 </p>
 
 ## Deployment
