@@ -18,8 +18,9 @@ export default function NextStep({ cycle, today, status, etf, stocks, placed, fi
         <StatusBar lines={status} />
         {cycle ? <>
             <div>
+                <p className="mb-1 text-xs text-faint">{t('nextBuyTitle')}</p>
                 <time className="num text-2xl font-bold" dateTime={cycle.next}>{cycle.next === today ? t('today') : date(cycle.next)}</time>
-                <p className="mt-1 text-sm">{t('counts', { etf, stocks })} · {t(filled ? 'filled' : placed ? 'placed' : 'waiting')}</p>
+                <p className="mt-1 text-sm">{t('thisWeek')} · {t('counts', { etf, stocks })} · {t(filled ? 'filled' : placed ? 'placed' : 'waiting')}</p>
             </div>
             <div>
                 <p className="mb-1.5 text-xs text-faint">{t('buyDates')}</p>

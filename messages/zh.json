@@ -718,6 +718,9 @@
     "pullFinnhub": "刷新了 {refreshed} 个报价（共 {symbols} 个代码）"
   },
   "Dashboard": {
+    "thisWeek": "本周",
+    "expand": "仍要展开",
+    "buyDay": "今天是下单日，下完单再看走势",
     "noHoldings": "暂无持仓",
     "noBars": "暂无区间行情",
     "none": "无目标",
@@ -1261,6 +1264,7 @@
     "cycleWindowNoneDone": "还没有结束的周期",
     "watchByMode": "按模式（分钟）",
     "watchModes": {
+      "overview": "总览",
       "single": "单图",
       "compare": "对比",
       "grid": "多图",
