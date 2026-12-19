@@ -718,6 +718,13 @@
     "pullFinnhub": "{refreshed} quotes refreshed ({symbols} symbols)"
   },
   "Dashboard": {
+    "import": "Import in Profile",
+    "missing": "Some closes are missing",
+    "basis": "Deposits {amount} · Pre-tax {gross}",
+    "priceGain": "Price",
+    "net": "Net distributions",
+    "gain": "After-tax gain",
+    "assets": "Total assets",
     "goPlan": "Open weekly orders",
     "reviewLink": "{symbol} is 30% below average cost. Review your thesis (no sell signal) · Open weekly orders →",
     "title": "Overview",

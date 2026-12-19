@@ -2,11 +2,13 @@ import Link from 'next/link';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
 import { basketInForce } from '@/lib/market/is-fund';
-import { formatCents } from '@/lib/ledger/money';
-import { getLedgerPrices } from '@/lib/ledger/prices';
+import Account from '@/components/overview/Account';
+import { cachedHistory } from '@/lib/overview/account-history';
+import { requireUserIdForRead } from '@/lib/better-auth/auth';
+import { lastCompleteIndex } from '@/lib/market/reference';
 import { sumTotals, valueLedger } from '@/lib/ledger/value';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
-import { getStoredLatest } from '@/lib/market/daily-bars';
+import { getStoredLatest, storedSeries } from '@/lib/market/daily-bars';
 import { assessFreshness } from '@/lib/market/freshness';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { getFundingState } from '@/lib/actions/funding.actions';
@@ -36,15 +38,18 @@ export default async function Dashboard() {
         getIbkrStatus().catch(() => null),
     ]);
     const views = ledgers.filter((v) => v.entries.length > 0);
-    const symbols = [...new Set(views.flatMap((v) => Object.keys(v.holdings.positions)))].sort();
+    const symbols = [...new Set(views.flatMap((v) => v.entries.flatMap(e => e.kind === 'fill' ? [e.symbol] : [])))].sort();
     const etfView = ledgers.find((v) => v.portfolio.role === 'etf');
     const schwabHeld = etfView ? Object.keys(etfView.holdings.positions).filter((s) => etfView.holdings.positions[s] !== 0) : [];
     const basket = await basketInForce();
-    const [prices, latest] = await Promise.all([
-        symbols.length ? getLedgerPrices(symbols) : views.length ? { prices: {} as Record<string, number | null> } : null,
+    const [userId, bars, latest] = await Promise.all([
+        requireUserIdForRead(), storedSeries([...new Set([...symbols, ...basket])]),
         getStoredLatest([...new Set([...schwabHeld, ...basket])]),
     ]);
-    const perAccount = prices ? views.map((v) => ({ name: v.portfolio.name, totals: valueLedger(v.entries, prices.prices).totals })) : [];
+    for (const rows of Object.values(bars)) rows.length = lastCompleteIndex(rows) + 1;
+    const prices = Object.fromEntries(Object.entries(bars).map(([s, rows]) => [s, rows.at(-1)?.close]));
+    const points = cachedHistory(userId, views.map(v => v.entries), bars, today);
+    const perAccount = views.map(v => ({ name: v.portfolio.name, totals: valueLedger(v.entries, prices).totals }));
     const totals = perAccount.length ? sumTotals(perAccount.map((a) => a.totals)) : null;
     const fresh = Object.entries(latest).map(([symbol, row]) => ({ symbol, ...assessFreshness(row?.date ?? null) }));
     const staleList = fresh.filter((f) => f.stale);
@@ -71,10 +76,7 @@ export default async function Dashboard() {
                     <b>{cycle ? fmt(cycle.next) : '—'}</b>
                     <Link className="btn btn-primary w-full" href="/plan">{t('goPlan')}</Link>
                 </section>
-                <section className="card min-w-0 p-5" data-account>
-                    <h2>{t('totalReturnTitle')}</h2>
-                    {totals?.totalReturnCents != null ? formatCents(totals.totalReturnCents) : t(views.length ? 'totalReturnNoPrice' : 'totalReturnEmpty')}
-                </section>
+                <Account totals={totals} names={perAccount.map(a => a.name)} points={points} />
             </div>
             {reviews.map(r => (
                 <Link key={r.symbol} className="card px-4 py-3 text-sm" href={`/plan#review-${r.symbol}`}>
