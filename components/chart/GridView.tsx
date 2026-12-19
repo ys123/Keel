@@ -59,7 +59,11 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
     const onPageRef = useRef(onPage);
     onPageRef.current = onPage;
     useEffect(() => { onPageRef.current?.(page); }, [page]);
-    const [data, setData] = useState<GridPage | null>(null);
+    // Keep navigation bounds while a request is pending, but never display the old
+    // cells under a new page number, source, range or sort order.
+    const [loaded, setLoaded] = useState<{ key: string; result: GridPage } | null>(null);
+    const current = loaded?.key === key ? loaded.result : null;
+    const data = current?.page === page ? current : null;
     const [failed, setFailed] = useState(false);
     const [loading, setLoading] = useState(true);
     const seq = useRef(0);
@@ -70,9 +74,9 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
         load({ source, range, sort, dir: settings.dir, size, line, page: p }).then((d) => {
             if (id !== seq.current) return;
             setFailed(!d);
-            if (d) { setData(d); if (d.page !== p) setPage(d.page); }
+            if (d) { setLoaded({ key, result: d }); if (d.page !== p) setPage(d.page); }
         }, () => { if (id === seq.current) setFailed(true); }).finally(() => { if (id === seq.current) setLoading(false); });
-    }, [load, source, range, sort, settings.dir, size, line, setPage]);
+    }, [load, source, range, sort, settings.dir, size, line, setPage, key]);
 
     // Reads go through /api/background (lib/background/client.ts), so asking from an effect is allowed (no server action)
     useEffect(() => { fetchPage(page); }, [fetchPage, page]);
@@ -84,7 +88,7 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
         return () => clearTimeout(timer);
     }, [data, fetchPage, page]);
 
-    const pages = data?.pages ?? 1;
+    const pages = current?.pages ?? 1;
     const go = useCallback((p: number) => setPage(Math.min(Math.max(0, p), pages - 1)), [pages, setPage]);
 
     // ← → page, Home / End first and last (lib/chart/shortcuts.ts); never while typing

@@ -105,7 +105,7 @@ export function parseWatchLayout(raw: unknown): WatchLayout | null {
     return {
         mode: pick(r.mode, WATCH_MODES, DEFAULT_LAYOUT.mode),
         stockMode: pick(r.stockMode, WATCH_MODES, DEFAULT_LAYOUT.stockMode),
-        range: pick(r.range, WATCH_RANGE_KEYS, DEFAULT_LAYOUT.range),
+        range: r.range === '3y' ? '3y' : pick(r.range, WATCH_RANGE_KEYS, DEFAULT_LAYOUT.range), // Overview deep link, no new toolbar button
         interval: pick(r.interval, ['day', 'week', 'month'] as const, DEFAULT_LAYOUT.interval),
         line: pick(r.line, ['post', 'pre', 'price'] as const, DEFAULT_LAYOUT.line),
         candles: r.candles === true,

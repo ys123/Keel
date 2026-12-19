@@ -310,7 +310,7 @@ const CHECKS: Check[] = [
                 await openMarket(page, '?s=QQQ&mode=grid&range=10y');
                 const mode = await page.locator('[data-chart="watch"]').getAttribute('data-watch-mode');
                 if (mode !== 'grid') problems.push(`B308: the link opened ${mode}, not the grid`);
-                const grid = await page.locator('[data-grid-range]').first().getAttribute('data-grid-range').catch(() => null);
+                const grid = await page.locator('[data-grid-range]').first().evaluateAll(els => els[0]?.getAttribute('data-grid-range'));
                 const pressed = await page.locator('[aria-pressed="true"]', { hasText: '10 年' }).count();
                 if (grid !== '10y' && !pressed) problems.push(`B308: grid range ${grid}`);
                 await page.waitForTimeout(900);
@@ -334,6 +334,12 @@ const CHECKS: Check[] = [
                 await page.keyboard.press('Escape');
                 // B302: the guide shows its watch-page pictures, each captioned as demo data
                 await page.goto(`${BASE}/guide#watch-layers`, { waitUntil: 'networkidle' });
+                // A deep link starts below the Overview. Bring each lazy picture into
+                // view and check actual decoding, including images above the anchor.
+                for (const img of await page.locator('[data-guide-img] img').all()) {
+                    await img.scrollIntoViewIfNeeded();
+                    await img.evaluate(node => (node as HTMLImageElement).decode());
+                }
                 const imgs = await page.$$eval('[data-guide-img] img', (els) => els.map((e) => ({ ok: (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0, alt: e.getAttribute('alt') ?? '' })));
                 if (imgs.length < 6) problems.push(`B302: ${imgs.length} pictures in the guide`);
                 for (const i of imgs) if (!i.ok || !i.alt.includes('示例数据')) problems.push(`B302: picture "${i.alt}" ${i.ok ? '' : 'did not load'}`);
@@ -530,15 +536,19 @@ async function main(extra: Check[] = []) {
     const checks = [...CHECKS, ...extra].filter((c) => (!ONLY.length && c.id !== 'GUIDE' && c.id !== 'R78') || ONLY.includes(c.id));
     try {
         await waitForServer(`${BASE}/sign-in`);
+        // One real demo login per suite. Each browser context gets a clean copy of its cookies.
+        const auth = await browser.newContext();
+        const signIn = await auth.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: DEMO_USER.email, password: DEMO_USER.password }, headers: { origin: BASE } });
+        if (!signIn.ok()) throw new Error(`sign-in failed: ${signIn.status()}`);
+        const storageState = await auth.storageState();
+        await auth.close();
         for (const check of checks) {
             for (const width of check.widths) {
-                const context = await browser.newContext({ viewport: { width, height: check.height ?? (width < 600 ? 844 : width < 1000 ? 1180 : 900) }, locale: 'zh-CN', timezoneId: 'Asia/Singapore', deviceScaleFactor: 2 });
+                const context = await browser.newContext({ storageState, viewport: { width, height: check.height ?? (width < 600 ? 844 : width < 1000 ? 1180 : 900) }, locale: 'zh-CN', timezoneId: 'Asia/Singapore', deviceScaleFactor: 2 });
                 await context.route(() => true, (route) => (new URL(route.request().url()).origin !== BASE ? route.fulfill({ status: 204, body: '' }) : route.continue()));
                 const page = await context.newPage();
                 const errors: string[] = [];
                 page.on('pageerror', (e) => errors.push(String(e)));
-                const signIn = await page.request.post(`${BASE}/api/auth/sign-in/email`, { data: { email: DEMO_USER.email, password: DEMO_USER.password }, headers: { origin: BASE } });
-                if (!signIn.ok()) throw new Error(`sign-in failed: ${signIn.status()}`);
                 // every check starts from the first-visit layout
                 await db.collection('user_prefs').updateOne({ userId }, { $unset: { watchLayout: 1 } });
                 const shot = async (name: string) => { await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true }); console.log(`[batch11] ${OUT}/${name}-${width}.png`); };

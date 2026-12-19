@@ -150,7 +150,8 @@ export default async function PerformancePage() {
                                         <td className="px-3.5 py-2">{w.start}</td>
                                         <td className="px-3.5 py-2 text-end">{w.sessions}</td>
                                         <td className="px-3.5 py-2 text-end">{w.minutes}</td>
-                                        <td className="px-3.5 py-2 text-end text-[12px] text-faint" data-by-mode>{SESSION_MODES.map((m) => `${t(`watchModes.${m}`)} ${w.byMode[m]}`).join(' · ')}</td>
+                                        <td className="px-3.5 py-2 text-end text-[12px] text-faint" data-by-mode>{SESSION_MODES.filter(m => m !== 'overview').map((m) => `${t(`watchModes.${m}`)} ${w.byMode[m]}`).join(' · ')}
+                                            <div data-overview-minutes>{t('watchModes.overview')} {w.byMode.overview}</div></td>
                                         <td className="px-3.5 py-2 text-end">{w.offPlanFills}</td>
                                         <td className="px-3.5 py-2 text-end">{w.policyChanges}</td>
                                     </tr>

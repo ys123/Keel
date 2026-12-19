@@ -214,8 +214,11 @@ describe('GridView', () => {
     afterEach(() => { act(() => root.unmount()); host.remove(); });
 
     it('B284: → asks for the next page, ← for the previous, End for the last', async () => {
+        let release!: () => void;
+        const delayed = new Promise<void>(resolve => { release = resolve; });
         const load = vi.fn(async (q: unknown) => {
             const page = (q as { page: number }).page;
+            if (page === 1) await delayed;
             return {
                 query: q, menu: menu('power'), total: 40, ready: 40, skipped: 0, holdingsAsOf: null, page, pages: 5, filling: false,
                 cells: symbolsN(40).slice(page * 9, page * 9 + 9).map((symbol) => ({ symbol, weight: null, lastClose: 10, asOf: '2026-12-15', stats: null, ready: true, points: [] })),
@@ -226,7 +229,9 @@ describe('GridView', () => {
         expect(host.querySelectorAll('[data-grid-cell]')).toHaveLength(9);
         expect(host.querySelector('[data-grid-range-shown]')!.textContent).toBe('第 1–9 个，共 40 个');
         await key('ArrowRight');
-        await act(async () => {});
+        expect(host.querySelector('[data-grid-cell]')).toBeNull();
+        expect(host.querySelector('[data-grid-range-shown]')!.textContent).not.toContain('10–18');
+        await act(async () => { release(); });
         expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, sort: 'ret', dir: 'asc' }));
         expect(host.querySelector('[data-grid-cell]')!.getAttribute('data-grid-cell')).toBe(symbolsN(40)[9]);
         await key('ArrowLeft');

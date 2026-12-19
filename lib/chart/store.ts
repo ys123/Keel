@@ -133,7 +133,13 @@ async function readMarketPart(userId: string, symbol: string) {
 
 /** R29/R30: the watch view's data. Reads nothing from the ledger and works out no normal range, so a page with four
  *  compared symbols (/market) costs four bar reads, not four ledger valuations. */
-export async function readWatchData(userId: string, symbol: string): Promise<WatchData | null> {
+// Overview supplies an existing snapshot and the Profile rate. No view registration,
+// provider refresh, earnings or per-account order details on this path.
+type Snapshot = { bars: import('@/lib/market/daily-bars').DailyBar[]; withholding: number };
+export function readWatchData(userId: string, symbol: string, snapshot: Snapshot): Promise<ChartPoint[]>;
+export function readWatchData(userId: string, symbol: string): Promise<WatchData | null>;
+export async function readWatchData(userId: string, symbol: string, snapshot?: Snapshot) {
+    if (snapshot) return buildSeries(snapshot.bars.map(toSeries), snapshot.withholding);
     return (await readMarketPart(userId, symbol))?.watch ?? null;
 }
 
