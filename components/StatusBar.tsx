@@ -16,10 +16,10 @@ export default function StatusBar({ lines }: { lines: StatusLine[] }) {
         }
     };
     return (
-        <ul className="card flex flex-col divide-y divide-line text-[13px]" aria-label={t('statusLabel')} data-status-bar>
+        <ul className="rounded-lg bg-amber-500/10 flex flex-col divide-y divide-line text-[13px]" aria-label={t('statusLabel')} data-status-bar>
             {lines.map((l) => (
                 <li key={l.key}>
-                    <Link href={l.href} className="block px-3.5 py-2.5 text-down hover:bg-hover" data-status={l.key}>{text(l)}</Link>
+                    <Link href={l.href} className="block px-3.5 py-2.5 text-amber-500 hover:bg-hover" data-status={l.key}>{text(l)}</Link>
                 </li>
             ))}
         </ul>

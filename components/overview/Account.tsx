@@ -37,7 +37,7 @@ function History({ points }: { points: AccountPoint[] }) {
                 </g>;
             })}
             <circle cx="354" cy={gy} r="3" fill="var(--up)" />
-            <g fill="currentColor" fontSize="12" className="num">
+            <g fill="currentColor" fontSize="12" className="num" style={{ paintOrder: 'stroke', stroke: 'var(--card)', strokeWidth: 3 }}>
                 <text x="351" y={gy + (gy > dy ? 16 : -9)} textAnchor="end" fontWeight="bold" fill={last.gainCents < 0 ? 'var(--down)' : 'var(--up)'}>{signed(last.gainCents)}</text>
                 <text x="351" y={label} textAnchor="end">{t('net')} {signed(last.distNetCents)}</text>
                 <text x="6" y="201">{points[0].date}</text>
@@ -59,7 +59,7 @@ export default function Account({ totals, names, points }: { totals: LedgerTotal
     const net = totals.distributionsNetCents;
     const price = gain - net;
     return <section className="card min-w-0 p-5 @container" data-account>
-        <div className="grid h-full items-center gap-5 @min-[500px]:grid-cols-[minmax(200px,4fr)_6fr]">
+        <div className="grid h-full items-center gap-5 @min-[420px]:grid-cols-[minmax(200px,4fr)_6fr]">
             <div className="flex h-full min-w-0 flex-col gap-2 text-xs text-faint">
                 <Link className="break-words hover:underline" href="/ledger">{t('assets')} · {names.join(' + ')}</Link>
                 <strong className="num break-all text-3xl text-foreground">{formatCents(totals.accountValueCents)}</strong>

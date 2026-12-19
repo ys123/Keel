@@ -30,12 +30,13 @@ export const DECISION_RANGES: DecisionRange[] = ['held', '1y', '5y', 'all'];
 export const LOG_SCALE_YEARS = 3;
 
 /** Where a window starts: "held" = 3 months before the first buy (5 years back without any). */
-export function windowStart(range: DecisionRange | '1m' | '6m' | '10y', lastDate: string, firstFill: string | null): string | null {
+export function windowStart(range: DecisionRange | '3y' | '1m' | '6m' | '10y', lastDate: string, firstFill: string | null): string | null {
     switch (range) {
         case 'held': return firstFill ? addDays(firstFill, -91) : addDays(lastDate, -365 * 5);
         case '1m': return addDays(lastDate, -31);
         case '6m': return addDays(lastDate, -183);
         case '1y': return addDays(lastDate, -365);
+        case '3y': return addDays(lastDate, -1096);
         case '5y': return addDays(lastDate, -365 * 5 - 1);
         case '10y': return addDays(lastDate, -365 * 10 - 2);
         case 'all': return null;
@@ -145,7 +146,7 @@ export function heldSince(points: readonly ChartPoint[], firstFill: string | nul
     return { from: a.date, price: b.price / a.price - 1, trPost: b.trPost / a.trPost - 1 };
 }
 
-export type WatchRange = '1m' | '6m' | '1y' | '5y' | '10y' | 'all';
+export type WatchRange = '3y' | '1m' | '6m' | '1y' | '5y' | '10y' | 'all';
 export const WATCH_RANGES: WatchRange[] = ['1m', '6m', '1y', '5y', '10y', 'all'];
 export const INTERVALS: Interval[] = ['day', 'week', 'month'];
 
