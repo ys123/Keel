@@ -718,6 +718,13 @@
     "pullFinnhub": "{refreshed} quotes refreshed ({symbols} symbols)"
   },
   "Dashboard": {
+    "buyDates": "Buy dates this cycle",
+    "waiting": "Not placed",
+    "filled": "Filled",
+    "placed": "Placed",
+    "counts": "ETF orders {etf} · Stock orders {stocks}",
+    "today": "Today",
+    "next": "Next step",
     "import": "Import in Profile",
     "missing": "Some closes are missing",
     "basis": "Deposits {amount} · Pre-tax {gross}",

@@ -718,6 +718,13 @@
     "pullFinnhub": "刷新了 {refreshed} 个报价（共 {symbols} 个代码）"
   },
   "Dashboard": {
+    "buyDates": "本期买入日",
+    "waiting": "还没下",
+    "filled": "已成交",
+    "placed": "已下",
+    "counts": "ETF {etf} 笔 · 股票 {stocks} 笔",
+    "today": "今天",
+    "next": "下一步",
     "import": "去个人资料导入",
     "missing": "部分日期缺少收盘价",
     "basis": "投入 {amount} · 税前 {gross}",
