@@ -217,7 +217,7 @@ describe('B259 review page: minutes per mode', () => {
             offPlanFills: [], policyChanges: [], now, weeks: 1,
         });
         expect(week.minutes).toBe(20);
-        expect(week.byMode).toEqual({ single: 10, compare: 2, grid: 5, gallery: 3 });
+        expect(week.byMode).toEqual({ single: 10, compare: 2, grid: 5, gallery: 3, overview: 0 });
     });
 
     it('the review page has the by-mode column', () => {
