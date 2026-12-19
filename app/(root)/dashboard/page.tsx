@@ -7,6 +7,11 @@ import { getOrderGuide } from '@/lib/actions/order-settings.actions';
 import { readStockCards } from '@/lib/stock-store';
 import { countEtf } from '@/lib/overview/orders';
 import { weekKey } from '@/lib/chart/series';
+import Holdings from '@/components/overview/Holdings';
+import { holdingCards } from '@/lib/overview/holdings';
+import { connectToDatabase } from '@/database/mongoose';
+import { userPrefModel } from '@/database/models/user-pref.model';
+import { DEFAULT_WITHHOLDING } from '@/lib/chart/series';
 import Account from '@/components/overview/Account';
 import { cachedHistory } from '@/lib/overview/account-history';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
@@ -55,7 +60,7 @@ export default async function Dashboard() {
     for (const rows of Object.values(bars)) rows.length = lastCompleteIndex(rows) + 1;
     const prices = Object.fromEntries(Object.entries(bars).map(([s, rows]) => [s, rows.at(-1)?.close]));
     const points = cachedHistory(userId, views.map(v => v.entries), bars, today);
-    const perAccount = views.map(v => ({ name: v.portfolio.name, totals: valueLedger(v.entries, prices).totals }));
+    const perAccount = views.map(v => ({ name: v.portfolio.name, ...valueLedger(v.entries, prices) }));
     const totals = perAccount.length ? sumTotals(perAccount.map((a) => a.totals)) : null;
     const fresh = Object.entries(latest).map(([symbol, row]) => ({ symbol, ...assessFreshness(row?.date ?? null) }));
     const staleList = fresh.filter((f) => f.stale);
@@ -70,6 +75,13 @@ export default async function Dashboard() {
     const etf = guide.noPortfolio ? 0 : countEtf(cycle, orderSettings, policy, funding.schedule, choices, symbol, ref);
     const completed = cycle?.dates.filter(d => etfView?.entries.some(e =>
         e.kind === 'fill' && e.qty > 0 && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d))) ?? [];
+
+    const prefs = await userPrefModel(await connectToDatabase()).findOne({ userId }).lean();
+    const values = new Map<string, number | null>();
+    for (const account of perAccount) for (const p of account.positions) {
+        if (p.qty > 0) values.set(p.symbol, p.marketValueCents === null ? null : (values.get(p.symbol) ?? 0) + p.marketValueCents);
+    }
+    const holdings = await holdingCards(userId, views.flatMap(v => v.entries), values, allocation, bars, prefs?.withholdingRate ?? DEFAULT_WITHHOLDING);
 
     // R52 ① the status bar: merges the old broker reminder and the data-freshness panel (the per-symbol list is in
     // Profile → data sources)
@@ -86,6 +98,7 @@ export default async function Dashboard() {
                     completed={completed} placed={guide.placed} filled={guide.filled} />
                 <Account totals={totals} names={perAccount.map(a => a.name)} points={points} />
             </div>
+            <Holdings cards={holdings} initial={prefs?.overviewRange ?? 'held'} />
             {reviews.map(r => (
                 <Link key={r.symbol} className="card px-4 py-3 text-sm" href={`/plan#review-${r.symbol}`}>
                     {t('reviewLink', { symbol: r.symbol })}
