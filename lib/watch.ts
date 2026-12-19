@@ -7,7 +7,7 @@ const DAY_MS = 24 * 3600_000;
 
 export const MIN_SESSION_SECONDS = 1;
 export const MAX_SESSION_SECONDS = 6 * 3600; // a tab left open over a weekend is not six days of watching
-const WATCH_PATH = /^\/(market|stocks\/[A-Z0-9.\-]{1,10})$/;
+const WATCH_PATH = /^\/(dashboard|market|stocks\/[A-Z0-9.\-]{1,10})$/;
 
 /** Whole seconds from `start` to `end` (ms), capped; null when too short to count. */
 export function sessionSeconds(start: number, end: number): number | null {
@@ -17,7 +17,7 @@ export function sessionSeconds(start: number, end: number): number | null {
 }
 
 /** R68: the watch page's modes, as the beacon names them. A row from before R68 has none: it was the comparison. */
-export const SESSION_MODES = ['single', 'compare', 'grid', 'gallery'] as const;
+export const SESSION_MODES = ['single', 'compare', 'grid', 'gallery', 'overview'] as const;
 export type SessionMode = (typeof SESSION_MODES)[number];
 export const sessionMode = (v: unknown): SessionMode => (typeof v === 'string' && (SESSION_MODES as readonly string[]).includes(v) ? (v as SessionMode) : 'compare');
 
@@ -34,6 +34,7 @@ export function parseWatchSession(body: unknown, now: number): WatchSession | nu
     if (!Number.isFinite(startedAt) || startedAt > now + 60_000 || startedAt + seconds * 1000 > now + 60_000) return null;
     if (startedAt < now - MAX_SESSION_SECONDS * 1000 - DAY_MS) return null;
     // R68: mode and fullscreen are new; a body without them (an older page still open) is the comparison, not fullscreen
+    if ((b.path === '/dashboard') !== (b.mode === 'overview')) return null;
     if (b.mode !== undefined && !(SESSION_MODES as readonly unknown[]).includes(b.mode)) return null;
     return { path: b.path, startedAt: new Date(startedAt), seconds, mode: sessionMode(b.mode), fullscreen: b.fullscreen === true };
 }

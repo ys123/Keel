@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { weekKey } from '@/lib/chart/series';
 import { addDays, isTradingDay } from '@/lib/nyse-calendar';
-import { sumTotals, valueLedger, type ValueEntry } from '@/lib/ledger/value';
+import { sumTotals, ledgerReplay, type ValueEntry } from '@/lib/ledger/value';
 
 type Prices = Record<string, readonly { date: string; close: number }[]>;
 type Accounts = readonly (readonly ValueEntry[])[];
@@ -20,6 +20,7 @@ export function accountHistory(accounts: Accounts, bars: Prices, today: string):
     }
     const days = [...new Set([first, ...weeks.values(), today])];
     const dates = days.length <= 110 ? days : Array.from({ length: 110 }, (_, i) => days[Math.round(i * (days.length - 1) / 109)]);
+    const books = accounts.map(ledgerReplay);
     const indices = new Map<string, number>();
     const prices: Record<string, number> = {};
     return dates.map(date => {
@@ -29,7 +30,7 @@ export function accountHistory(accounts: Accounts, bars: Prices, today: string):
             indices.set(symbol, i);
         }
         // Separate cost bases. Never let a sale in one portfolio consume another's shares.
-        const values = accounts.map(entries => valueLedger(entries.filter(e => e.effectiveDate <= date), prices));
+        const values = books.map(book => book(date, prices));
         const t = sumTotals(values.map(v => v.totals));
         const gaps = new Set<string>();
         for (const { positions } of values) for (const { qty, symbol } of positions) {

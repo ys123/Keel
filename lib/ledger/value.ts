@@ -67,7 +67,18 @@ const byDate = (a: ValueEntry, b: ValueEntry) =>
 
 type Acc = { qty: number; costCents: number; realizedCents: number; gross: number; tax: number; bought: number };
 
-export function valueLedger(entries: readonly ValueEntry[], prices: Readonly<Record<string, number | null | undefined>>): LedgerValue {
+type Prices = Readonly<Record<string, number | null | undefined>>;
+
+export function valueLedger(entries: readonly ValueEntry[], prices: Prices): LedgerValue {
+    return ledgerReplay(entries)(null, prices);
+}
+
+/** Reuse the same average-cost book for successive snapshots. Dates must increase.
+ * A null cutoff consumes all remaining entries (the one-shot ledger valuation). */
+export function ledgerReplay(entries: readonly ValueEntry[]) {
+    const sorted = [...entries].sort(byDate);
+    let cursor = 0;
+    let previous = '';
     const acc = new Map<string, Acc>();
     const get = (s: string) => {
         let a = acc.get(s);
@@ -77,11 +88,11 @@ export function valueLedger(entries: readonly ValueEntry[], prices: Readonly<Rec
     let cashCents = 0;
     let depositsCents = 0;
 
-    for (const e of [...entries].sort(byDate)) {
+    function apply(e: ValueEntry) {
         cashCents += e.amountCents;
         const symbol = (e.symbol ?? '').toUpperCase();
         if (e.kind === 'fill') {
-            if (!symbol || !e.qty) continue;
+            if (!symbol || !e.qty) return;
             const a = get(symbol);
             if (e.qty > 0) {
                 a.qty = roundQty(a.qty + e.qty);
@@ -103,6 +114,15 @@ export function valueLedger(entries: readonly ValueEntry[], prices: Readonly<Rec
         }
     }
 
+    return (date: string | null, prices: Prices): LedgerValue => {
+        if (date !== null && date < previous) throw new RangeError('Ledger replay cannot rewind');
+        previous = date ?? '\uffff';
+        while (cursor < sorted.length && (date === null || sorted[cursor].effectiveDate <= date)) apply(sorted[cursor++]);
+        return snapshot(acc, cashCents, depositsCents, prices);
+    };
+}
+
+function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: number, prices: Prices): LedgerValue {
     const missingPrices: string[] = [];
     const positions: PositionValue[] = [...acc.entries()]
         .filter(([, a]) => a.qty !== 0 || a.realizedCents !== 0 || a.gross !== 0 || a.tax !== 0)
