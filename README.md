@@ -5,107 +5,107 @@
   </picture>
 </p>
 
-<p align="center"><b>每周买一笔，让定投不被行情带偏。</b><br>自己部署的定投记账、下单和复盘工具</p>
+<p align="center"><b>One buy a week, and a plan that doesn't drift with the market.</b><br>Self-hosted bookkeeping, order sizing and review for dollar-cost averaging</p>
 
-<p align="center"><b>中文</b> · <a href="README.en.md">English</a></p>
+<p align="center"><b>English</b> · <a href="README.zh.md">中文</a></p>
 
 ---
 
-**Keel 适合这样的人**：每月发工资后，分几周固定买同一篮子 ETF（再加少量个股），想把账记清、每次下单不靠感觉，过一段时间还想知道“我这套规则到底有没有比直接买更好”。
+**Keel is for you if** you get paid monthly, split that money into a few weekly buys of the same ETF basket (plus a handful of stocks), and want clean books, orders that don't depend on gut feel, and, after a while, an honest answer to "did my rules actually beat just buying?"
 
-它是一个网页应用，用 Docker 部署在你自己的服务器、NAS 或任何小主机上，一个人用，建议只在内网或 VPN 里访问。目前支持嘉信国际账户（CSV 导入）和盈透 IBKR（每天自动拉取 Flex 报表）。
-
-<p align="center">
-  <img src="public/guide/watch-single.webp" alt="Keel 看盘页：QQQI 一年税后总回报、均线、布林带、回撤、RSI 和 MACD" width="820">
-  <br><sub>看盘页，QQQI 一年的税后总回报（演示数据）</sub>
-</p>
-
-## 一周怎么用
-
-1. **买入日打开“本周下单”**。Keel 按前一天收盘价和你定好的规则，算出这周的限价和股数，复制成一行就能粘进券商下单。
-2. **成交后对账**。嘉信导入 CSV，IBKR 第二天自动拉取。现金和持仓对不上时，Keel 会提示，而且在对上之前不再给出下单数字。
-3. **到复盘日看结果**。规则是事先写下的，复盘问题和样本量也是事先登记的，Keel 用同一套口径回答：分周买和一次买完相比、按规则限价和每天均价相比，到底差多少。
-
-## 功能
-
-- **记账**：多个账户分开记，持仓按最近一个完整交易日的收盘价估值。回报看**税后**总回报，按实际到账的分红和预扣税算（非美国居民 30% 预扣时尤其有用）。
-- **下单卡**：限价和股数由确定性代码算出，金额一律用美分整数，实时价只作参考。账本太久没更新时不出数字。
-- **复盘**：XIRR、周期均价、现金闲置天数、成交质量，以及“如果当时换个规则会怎样”的影子对照。
-- **规则有版本**：改篮子、权重或个股上限要写理由，并经过 7 天冷静期才生效。
-- **看盘**：总回报 / 税后总回报图、对比和比值、指标图层、画线、多图和季节性。看盘页刻意不放下单信息。
-- **界面**：简体中文为主，可切换英文。
-
-**刻意不做**：价格预测、择时信号、卖出按钮、自动下单、提醒和推送。Keel 只帮你按自己的规则执行和检验，不替你判断该不该买。
+It's a single-user web app you deploy with Docker on your own server, NAS or any small box, best kept on your LAN or behind a VPN. Today it supports Charles Schwab International (CSV import) and Interactive Brokers (daily automatic Flex statement pulls).
 
 <p align="center">
-  <img src="public/assets/images/life-kline.webp" alt="把人生画成一张 K 线图：出生、高考、毕业、28 岁、结婚买车买房、有了孩子、60 岁、孩子结婚、80 岁，一辈子平盘收场" width="720">
-  <br><sub>人生的 K 线也是有涨有跌。Keel 不猜下一根往哪走，只帮你每周按计划买一笔、把账记清。</sub>
+  <img src="public/guide/watch-single.webp" alt="Keel watch page: one year of QQQI after-tax total return with moving average, Bollinger bands, drawdown, RSI and MACD" width="820">
+  <br><sub>The watch page: one year of QQQI after-tax total return (demo data, Chinese UI)</sub>
 </p>
 
-## 部署
+## A week with Keel
 
-需要 Docker 和 Docker Compose。预构建镜像 `ghcr.io/ys123/keel` 只有 `linux/arm64`；在 x86 机器上请用仓库里的 Dockerfile 自己构建。
+1. **On buy day, open "This week's order".** Keel takes the previous close and the rules you set, works out this week's limit price and share count, and gives you a single line to paste into your broker.
+2. **Reconcile after the fill.** Import the Schwab CSV; IBKR is pulled automatically the next day. If cash or positions don't match, Keel says so, and it won't produce order numbers again until they do.
+3. **Check the results on review day.** The rules were written down in advance, and so were the review questions and sample sizes. Keel answers them with the same metrics every time: how splitting into weekly buys compared with buying all at once, and how the rule-based limit compared with the daily average price.
+
+## Features
+
+- **Bookkeeping**: separate ledgers per account, with holdings valued at the last full trading day's close. Returns are shown as **after-tax** total return, based on the distributions and withholding that actually reached the account (especially useful if you're a non-US investor with 30% withholding).
+- **Order card**: limit price and share count come from deterministic code, money is stored as integer cents, and the live price is only a reference. If the ledger is stale, no numbers are shown.
+- **Review**: XIRR, cycle average price, idle-cash days, fill quality, and "shadow" comparisons of what a different rule would have done.
+- **Versioned rules**: changing the basket, weights or per-stock cap requires a written reason and a 7-day cooling-off period before it takes effect.
+- **Watch page**: total return and after-tax total return charts, comparisons and ratios, indicator layers, drawing tools, multi-chart grids and seasonality. The watch page deliberately shows no order information.
+- **Language**: the UI defaults to Simplified Chinese and can be switched to English.
+
+**Deliberately left out**: price prediction, market-timing signals, a sell button, automatic order placement, alerts and push notifications. Keel helps you follow and test your own rules; it doesn't decide for you whether to buy.
+
+<p align="center">
+  <img src="public/assets/images/life-kline.webp" alt="A life drawn as a candlestick chart: birth, college entrance exam, graduation, age 28, marriage, buying a car and a home, having a child, age 60, the child's wedding, age 80, ending flat" width="720">
+  <br><sub>A life as a candlestick chart (in Chinese): birth, exams, graduation, marriage, a car, a home, kids, retirement, ending "flat for the day". Keel doesn't guess the next candle; it just helps you buy on plan each week and keep the books straight.</sub>
+</p>
+
+## Deployment
+
+You need Docker and Docker Compose. The prebuilt image `ghcr.io/ys123/keel` is `linux/arm64` only; on x86, build from the Dockerfile in the repo.
 
 ```sh
 git clone https://github.com/ys123/keel.git && cd keel
-cp .env.example .env    # 每个变量都有注释，必填的见下
+cp .env.example .env    # every variable is commented; required ones below
 docker compose up -d --build
 ```
 
-`.env` 里必填的几项：
+Required in `.env`:
 
-- `MONGO_ROOT_PASSWORD`，以及用它拼成的 `MONGODB_URI=mongodb://root:<密码>@mongodb:27017/openstock?authSource=admin`（用 compose 自带的 MongoDB 时）
-- `BETTER_AUTH_SECRET`（`openssl rand -hex 32`）和 `BETTER_AUTH_URL`（你访问应用的地址）
-- `SECRETS_ENCRYPTION_KEY`（`openssl rand -base64 32`），用来加密你在页面上保存的 API key 和券商令牌
+- `MONGO_ROOT_PASSWORD`, and `MONGODB_URI=mongodb://root:<password>@mongodb:27017/openstock?authSource=admin` built from it (when using the MongoDB bundled in the compose file)
+- `BETTER_AUTH_SECRET` (`openssl rand -hex 32`) and `BETTER_AUTH_URL` (the address you open the app at)
+- `SECRETS_ENCRYPTION_KEY` (`openssl rand -base64 32`), which encrypts the API keys and broker tokens you save in the app
 
-打开 `http://<主机地址>:3000`，注册自己的账号后，可以在 `.env` 里设 `DISABLE_SIGNUP=true` 关掉注册。arm64 设备想直接拉镜像，把 `docker-compose.yml` 里 `openstock` 下的 `build:` 换成 `image: ghcr.io/ys123/keel:latest`，再 `docker compose pull && docker compose up -d`。
+Open `http://<host>:3000` and create your account; after that you can set `DISABLE_SIGNUP=true` in `.env` to close sign-up. To pull the prebuilt image on an arm64 device instead, replace `build:` under `openstock` in `docker-compose.yml` with `image: ghcr.io/ys123/keel:latest`, then run `docker compose pull && docker compose up -d`.
 
-> compose 里的服务名、数据库名和部分环境变量还叫 `openstock`，这是改名前的名字，保留下来是为了已有部署不用迁移数据。
+> The compose service, the database and some environment variables are still named `openstock`. That's the project's former name, kept so existing deployments don't have to migrate data.
 
-### 需要的 API key
+### API keys
 
-| 数据源 | 用途 | 必需？ |
+| Source | Used for | Required? |
 |---|---|---|
-| [Tiingo](https://www.tiingo.com) | 日线、分红、实时价（主数据源） | 是，免费的 Starter 计划就够用 |
-| [Finnhub](https://finnhub.io) | 代码搜索、公司资料、备用报价 | 建议，免费 key 即可 |
-| [Alpha Vantage](https://www.alphavantage.co) | ETF 持仓权重、个股财报 | 可选 |
+| [Tiingo](https://www.tiingo.com) | Daily bars, distributions, live prices (primary source) | Yes; the free Starter plan is enough |
+| [Finnhub](https://finnhub.io) | Ticker search, company profiles, fallback quotes | Recommended; a free key works |
+| [Alpha Vantage](https://www.alphavantage.co) | ETF holdings weights, company financials | Optional |
 
-key 可以写在 `.env`，也可以登录后在 Profile → API keys 里填（加密保存，页面上只显示后四位）。
+Keys can go in `.env`, or you can enter them after signing in under Profile → API keys (stored encrypted; only the last four characters are ever shown).
 
-### 定时任务和备份
+### Scheduled jobs and backups
 
-`scripts/` 里有四个 POSIX sh 脚本，不依赖仓库里的其他文件，可以单独拷到主机上用 cron 调用：
+`scripts/` has four standalone POSIX sh scripts; copy them to the host and call them from cron:
 
-| 脚本 | 作用 | 建议时间 |
+| Script | What it does | Suggested schedule |
 |---|---|---|
-| `ibkr-sync.sh` | 拉取 IBKR Flex 报表入账 | 每天美股收盘后 |
-| `sync-bars.sh` | 补齐所有已存代码的日线 | 每天美东 20:00 之后 |
-| `backup-mongo.sh` | 备份整个 MongoDB，保留最近 30 份 | 每天 |
-| `restore-check.sh` | 把备份恢复到临时库，逐个核对账本集合 | 第一次备份后，以后定期 |
+| `ibkr-sync.sh` | Pulls the IBKR Flex statement into the ledger | Daily, after the US close |
+| `sync-bars.sh` | Fetches new daily bars for every stored ticker | Daily, after 20:00 US Eastern |
+| `backup-mongo.sh` | Backs up the whole MongoDB, keeping the latest 30 | Daily |
+| `restore-check.sh` | Restores a backup into a scratch database and checks every ledger collection | After the first backup, then periodically |
 
-用环境变量告诉脚本你的部署在哪：`ENV_FILE`（`.env` 的路径）、`BACKUP_DIR`（备份目录）、`MONGO_CONTAINER`（MongoDB 容器名，用仓库自带的 `docker-compose.yml` 时是 `mongodb`），每个脚本开头都列了可设的变量和默认值。`CRON_SECRET` 从 `.env` 读，不会出现在命令行和 crontab 里。`.env` 和 `SECRETS_ENCRYPTION_KEY` 不在备份里，请单独保管。
+Tell the scripts where your deployment lives with environment variables: `ENV_FILE` (path to `.env`), `BACKUP_DIR` (backup directory) and `MONGO_CONTAINER` (the MongoDB container, `mongodb` with the repo's own `docker-compose.yml`). Each script lists its settings and defaults at the top. `CRON_SECRET` is read from `.env`, so it never appears on a command line or in crontab. `.env` and `SECRETS_ENCRYPTION_KEY` are not part of the backups; keep them somewhere safe.
 
-IBKR 的 Flex Query 怎么建、令牌填在哪，见使用说明的[账本一节](docs/USER_GUIDE.md#page-ledger)。
+How to create the IBKR Flex Query and where the token goes is covered in the [ledger section](docs/USER_GUIDE.md#page-ledger) of the user guide.
 
-## 文档
+## Documentation
 
-- [使用说明](docs/USER_GUIDE.md)：每个页面怎么用、操作顺序、公式、数据存储规则和版本记录。应用侧栏的“使用说明”打开的就是它。
-- [接口说明](API_DOCS.md)：对外的几个 HTTP 接口。
-- [市场支持](MARKET_SUPPORT.md)：哪些市场有图表和报价（目前只有美股有日线）。
-- [参与开发](CONTRIBUTING.md)：本地开发、测试命令和 PR 规则。
+- [User guide](docs/USER_GUIDE.md) (Chinese): how each page works, the order of operations, formulas, data storage rules and the changelog. The "使用说明" link in the app's sidebar opens the same file.
+- [API reference](API_DOCS.md) (Chinese): the few external HTTP endpoints.
+- [Market support](MARKET_SUPPORT.md): which markets get charts and quotes (currently only US listings have daily bars).
+- [Contributing](CONTRIBUTING.md): local development, test commands and PR rules.
 
-## 安全
+## Security
 
-- API key 和券商令牌用 AES-256-GCM 加密存储，只在服务端使用；保存、更换、删除都要输密码并留下操作记录。
-- 所有页面都要登录，登录和 IBKR 相关操作有限流。日志里不写密钥、令牌和连接串。
-- 镜像以非 root 用户运行，不含开发依赖，容器有内存上限。真实的账本数据只存在你自己的机器上。
+- API keys and broker tokens are encrypted with AES-256-GCM and used only on the server. Saving, replacing or deleting one requires your password and leaves an audit log entry.
+- Every page requires login, and login and IBKR actions are rate-limited. Logs never contain keys, tokens or connection strings.
+- The image runs as a non-root user with no dev dependencies, and containers have memory caps. Your real ledger data stays on your own machine.
 
-## 许可和致谢
+## License and credits
 
-Keel 最初 fork 自 [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock)，在此感谢原作者和社区。之后它去掉了行情终端和营销部分，只留下围绕每周定投的功能，现在独立维护。
+Keel began as a fork of [Open-Dev-Society/OpenStock](https://github.com/Open-Dev-Society/OpenStock); many thanks to its authors and community. The market terminal and marketing parts were later removed, leaving only what supports a weekly DCA routine, and the project is now maintained independently.
 
-- 许可：[AGPL-3.0](LICENSE)。修改、再分发或以网络服务形式部署时，需要以同样的许可公开源代码并保留原作者署名。
-- 图表：TradingView [Lightweight Charts](https://github.com/tradingview/lightweight-charts)（Apache-2.0），见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。
-- 数据：Tiingo、Finnhub、Alpha Vantage。
+- License: [AGPL-3.0](LICENSE). If you modify it, redistribute it or run it as a network service, you must publish the source under the same license and keep the original authors' attribution.
+- Charts: TradingView [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0); see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+- Data: Tiingo, Finnhub, Alpha Vantage.
 
-> Keel 不是券商，也不构成投资建议。行情数据可能有延迟。
+> Keel is not a broker and nothing here is investment advice. Market data may be delayed.

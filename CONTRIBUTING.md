@@ -28,7 +28,7 @@ npm run dev                  # http://localhost:3000
 
 - PR 合进 `strip-marketing`（默认分支）。按 [`.github/pull_request_template.md`](.github/pull_request_template.md) 填写。
 - **每个 PR 都要同步更新 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**：改了哪个功能就改对应章节，在“版本记录”加一行，PR 描述里写明改了哪几节。开始迭代前先读其中的“用户做过的决定”。
-- 改了 `README.md` 时，`README.en.md` 在同一个 PR 里一起改，反过来也一样。
+- 改了 `README.md` 时，`README.zh.md` 在同一个 PR 里一起改，反过来也一样。
 - 所有金额用美分整数，所有数字由确定性代码算出。不加价格预测、择时信号、卖出按钮、自动下单、提醒推送（原因见使用说明第 1 部分）。
 - 测试和截图只用合成数据，真实的券商报表和账本数据不进 git。
 
@@ -81,7 +81,7 @@ npm run dev                  # http://localhost:3000
 
 - Target `strip-marketing` (the default branch) and fill in [`.github/pull_request_template.md`](.github/pull_request_template.md).
 - **Every PR updates [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)** (Chinese): edit the section for the feature you changed, add a row to the changelog ("版本记录"), and list the sections you touched in the PR description. Read "用户做过的决定" (decisions made) before starting.
-- If you change `README.md`, change `README.en.md` in the same PR, and vice versa.
+- If you change `README.md`, change `README.zh.md` in the same PR, and vice versa.
 - Money is integer cents and every number comes from deterministic code. No price prediction, timing signals, sell button, auto-trading or push alerts (the user guide, part 1, explains why).
 - Tests and screenshots use synthetic data only. Real broker statements and ledger data never go into git.
 
