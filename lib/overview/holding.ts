@@ -22,7 +22,8 @@ export function curve(points: ChartPoint[], firstBuy: string, period: Period) {
     const worst = Math.min(...daily.map(p => p[1]));
     // Bound the SVG and RSC payload. Retain the deepest drawdown and both endpoints.
     const stride = Math.ceil(daily.length / 260);
-    const line = daily.filter((p, i) => i % stride === 0 || i === daily.length - 1 || (worst < 0 && p[1] === worst));
+    const trough = daily.findIndex(p => p[1] === worst);
+    const line = daily.filter((_, i) => i % stride === 0 || i === daily.length - 1 || i === trough);
     return { worst, line, gain: daily.at(-1)![0], drawdown: daily.at(-1)![1] };
 }
 
