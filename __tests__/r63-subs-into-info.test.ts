@@ -22,7 +22,6 @@ const MOVED: Record<string, string> = {
     manualSub: 'components/profile/DataEntryPanels.tsx',
     'audit.sub': 'app/(root)/ledger/page.tsx',
     'audit.stockSub': 'app/(root)/ledger/page.tsx',
-    totalReturnSub: 'app/(root)/dashboard/page.tsx',
     symbolsSub: 'app/(root)/watchlist/page.tsx',
     shadowSub: 'app/(root)/performance/page.tsx',
     behaviorSub: 'app/(root)/performance/page.tsx',

@@ -27,7 +27,7 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
     {
         file: 'app/(root)/dashboard/page.tsx',
         before: ['freshnessTitle', 'nextBuyTitle', 'totalReturnTitle'],
-        merged: { freshnessTitle: 'status bar (components/StatusBar.tsx), with the old IBKR reminder' },
+        merged: { nextBuyTitle: 'Next step card', totalReturnTitle: 'Account card', freshnessTitle: 'status bar (components/StatusBar.tsx), with the old IBKR reminder' },
     },
     {
         file: 'app/(root)/ledger/page.tsx',
