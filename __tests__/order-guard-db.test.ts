@@ -10,7 +10,7 @@ vi.mock('@/lib/better-auth/auth', () => ({
 }));
 
 import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db';
-import { getOrderGuide } from '@/lib/actions/order-settings.actions';
+import { getOrderGuide, markOrderPlaced } from '@/lib/actions/order-settings.actions';
 
 const col = (name: string) => mongoose.connection.db!.collection(name);
 // Wednesday 2026-12-16, 08:00 in New York
@@ -51,5 +51,69 @@ describe('the order guide carries what the card’s guards need (R39, B129, B130
         // an IBKR import doesn't count as a Schwab one
         await col('ledger_imports').insertOne({ userId: 'user-a', account: 'ibkr', source: 'ibkr_flex', fileName: 'f.xml', fileSha256: 'y', added: 1, skipped: 0, warnings: [], createdAt: new Date('2026-12-15T15:00:00Z') });
         expect((await getOrderGuide('QQQI')).importState.state).toBe('stale');
+    });
+});
+
+describe('cycle ledger boundaries and order markers', () => {
+    it('only paid ETF debits enter the pool; cash includes net proceeds but excludes future records', async () => {
+        await col('ledger_cash_flows').insertMany([
+            { userId: 'user-a', account: 'schwab', amountCents: 100000, type: 'deposit', effectiveDate: '2026-12-08', sourceRef: 'deposit' },
+            { userId: 'user-a', account: 'schwab', amountCents: 1445, type: 'distribution', effectiveDate: '2026-12-14', sourceRef: 'income' },
+            { userId: 'user-b', account: 'schwab', amountCents: 420000, type: 'deposit', effectiveDate: '2026-12-08', sourceRef: 'other' },
+            { userId: 'user-a', account: 'schwab', amountCents: 40000, type: 'deposit', effectiveDate: '2026-12-17', sourceRef: 'future' },
+        ]);
+        await col('ledger_fills').insertMany([
+            fill('2026-12-09', { amountCents: -15005, feesCents: 5 }),
+            fill('2026-12-14', { amountCents: -20217, symbol: 'SCHD' }),
+            fill('2026-12-14', { qty: -1, amountCents: 5300, sourceRef: 'sale' }),
+            fill('2026-12-15', { qty: 1, amountCents: 0, sourceRef: 'transfer' }),
+            fill('2026-12-15', { userId: 'user-b', sourceRef: 'other-user' }),
+            fill('2026-12-15', { account: 'ibkr', sourceRef: 'other-portfolio' }),
+            fill('2026-12-17', { sourceRef: 'future' }),
+        ]);
+        const g = await getOrderGuide('QQQI');
+        expect(g.cashCents).toBe(100000 + 1445 - 15005 - 20217 + 5300);
+        expect(g.activity?.buys.sort((a, b) => a.date.localeCompare(b.date))).toEqual([
+            { date: '2026-12-09', symbol: 'QQQI', spent: 15005 },
+            { date: '2026-12-14', symbol: 'SCHD', spent: 20217 },
+        ]);
+        expect(g.filled).toBe(false);
+        expect((await getOrderGuide('SCHD')).filled).toBe(true);
+    });
+
+    it('records one user-scoped mark per buy, rejects non-plan dates and invalid carry values', async () => {
+        const day = '2026-12-14';
+        for (const carry of [-1, 1.2, NaN, Infinity, 2 ** 54, 10_000]) {
+            expect(await markOrderPlaced(day, 'QQQI', { carry, ladder: false })).toEqual({ ok: false });
+        }
+        expect(await markOrderPlaced('2026-12-21', 'SCHD')).toEqual({ ok: false });
+        expect(await markOrderPlaced(day, 'bad symbol')).toEqual({ ok: false });
+        expect(await col('behavior_events').countDocuments()).toBe(0);
+        await col('behavior_events').insertMany([
+            { userId: 'user-b', type: 'order_placed', ref: day, data: { symbol: 'ABC' } },
+            { userId: 'user-a', type: 'order_placed', ref: '2026-12-09', data: { symbol: 'ABC', account: 'ibkr' } },
+        ]);
+        expect((await getOrderGuide('QQQI')).activity?.placed).toEqual([]);
+        for (let i = 0; i < 2; i++) expect(await markOrderPlaced(day, 'QQQI', { carry: 0, ladder: true })).toEqual({ ok: true });
+        expect((await getOrderGuide('QQQI')).activity?.placed).toEqual([{ date: day, symbol: 'QQQI', carry: 0, ladder: true }]);
+    });
+
+    it('uses the new cycle on d1 in a split week and does not reuse Monday’s fill', async () => {
+        vi.setSystemTime(new Date('2027-02-09T14:00:00Z'));
+        await col('ledger_fills').insertOne(fill('2027-02-08'));
+        expect(await getOrderGuide('QQQI')).toMatchObject({ buyDate: '2027-02-09', filled: false, placed: false });
+        expect(await markOrderPlaced('2027-02-08', 'QQQI')).toEqual({ ok: false });
+        expect(await markOrderPlaced('2027-02-09', 'QQQI')).toEqual({ ok: true });
+    });
+
+    it('limits merged principal to the previous budget less actual debits', async () => {
+        vi.setSystemTime(new Date('2027-02-09T14:00:00Z'));
+        await col('order_settings').insertOne({ userId: 'user-a', settings: { month: { '2027-01': '500' } },
+            boundary: { '2027-02-08': { choice: 'merge' } } });
+        await col('ledger_fills').insertOne(fill('2027-01-11', { amountCents: -45005 }));
+        const day = '2027-02-09';
+        expect(await markOrderPlaced(day, 'QQQI', { carry: 4996, ladder: false })).toEqual({ ok: false });
+        expect(await markOrderPlaced(day, 'QQQI', { carry: 4995, ladder: false })).toEqual({ ok: true });
+        expect((await getOrderGuide('QQQI')).activity?.placed[0].carry).toBe(4995);
     });
 });
