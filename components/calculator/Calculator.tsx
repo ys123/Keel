@@ -47,11 +47,12 @@ const cents = (v: string | undefined) => (v && !moneyProblem(v) && Number(v) > 0
 const SAVE_DELAY_MS = 800;
 const MANUAL_TOLERANCE = 0.10;
 /** A dollar input: '' (not filled) or a number > 0 with at most two decimals. The message key when it isn't. */
-export function moneyProblem(v: string | undefined): null | 'notPositive' | 'notNumber' | 'tooManyDecimals' {
+export function moneyProblem(v: string | undefined): null | 'notPositive' | 'notNumber' | 'tooManyDecimals' | 'tooLarge' {
     const s = (v ?? '').trim();
     if (!s) return null;
-    if (!/^-?\d{0,9}\.?\d*$/.test(s) || !Number.isFinite(Number(s))) return 'notNumber';
+    if (!/^-?\d*(?:\.\d*)?$/.test(s) || !Number.isFinite(Number(s))) return 'notNumber';
     if (!(Number(s) > 0)) return 'notPositive';
+    if (/^\d{10}/.test(s)) return 'tooLarge';
     if (/\.\d{3,}$/.test(s)) return 'tooManyDecimals';
     return null;
 }

@@ -528,6 +528,7 @@
     "noEtfPortfolioLink": "Go to Profile → Portfolio →",
     "policyFailed": "Couldn't read your investment policy, so no order is shown (the defaults are not used instead). Refresh; if it persists, check the container log.",
     "money": {
+      "tooLarge": "Use at most nine digits before the decimal point.",
       "notPositive": "Must be more than 0.",
       "notNumber": "Enter a number.",
       "tooManyDecimals": "At most two decimals."

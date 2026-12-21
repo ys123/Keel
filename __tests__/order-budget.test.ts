@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { moneyProblem } from '@/components/calculator/Calculator';
 import { buyDates } from '@/lib/nyse-calendar';
 import { orderBudget, type BudgetActivity, type BudgetLedger } from '@/lib/order-budget';
 import { capOf, ladderFor, orderFor } from '@/lib/order-calc';
@@ -20,6 +21,12 @@ const inputs = (i: number, buys: BudgetActivity['buys'], placed: BudgetActivity[
 };
 
 describe('rolling ETF principal, cents', () => {
+    it('keeps the input within the same nine whole digits accepted by saved order settings', () => {
+        expect(moneyProblem('999999999.99')).toBeNull();
+        expect(moneyProblem('1000000000')).toBe('tooLarge');
+        expect(moneyProblem('1000000000.00')).toBe('tooLarge');
+        expect(moneyProblem('1e10')).toBe('notNumber');
+    });
     it('turns a $150 first fill into $212.50 and four shares, including in the calendar', () => {
         const b = orderBudget(inputs(1, [buy(dates[0], 15_000)]));
         expect(b).toMatchObject({ spent: 15_000, available: 85_000, remaining: 4, amount: 21_250 });

@@ -528,6 +528,7 @@
     "noEtfPortfolioLink": "去个人资料 → Portfolio →",
     "policyFailed": "无法读取投资策略，所以这里不出下单卡（不会用默认规则代替）。请刷新；还不行就看容器日志。",
     "money": {
+      "tooLarge": "小数点前最多九位数字。",
       "notPositive": "要大于 0。",
       "notNumber": "请填数字。",
       "tooManyDecimals": "最多两位小数。"
