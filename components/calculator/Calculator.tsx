@@ -14,8 +14,9 @@ import { compareLive, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM
 import type { Reference } from '@/lib/market/reference';
 import type { BaseRates } from '@/lib/base-rates';
 import type { ExposureView } from '@/lib/market/exposure';
-import { capOf, ladderFor, legPercent, monthlyPlan, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
+import { capOf, ladderFor, legPercent, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
 import { currentCycle, dayOfWeek, fundingDayFor, holidayOn, isTradingDay, nowInNewYork, ymd, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
+import { orderBudget } from '@/lib/order-budget';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
@@ -24,7 +25,7 @@ import { rulesLineState } from '@/lib/rules-line';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
 import { buyInfoFor } from '@/lib/calendar/month';
 import { setBoundaryChoice } from '@/lib/actions/boundary.actions';
-import { boundaryLocked, boundaryOf, orderCycle, withMerges, type BoundaryChoice as Choice, type BoundaryChoices } from '@/lib/boundary';
+import { boundaryLocked, boundaryOf, orderCycle, type BoundaryChoice as Choice, type BoundaryChoices } from '@/lib/boundary';
 import OrderNotes, { type NoteLine } from '@/components/calculator/OrderNotes';
 import CopyField from '@/components/calculator/CopyField';
 import { publishCardLimits, readCardLimits } from '@/lib/chart/card-limits';
@@ -46,11 +47,12 @@ const cents = (v: string | undefined) => (v && !moneyProblem(v) && Number(v) > 0
 const SAVE_DELAY_MS = 800;
 const MANUAL_TOLERANCE = 0.10;
 /** A dollar input: '' (not filled) or a number > 0 with at most two decimals. The message key when it isn't. */
-export function moneyProblem(v: string | undefined): null | 'notPositive' | 'notNumber' | 'tooManyDecimals' {
+export function moneyProblem(v: string | undefined): null | 'notPositive' | 'notNumber' | 'tooManyDecimals' | 'tooLarge' {
     const s = (v ?? '').trim();
     if (!s) return null;
-    if (!/^-?\d*\.?\d*$/.test(s) || !Number.isFinite(Number(s))) return 'notNumber';
+    if (!/^-?\d*(?:\.\d*)?$/.test(s) || !Number.isFinite(Number(s))) return 'notNumber';
     if (!(Number(s) > 0)) return 'notPositive';
+    if (/^\d{10}/.test(s)) return 'tooLarge';
     if (/\.\d{3,}$/.test(s)) return 'tooManyDecimals';
     return null;
 }
@@ -173,6 +175,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const [funding, setFunding] = useState<FundingSchedule | null>(null);
     useEffect(() => { if (ready) getFundingState().then((f) => setFunding(f.schedule)).catch(() => setFunding([])); }, [ready]);
     // Boundary-week choices (R17): a merged week moves the card on to d1, with both amounts
+    const [choosing, setChoosing] = useState(false);
     const [choices, setChoices] = useState<BoundaryChoices>({});
     useEffect(() => { if (synced) getBoundaryChoices().then(setChoices).catch(() => {}); }, [synced]);
     const cyc: Cycle | null = useMemo(() => (today && funding ? orderCycle(today, closed, funding, choices) : null), [today, closed, funding, choices]);
@@ -184,16 +187,24 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const sym = st.sym;
 
     // The three steps on /plan and the amount suggestion (R12), from the server: ledger deposits and fills, and the
-    // "order placed" mark. Read again when the card's symbol or this cycle's amount changes.
+    // "order placed" mark. The guide contains ledger facts, not the amount the user is editing.
+    // Discard out-of-order replies and never show an executable order from a failed read.
     const [guide, setGuide] = useState<OrderGuide | null>(null);
-    const cycleAmount = cyc ? st.month[cyc.key] ?? '' : '';
-    const loadGuide = useCallback(() => { getOrderGuide(sym).then(setGuide).catch(() => {}); }, [sym]);
-    useEffect(() => { if (synced) loadGuide(); }, [synced, loadGuide, cycleAmount]);
-    const placeOrder = async () => {
-        if (!guide?.buyDate) return;
-        const res = await markOrderPlaced(guide.buyDate, sym).catch(() => ({ ok: false }));
-        if (res.ok) { toast.success(t('stepPlacedSaved')); loadGuide(); } else toast.error(t('saveFailed'));
-    };
+    const [guideFailed, setGuideFailed] = useState(false);
+    const [checked, setChecked] = useState('');
+    const request = useRef(0);
+    const loadGuide = useCallback(() => {
+        const id = ++request.current;
+        setChecked('');
+        setGuide(null);
+        setGuideFailed(false);
+        getOrderGuide(sym).then(g => {
+            if (id !== request.current) return;
+            if (g.failed) setGuideFailed(true);
+            else setGuide(g);
+        }).catch(() => { if (id === request.current) setGuideFailed(true); });
+    }, [sym]);
+    useEffect(() => { if (synced) loadGuide(); }, [synced, loadGuide, today]);
 
     const load1 = useCallback(async (s: string) => {
         setRef((r) => ({ ...r, [s]: r[s] && r[s] !== 'loading' ? r[s] : 'loading' }));
@@ -202,11 +213,11 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     }, []);
     useEffect(() => { if (ready) load1(sym); }, [ready, sym, load1]);
     useEffect(() => {
-        const again = () => { if (document.visibilityState === 'visible') { setToday(nowInNewYork().date); load1(sym); } };
+        const again = () => { if (document.visibilityState === 'visible') { setToday(nowInNewYork().date); load1(sym); loadGuide(); } };
         document.addEventListener('visibilitychange', again);
         const timer = setInterval(again, 30 * 60 * 1000);
         return () => { document.removeEventListener('visibilitychange', again); clearInterval(timer); };
-    }, [sym, load1]);
+    }, [sym, load1, loadGuide]);
 
     const [rates, setRates] = useState<Record<string, BaseRates | null>>({});
     useEffect(() => {
@@ -253,14 +264,20 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const mk = fetched?.markup ?? DEFAULT_MARKUP;
     const cap = P > 0 ? capOf(P, mk) : 0;
 
-    const basePlanFor = useCallback((key: string, dates: string[]) => monthlyPlan(cents(st.month[key]), dates, cap), [st.month, cap]);
-    const planFor = useMemo(() => withMerges(basePlanFor, closed, funding ?? [], choices), [basePlanFor, closed, funding, choices]);
-    const plan = cyc ? planFor(cyc.key, cyc.dates) : {};
     const next = cyc?.next ?? null;
-    const me = next ? plan[next] : undefined;
     const M = cyc ? cents(st.month[cyc.key]) : 0;
     const over = next && st.over[next] ? cents(st.over[next]) : null;
-    const C = over ?? me?.amount ?? 0;
+    const checkKey = [next, sym, M, over, cap, planType, shareMode].join('|');
+    const verified = checkKey === checked;
+    const mismatch = !!guide && !guide.noPortfolio && !!cyc && (guide.next !== next || guide.activity?.asOf !== today);
+    const usable = !!guide && !!cyc && !guide.noPortfolio && !mismatch && !choosing;
+    const budget = useMemo(() => cyc && funding ? orderBudget({
+        cycle: cyc, monthly: key => cents(st.month[key]), override: d => st.over[d] ? cents(st.over[d]) : null,
+        cap, closed, funding, choices, ledger: usable ? guide : null, ladder: planType === 'ladder', verified,
+    }) : null, [cyc, funding, st.month, st.over, cap, closed, choices, usable, guide, planType, verified]);
+    const plan = budget?.plan ?? {};
+    const me = next ? plan[next] : undefined;
+    const C = usable && M > 0 ? budget?.amount ?? 0 : 0;
     const k = Object.keys(plan).length;
     const isLast = !!me && me.index === me.count;
 
@@ -310,7 +327,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     };
 
     // ---- calendar (R8: the shared month calendar; the same functions as the order above) ----
-    const buyInfo = (s: string) => buyInfoFor(s, closed, funding ?? undefined, planFor, (d) => (st.over[d] ? cents(st.over[d]) : null));
+    const buyInfo = (s: string) => budget ? buyInfoFor(s, closed, funding ?? undefined, budget.planFor,
+        d => d === next && me ? C : st.over[d] ? cents(st.over[d]) : null) : null;
     const noteFor = (s: string) => {
         const b = buyInfo(s);
         const h = holidayOn(s);
@@ -325,10 +343,15 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
 
     const calendar = today && funding ? (
         <MonthCalendar today={today} next={next} closed={closed} buyInfo={buyInfo} noteFor={noteFor} fmt={fmt}
-            hint={next ? t('calNext', { date: fmt(next), amount: me ? usd(me.amount) : '—' }) : undefined} />
+            hint={next ? t('calNext', { date: fmt(next), amount: me && C > 0 ? usd(C) : '—' }) : undefined} />
     ) : null;
 
-    const [choosing, setChoosing] = useState(false);
+    const placeOrder = async () => {
+        if (!guide?.buyDate || !usable) return;
+        const carry = guide.buyDate === next ? Math.min(budget?.carry ?? 0, reserved) : 0;
+        const res = await markOrderPlaced(guide.buyDate, sym, { carry, ladder: isLadder }).catch(() => ({ ok: false }));
+        if (res.ok) { toast.success(t('stepPlacedSaved')); loadGuide(); } else toast.error(t('saveFailed'));
+    };
     const choose = async (c: Choice) => {
         if (!boundary) return;
         setChoosing(true);
@@ -338,7 +361,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         setChoices((m) => ({ ...m, [boundary.last]: c }));
         loadGuide();
     };
-    const boundaryRow = boundary && funding ? (() => {
+    const boundaryRow = boundary && funding && budget ? (() => {
+        const { basePlanFor } = budget;
         const lastAmount = basePlanFor(boundary.lastCycle.key, boundary.lastCycle.dates)[boundary.last]?.amount ?? 0;
         const d1Amount = basePlanFor(boundary.d1Cycle.key, boundary.d1Cycle.dates)[boundary.d1]?.amount ?? 0;
         const sg = marketOpenAt(boundary.last);
@@ -445,7 +469,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <li key={step.key} className={cn('flex flex-wrap items-center gap-2', step.done ? 'text-up' : '')}>
                             <span aria-hidden className="num w-5">{step.done ? '✓' : `${i + 1}.`}</span>
                             <span>{step.text}</span>
-                            {step.key === 'placed' && !step.done && M > 0 && guide?.buyDate && (
+                            {step.key === 'placed' && !step.done && M > 0 && usable && guide?.buyDate && (guide.buyDate !== next || (reserved > 0 && !gate)) && (
                                 <button type="button" className="btn btn-ghost h-7" onClick={placeOrder}>{t('stepPlacedButton')}</button>
                             )}
                             {step.key === 'filled' && !step.done && guide?.placed && (
@@ -490,13 +514,24 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             <p>{t('policyFailed')}</p>
                             <button type="button" className="btn btn-ghost h-7 self-start" onClick={loadPolicy}><RefreshCw className="size-3.5" /> {t('refresh')}</button>
                         </div>
-                    ) : policy === undefined && C > 0 && P > 0 ? (
+                    ) : guideFailed || mismatch ? (
+                        <div className="card flex flex-col gap-2 p-4 text-sm text-down" role="alert" data-guard="budget_failed">
+                            {t('budgetFailed')}
+                            <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
+                        </div>
+                    ) : !guide || !cyc || choosing || (policy === undefined && M > 0 && P > 0) ? (
                         <div className="card h-24 animate-pulse" aria-busy="true" />
                     ) : guide?.noPortfolio ? (
                         <div className="card flex flex-col gap-1.5 p-4 text-[14px]" data-guard="no_portfolio">
                             <p>{t('noEtfPortfolio')}</p>
                             <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
                         </div>
+                    ) : gate?.kind === 'import_stale' ? staleImport : budget?.done ? (
+                        <p className="card p-4 text-sm" data-guard="buy_recorded">{t('budgetDone', { date: fmt(cyc.next) })}</p>
+                    ) : budget?.invalid && M > 0 ? (
+                        <p className="card p-4 text-sm text-down" role="alert" data-guard="over_budget">{t('budgetInvalid', { amount: usd(budget.available + budget.carry) })}</p>
+                    ) : me && budget?.pending && !verified ? (
+                        <p className="card p-4 text-sm" data-guard="budget_pending">{t('budgetPending')}</p>
                     ) : manualSuspect ? (
                         <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="manual_far">
                             <p>{t('manualFar', { price: usd(cents(manual)), ref: usd(manualRefCents), pct: (manualOff * 100).toFixed(1) })}</p>
@@ -506,10 +541,11 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <div className="card p-4 text-[14px] text-down">{t('stale', { date: fetched?.freshness.lastDate ? fmt(fetched.freshness.lastDate) : '—' })}</div>
                     ) : M > 0 && P > 0 && !me && over == null ? (
                         <div className="card p-4 text-[14px]">{t('skipWeek', { amount: usd(M), k, date: next ? fmt(next) : '' })}{nextBuy ? ` ${t('nextBuy', { date: fmt(nextBuy), amount: usd(plan[nextBuy].amount) })}` : ''}</div>
+                    ) : M > 0 && me && budget?.rolling && !C ? (
+                        <p className="card p-4 text-sm" data-guard="budget_empty">{t('budgetEmpty')}</p>
                     ) : !(C > 0 && P > 0) ? (
                         <div className="card p-4 text-[14px] text-faint">{t('empty', { symbol: sym })}</div>
                     ) : (
-                        gate?.kind === 'import_stale' ? staleImport : (
                         <>
                             {orders.map((o, i) => orderBox(o, i, { ladder: isLadder, gate, amountC: C }))}
                             {lines.length > 1 && !gate && (
@@ -517,7 +553,25 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                                     {t('copyAll', { count: lines.length })}
                                 </button>
                             )}
-                        </>)
+                        </>
+                    )}
+                    {usable && budget && M > 0 && me && !budget.done && gate?.kind !== 'import_stale' && (
+                        <div className="flex flex-col gap-1 text-[13px] text-faint" data-budget>
+                            {C > 0 && <strong className="num text-ink">{t('budgetThisBuy', { amount: usd(C) })}</strong>}
+                            {budget.rolling ? <>
+                                <p>{t('budgetFlow', { spent: usd(budget.spent), available: usd(budget.available), n: budget.remaining })}</p>
+                                {budget.held > 0 && <p>{t('budgetHeld', { amount: usd(budget.held) })}</p>}
+                                {guide?.cashCents != null && guide.cashCents - budget.carry < M - budget.spent &&
+                                    <p>{t('budgetCashCap', { amount: usd(guide.cashCents) })}</p>}
+                            </> : <p>{t('budgetFixed')}</p>}
+                            {budget.carry > 0 && <p>{t('budgetCarry', { amount: usd(budget.carry) })}</p>}
+                            {((budget.missing && budget.rolling) || budget.pending) && (
+                                <label className="flex items-start gap-2 text-ink">
+                                    <input type="checkbox" className="mt-1" checked={verified} onChange={e => setChecked(e.target.checked ? checkKey : '')} />
+                                    {t('budgetVerified')}
+                                </label>
+                            )}
+                        </div>
                     )}
                 </div>
             </section>
@@ -578,7 +632,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             <TipText>{t('markupInfo', { window: fetched.window ?? MARKUP_WINDOW, gaps: fetched.gaps, since: MARKUP_WINDOW_SINCE, before: MARKUP_WINDOW_BEFORE })}</TipText>
                         </InfoTip>
                     ) : null}
-                    <button type="button" className="btn btn-ghost h-7" onClick={() => { const m = { ...st.manual }; delete m[sym]; update({ manual: m }); load1(sym); }}>
+                    <button type="button" className="btn btn-ghost h-7" onClick={() => { const m = { ...st.manual }; delete m[sym]; update({ manual: m }); load1(sym); loadGuide(); }}>
                         <RefreshCw className="size-3.5" /> {t('refresh')}
                     </button>
                 </p>
@@ -591,7 +645,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 </div>
                 <p>
                     {M > 0
-                        ? t('summary', { amount: usd(M), k, n: cyc?.dates.length ?? 0 }) + (me ? ' ' + t('thisBuy', { index: me.index, amount: usd(C) }) : '') + (reserved && C - reserved > 0 ? ' ' + (isLast ? t('leftoverLast', { amount: usd(C - reserved) }) : t('leftover', { amount: usd(C - reserved) })) : '')
+                        ? t('summary', { amount: usd(M), k, n: cyc?.dates.length ?? 0 }) + (me && C > 0 ? ' ' + t('thisBuy', { index: me.index, amount: usd(C) }) : '') + (reserved && C - reserved > 0 ? ' ' + (isLast ? t('leftoverLast', { amount: usd(C - reserved) }) : t('leftover', { amount: usd(C - reserved) })) : '')
                         : t('summaryEmpty')}
                 </p>
             </div>

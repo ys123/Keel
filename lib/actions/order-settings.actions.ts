@@ -10,8 +10,11 @@ import { requireUserId, requireUserIdForRead } from '@/lib/better-auth/auth';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { readOrderSettings } from '@/lib/order-settings-store';
 import { readBoundaryChoices } from '@/lib/boundary-store';
-import { boundaryOf, isMerged, orderCycle } from '@/lib/boundary';
-import { addDays, currentCycle, cycleOfDate, nowInNewYork } from '@/lib/nyse-calendar';
+import { boundaryOf, isMerged, orderCycle, type BoundaryChoices } from '@/lib/boundary';
+import type { BudgetActivity } from '@/lib/order-budget';
+import { parseCents } from '@/lib/ledger/money';
+import { buyWeekEnd } from '@/lib/calendar/month';
+import { addDays, currentCycle, cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
 import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type OrderSettings, type Prefill } from '@/lib/order-settings';
 import { portfolioByRole } from '@/lib/portfolio';
 import { legacyImportFilter } from '@/lib/portfolio-rules';
@@ -57,7 +60,25 @@ export type OrderGuide = {
     cashCents: number | null; // the ETF Portfolio's cash in the ledger; null with nothing in it
     /** R60: the user has no ETF Portfolio: the card says to set one up in Profile → Portfolio */
     noPortfolio?: boolean;
+    activity?: BudgetActivity;
+    next?: string;
+    failed?: boolean;
 };
+
+// Monday's last buy and Tuesday's new d1 can share a week. Split orders switch
+// on d1 itself. A merge switches earlier, before the old last buy.
+function guideWindow(today: string, closed: ReadonlySet<string>, funding: FundingSchedule, choices: BoundaryChoices) {
+    const week = weekBuyDate(today, closed, funding);
+    if (!week) return { buyDate: null, end: null };
+    const boundary = boundaryOf(week, closed, funding);
+    if (boundary?.last === week) {
+        if (isMerged(boundary, choices) || today >= boundary.d1) {
+            return { buyDate: boundary.d1, end: buyWeekEnd(boundary.d1) };
+        }
+        return { buyDate: week, end: boundary.d1 };
+    }
+    return { buyDate: week, end: buyWeekEnd(week) };
+}
 
 /** The three steps on /plan (R12) and the amount suggestion for a cycle with none yet. */
 export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
@@ -74,50 +95,78 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const today = nowInNewYork().date;
         // A merged boundary week (R17): the card's cycle and this week's order move to d1
         const cyc = orderCycle(today, closed, funding, choices);
-        const week = weekBuyDate(today, closed, funding);
-        const b = week ? boundaryOf(week, closed, funding) : null;
-        const buyDate = b && b.last === week && isMerged(b, choices) ? b.d1 : week;
+        const { buyDate, end } = guideWindow(today, closed, funding, choices);
         let prefill: Prefill = null;
         if (cyc) {
             const deposits = await cashFlowModel(db).find({ userId, account, type: 'deposit', effectiveDate: { $gte: `${cyc.key}-01` } }, { effectiveDate: 1, amountCents: 1 }).lean();
             const next = currentCycle(addDays(cyc.dates.at(-1)!, 1), closed, funding);
             prefill = prefillAmount(cyc, settings.month, deposits.map((d) => ({ date: d.effectiveDate, amountCents: d.amountCents })), next?.dates[0]);
         }
-        let placed = false;
-        let filled = false;
-        if (buyDate) {
-            const weekEnd = addDays(buyDate, 7 - ((new Date(`${buyDate}T00:00:00Z`).getUTCDay() + 6) % 7));
-            const [mark, fill] = await Promise.all([
-                behaviorEventModel(db).exists({ userId, type: 'order_placed', ref: buyDate }),
-                fillModel(db).exists({ userId, account, symbol: sym, qty: { $gt: 0 }, effectiveDate: { $gte: buyDate, $lt: weekEnd } }),
-            ]);
-            filled = !!fill;
-            placed = !!mark || filled;
-        }
-        // R39: the card's guards: the ETF Portfolio's last import (a manual Portfolio has none: no import guard) and cash
-        const [lastImportRow, cash] = await Promise.all([
+        // Include the preceding cycle for an explicitly merged boundary week. Keep only
+        // buy debits and placement facts for this user's ETF account, never another role.
+        const from = cyc ? cycleStart(...shiftMonth(cyc.year, cyc.month, -1), closed, funding) : today;
+        const [lastImportRow, cash, debits, marks] = await Promise.all([
             etf.source === 'schwab_csv' ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source: 'schwab_csv' }, { createdAt: 1 }).sort({ createdAt: -1 }).lean() : Promise.resolve(null),
-            accountCash(db, userId, account),
+            accountCash(db, userId, account, today),
+            fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
+                { effectiveDate: 1, symbol: 1, amountCents: 1, _id: 0 }).lean(),
+            behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lte: cyc?.next ?? today } },
+                { ref: 1, data: 1, _id: 0 }).lean(),
         ]);
+        if ((cash !== null && !Number.isSafeInteger(cash)) || debits.some(f => !Number.isSafeInteger(f.amountCents))) {
+            return { ...empty, failed: true };
+        }
+        const activity: BudgetActivity = {
+            from, asOf: today,
+            buys: debits.map(f => ({ date: f.effectiveDate, symbol: f.symbol, spent: -f.amountCents })),
+            placed: marks.filter(m => !m.data?.account || m.data.account === account).map(m => ({
+                date: m.ref!, symbol: String(m.data?.symbol ?? ''), ladder: m.data?.ladder === true,
+                carry: typeof m.data?.carry === 'number' && m.data.carry > 0 ? m.data.carry : 0,
+            })),
+        };
+        const filled = !!buyDate && !!end && activity.buys.some(f => f.symbol === sym && f.date >= buyDate && f.date < end);
+        const placed = filled || activity.placed.some(m => m.date === buyDate);
         const lastImport = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
         const imports = etf.source === 'schwab_csv' ? importState(lastImport, today) : { state: 'ok' as const, days: null };
-        return { cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false };
+        return { cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, activity, next: cyc?.next };
     } catch {
-        return empty;
+        return { ...empty, failed: true };
     }
 }
 
 /** Step 2: "I've placed this week's order" (logged once per buy date in behavior_events). */
-export async function markOrderPlaced(buyDate: string, symbol: string): Promise<{ ok: boolean }> {
+export async function markOrderPlaced(buyDate: string, symbol: string, details?: { carry: number; ladder: boolean }): Promise<{ ok: boolean }> {
     const userId = await requireUserId();
-    const date = String(buyDate);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false };
-    const { funding, closed } = await readPlanSchedule(userId);
-    if (!cycleOfDate(date, closed, funding)) return { ok: false };
+    const date = buyDate;
+    const carry = details?.carry ?? 0;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        typeof symbol !== 'string' || !SYMBOL_RE.test(symbol) ||
+        !Number.isSafeInteger(carry) || carry < 0 ||
+        (details !== undefined && typeof details?.ladder !== 'boolean')) return { ok: false };
+    const [settings, etf, choices] = await Promise.all([
+        readOrderSettings(userId), portfolioByRole(userId, 'etf'), readBoundaryChoices(userId),
+    ]);
+    const { funding, closed } = await readPlanSchedule(userId, settings);
+    if (!etf || !cycleOfDate(date, closed, funding)) return { ok: false };
+    const today = nowInNewYork().date;
+    if (date !== guideWindow(today, closed, funding, choices).buyDate) return { ok: false };
     const db = await connectToDatabase();
+    if (carry > 0) {
+        // A client cannot arbitrarily increase the new cycle's budget with a carry credit.
+        const boundary = boundaryOf(date, closed, funding);
+        if (boundary?.d1 !== date || !isMerged(boundary, choices)) return { ok: false };
+        const prev = boundary.lastCycle;
+        const principal = parseCents(settings.month[prev.key]) ?? 0;
+        const spent = await fillModel(db).aggregate<{ total: number }>([
+            { $match: { userId, account: etf.id, qty: { $gt: 0 }, amountCents: { $lt: 0 },
+                effectiveDate: { $gte: prev.dates[0], $lt: date, $lte: today } } },
+            { $group: { _id: null, total: { $sum: '$amountCents' } } },
+        ]);
+        if (carry > principal + (spent[0]?.total ?? 0)) return { ok: false };
+    }
     await behaviorEventModel(db).updateOne(
         { userId, type: 'order_placed', ref: date },
-        { $setOnInsert: { at: new Date(), date, data: { symbol: SYMBOL_RE.test(String(symbol)) ? String(symbol) : '' } } },
+        { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol } } },
         { upsert: true },
     );
     revalidatePath('/plan');
@@ -125,11 +174,11 @@ export async function markOrderPlaced(buyDate: string, symbol: string): Promise<
 }
 
 /** The ETF Portfolio's cash in the ledger: every fill and cash flow summed (lib/ledger/derive), or null with nothing in it. */
-async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string): Promise<number | null> {
+async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string, today: string): Promise<number | null> {
     const sum = (rows: { _id: null; total: number; n: number }[]) => rows[0] ?? { total: 0, n: 0 };
     const [f, c] = await Promise.all([
-        fillModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
-        cashFlowModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
+        fillModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account, effectiveDate: { $lte: today } } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
+        cashFlowModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account, effectiveDate: { $lte: today } } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
     ]);
     const a = sum(f);
     const b = sum(c);

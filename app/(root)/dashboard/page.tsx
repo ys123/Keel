@@ -77,7 +77,7 @@ export default async function Dashboard() {
     // After the buy day, cycle.next may already be in another week or funding cycle.
     const week = guide.buyDate && cycleOfDate(guide.buyDate, new Set(orderSettings?.closed), funding.schedule);
     const thisWeek = week && guide.buyDate ? { ...week, next: guide.buyDate } : cycle;
-    const etf = guide.noPortfolio ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref);
+    const etf = guide.noPortfolio ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref, guide);
     const completed = cycle?.dates.filter((d, i) => etfView?.entries.some(e =>
         e.kind === 'fill' && e.qty > 0 && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
         && (!cycle.dates[i + 1] || e.effectiveDate < cycle.dates[i + 1]))) ?? [];
