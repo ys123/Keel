@@ -293,7 +293,11 @@ export type WatchLayerInput = Omit<LayerContext, 'from'> & {
 export function watchLayers(settings: readonly LayerSetting[], c: WatchLayerInput): LayerOut[] {
     const from = c.shown[0] ?? '';
     return settings.filter((s) => LAYER_BY_KIND.has(s.kind)).map((s) => {
-        const out = computeLayer(s, { ...c, from });
+        const tail = c.points.at(-1);
+        // IEX ticks do not carry consolidated volume. An incomplete OHLC also cannot supply ATR.
+        const confirmedOnly = tail?.provisional && (LAYER_BY_KIND.get(s.kind)?.volume ||
+            (s.kind === 'atr' && tail.provisional === 'price'));
+        const out = computeLayer(s, { ...c, points: confirmedOnly ? c.points.slice(0, -1) : c.points, from });
         if (out.kind === 'vprofile' && !c.priceShown && !out.empty) return { ...out, profile: undefined, empty: 'priceOnly' as const };
         const cut = sampleOn(out, c.shown, c.interval);
         if (cut.where !== 'main' || c.scale === 1) return cut;

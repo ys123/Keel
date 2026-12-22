@@ -1684,7 +1684,7 @@
       "change": "较昨收 {change}（{pct}）",
       "unavailable": "暂时取不到盘中数据（需要 Tiingo key；Starter 每小时额度用完时也会这样）。",
       "starterNote": "Tiingo Starter：盘中 5 分钟线最多每 15 分钟重新取一次，最新价来自实时数据流。",
-      "session": "{date} 常规时段 09:30–16:00（美东）"
+      "session": "{date} 常规时段 09:30–{close}（美东）"
     },
     "trPostLedger": "税后总回报：持有期间 {n} 笔按账本实际到账，其余按预扣率 {w}% 假设",
     "basisAssumed": "{w}% 预扣",
@@ -1898,6 +1898,33 @@
     "signedOut": "登录已过期，请重新登录。"
   },
   "Watch": {
+    "live": {
+      "live": "实时",
+      "delayed": "延迟",
+      "stale": "报价过期",
+      "offline": "推送中断",
+      "waiting": "等待报价",
+      "closed": "已收盘",
+      "pending": "收盘待确认",
+      "gap": "历史待核对",
+      "today": "今天",
+      "period": "区间价格",
+      "stream": "Tiingo 推送",
+      "snapshot": "报价快照",
+      "bars": "5 分钟线起点",
+      "estimate": "盘中估算",
+      "priceOnly": "开高低价不全，显示价格线",
+      "pre": "盘前",
+      "post": "盘后",
+      "info": "行情说明",
+      "hint": "时间为美东时间。当前交易日价格和总回报为估算，已知分红、拆股计入一次，未公布的事件待日线确认。推送超过两分钟没有新报价时标为过期。盘前盘后报价单列，不计入常规时段。下方日期为已确认日线的截止日。",
+      "pace": "图表更新间隔",
+      "seconds": "每 {n} 秒",
+      "minutes": "{n} 分钟",
+      "interval": "盘中周期",
+      "gridNote": "仅更新本页。盘中收益按最新价估算，分红、拆股与排序以已确认日线为准。",
+      "check": "行情不足，自动重试中"
+    },
     "modeLabel": "看盘模式",
     "modeButton": "看盘模式：{mode}（点开切换）",
     "modeFoot": "记住上次的选择 · 快捷键 1–4 · 各模式看盘时长分别记入复盘",

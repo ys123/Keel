@@ -1684,7 +1684,7 @@
       "change": "vs prev close {change} ({pct})",
       "unavailable": "No intraday data right now (needs a Tiingo key; also when the Starter hourly allowance is used up).",
       "starterNote": "Tiingo Starter: the 5-minute bars are fetched again at most every 15 minutes; the latest price comes from the live stream.",
-      "session": "{date} regular hours 09:30–16:00 (New York)"
+      "session": "{date} regular hours 09:30–{close} (New York)"
     },
     "trPostLedger": "After-tax total return: {n} payments as actually received per the ledger, the rest assuming {w}% withholding",
     "basisAssumed": "{w}% withholding",
@@ -1898,6 +1898,33 @@
     "signedOut": "Your session has expired. Sign in again."
   },
   "Watch": {
+    "live": {
+      "live": "Live",
+      "delayed": "Delayed",
+      "stale": "Stale",
+      "offline": "Disconnected",
+      "waiting": "Waiting for price",
+      "closed": "Closed",
+      "pending": "Close pending",
+      "gap": "Check history",
+      "today": "Today",
+      "period": "Price change",
+      "stream": "Tiingo stream",
+      "snapshot": "Snapshot",
+      "bars": "5m bar start",
+      "estimate": "Estimate",
+      "priceOnly": "Incomplete OHLC · price line",
+      "pre": "Pre-market",
+      "post": "After hours",
+      "info": "Quote details",
+      "hint": "Times are Eastern. The open session and total returns are estimates. Known dividends and splits count once. Daily data reconciles later changes. Stream prices older than two minutes are stale. Extended quotes stay separate. The footer dates confirmed closes.",
+      "pace": "Chart refresh interval",
+      "seconds": "Every {n}s",
+      "minutes": "{n} min",
+      "interval": "Intraday interval",
+      "gridNote": "Only visible symbols update. Returns use the latest price estimate. Distributions, splits and ranking use confirmed daily data.",
+      "check": "Waiting for data · retrying"
+    },
     "modeLabel": "Watch mode",
     "modeButton": "Watch mode: {mode} (click to switch)",
     "modeFoot": "Remembers your last choice · keys 1–4 · time per mode goes to the review page",
