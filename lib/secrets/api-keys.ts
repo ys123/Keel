@@ -112,7 +112,7 @@ export async function ownerUserId(): Promise<string> {
 }
 
 /**
- * The Tiingo key for the router's daily-bar fill (R18), which runs with no signed-in user: the .env key first; without
+ * The Tiingo key for the scheduled daily-bar fill (R18), which runs with no signed-in user: the .env key first; without
  * one, the instance owner's saved Tiingo key (R25). Another account's key is never used for a background job, however
  * recently it was saved. Only the cron-authorized fill asks for it, never a request a visitor can make. Daily bars are
  * market data shared by every user, so the key only pays for the request. Never used for anything but Tiingo.

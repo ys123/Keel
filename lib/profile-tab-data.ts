@@ -2,6 +2,7 @@ import 'server-only';
 // R59: Profile reads only what the open tab shows (it used to read twelve things for one page).
 
 import { headers } from 'next/headers';
+import { getDisplayTimeZoneSetting } from '@/lib/actions/display-time.actions';
 import { auth } from '@/lib/better-auth/auth';
 import { getFundingState } from '@/lib/actions/funding.actions';
 import { getWithholdingRate } from '@/lib/actions/chart.actions';
@@ -60,8 +61,8 @@ export async function loadDataTab(userId: string, bars?: string) {
     return { apiKeys, marketData, pull };
 }
 export async function loadPrefsTab() {
-    const [focusMode, focusHidesMarket, secEmail] = await Promise.all([getFocusMode(), getFocusHidesMarket(), getSecContactEmail()]);
-    return { focusMode, focusHidesMarket, secEmail };
+    const [focusMode, focusHidesMarket, secEmail, timeZone] = await Promise.all([getFocusMode(), getFocusHidesMarket(), getSecContactEmail(), getDisplayTimeZoneSetting()]);
+    return { focusMode, focusHidesMarket, secEmail, timeZone };
 }
 export async function loadSecurityTab() {
     const accounts = await auth.api.listUserAccounts({ headers: await headers() }).catch(() => []);

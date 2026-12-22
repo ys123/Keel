@@ -132,10 +132,10 @@ describe('B254 storage usage', () => {
     it('shows the rows and sizes; above 3 GB a warning in the warn colour', async () => {
         const small = await render({ docs: 1_234_567, storageBytes: 300 * 1024 ** 2, indexBytes: 40 * 1024 ** 2, warn: false, at: NOW.toISOString() });
         expect(small).toContain('存储占用：日线 1,234,567 行 · 数据 300.0 MB · 索引 40.0 MB');
-        expect(small).not.toContain('检查路由器磁盘剩余空间');
+        expect(small).not.toContain('检查主机磁盘剩余空间');
         const big = await render({ docs: 15_000_000, storageBytes: 3.2 * 1024 ** 3, indexBytes: 0.4 * 1024 ** 3, warn: true, at: NOW.toISOString() });
         expect(big).toMatch(/class="[^"]*text-warn[^"]*" data-testid="storage-usage"/);
-        expect(big).toContain('检查路由器磁盘剩余空间');
+        expect(big).toContain('检查主机磁盘剩余空间');
         expect(await render(null)).not.toContain('storage-usage');
     });
 

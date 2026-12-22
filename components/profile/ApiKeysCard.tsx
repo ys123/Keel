@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
+import { whenFormat } from '@/lib/display-time';
 import { toast } from 'sonner';
 import { Coins, LineChart, Loader2, RefreshCw, TriangleAlert, Waypoints } from 'lucide-react';
 import { Label } from '@/components/ui/label';
@@ -22,6 +23,8 @@ type Mode = { provider: ApiKeyProviderStatus['provider']; action: 'save' | 'remo
 
 export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pull?: PullStatus }) {
     const t = useTranslations('ApiKeysCard');
+    const timeZone = useTimeZone() ?? 'UTC';
+    const locale = useLocale();
     const tb = useTranslations('BrokerConnectionCard');
     // R61: the last manual pull per source, shown under its row
     const [pulled, setPulled] = useState<Partial<Record<PullProvider, PullResult & { ok: true }>>>({});
@@ -163,7 +166,7 @@ export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pu
     };
 
     const pullLine = (r: PullResult & { ok: true }) => {
-        const when = new Date(r.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        const when = new Date(r.at).toLocaleString(locale, whenFormat(timeZone));
         let what = '';
         if (r.provider === 'tiingo') {
             what = t('pullTiingo', { updated: r.updated, added: r.added, failed: r.failed, remaining: r.remaining, requests: r.requests });

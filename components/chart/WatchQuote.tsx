@@ -1,18 +1,28 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useMemo } from 'react';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { quoteState, type Snapshot } from '@/lib/chart/live';
 import type { WatchFeed } from '@/hooks/useWatchMarket';
 import type { WatchData } from '@/lib/chart/store';
 import { windowStart, type WatchRange } from '@/lib/chart/spec';
 import InfoTip from '@/components/ui/info-tip';
 
-const et = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', timeStyle: 'medium' });
+// Timestamps are local to the viewer. Session dates and candle keys remain in New York.
+function useQuoteTime() {
+    const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
+    return useMemo(() => new Intl.DateTimeFormat(locale, {
+        timeZone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+        second: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
+    }), [locale, timeZone]);
+}
 const dollars = (x: number) => '$' + x.toFixed(2);
 const pct = (p: number) => (p > 0 ? '+' : '') + (p * 100).toFixed(2) + '%';
 
 export function QuoteBadge({ feed, symbol, date, blocked }: { feed: WatchFeed; symbol: string; date: string; blocked?: boolean }) {
     const t = useTranslations('Watch.live');
+    const local = useQuoteTime();
     const { clock, current, online, failed } = feed;
     if (!clock) return null;
     const q = current[symbol];
@@ -20,7 +30,7 @@ export function QuoteBadge({ feed, symbol, date, blocked }: { feed: WatchFeed; s
     const source = state !== 'closed' && q?.day === clock.day ? q : null;
     const color = state === 'live' ? 'text-primary' : state === 'closed' ? 'text-muted-foreground' : 'text-warn';
     return <span className={'inline-flex items-center gap-1 ' + color} data-feed-state={state}
-        title={source ? t(source.source) + ' · ' + source.day + ' ' + et.format(source.at) + ' ET' : date}>
+        title={source ? t(source.source) + ' · ' + local.format(source.at) : date}>
         <span aria-hidden className="size-1.5 rounded-full bg-current" />{t(state)}
     </span>;
 }
@@ -29,6 +39,7 @@ export default function WatchQuote({ series, feed, range, intraday, candles }: {
     series: WatchData[]; feed: WatchFeed; range: WatchRange; intraday: boolean; candles: boolean;
 }) {
     const t = useTranslations('Watch.live');
+    const local = useQuoteTime();
     const { clock, current, extended } = feed;
     if (!clock || !series.length) return null;
     return <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2 text-[12px]" data-watch-quotes>
@@ -49,10 +60,10 @@ export default function WatchQuote({ series, feed, range, intraday, candles }: {
                 {projected && prev && <span>{t('today')} {pct(last.price / prev.price - 1)}</span>}
                 {!intraday && !blocked && base && base !== last && <span className="text-muted-foreground">{t('period')} {pct(last.price / base.price - 1)}</span>}
                 <QuoteBadge feed={feed} symbol={d.symbol} date={d.lastDate} blocked={blocked} />
-                {latest && <span className="text-muted-foreground">{t(latest.source)} · {et.format(latest.at)} ET</span>}
+                {latest && <span className="text-muted-foreground">{t(latest.source)} · {local.format(latest.at)}</span>}
                 {projected && !intraday && <span className="text-faint">{candles && !latest?.ohl ? t('priceOnly') : t('estimate')}</span>}
                 {extendedQuote?.day === clock.date && (clock.phase === 'pre' || clock.phase === 'post') &&
-                    <span className="text-muted-foreground" data-extended>{t(clock.phase)} {dollars(extendedQuote.price)} · {et.format(extendedQuote.at)} ET</span>}
+                    <span className="text-muted-foreground" data-extended>{t(clock.phase)} {dollars(extendedQuote.price)} · {local.format(extendedQuote.at)}</span>}
             </div>;
         })}
         <div className="ms-auto flex items-center gap-1">

@@ -140,7 +140,8 @@
     "stockPlansTitle": "股票计划",
     "stockPlansSub": "每只股票的亏损预算、分几笔买和理由卡。计划改动按冷静期生效，理由卡每次保存为新版本。个股页只显示摘要。",
     "marketClosuresSub": "节假日按 NYSE 规则自动计算。临时休市在这里添加，那一周顺延到下一个交易日。",
-    "manualEntryInfo": "账本只看不改：导入、对账数字和手动记录都在这里录入，账本页显示结果。"
+    "manualEntryInfo": "账本只看不改：导入、对账数字和手动记录都在这里录入，账本页显示结果。",
+    "timeZoneTitle": "显示时区"
   },
   "LedgerPage": {
     "metaTitle": "账本",
@@ -487,7 +488,7 @@
     "underweight": "离目标权重最远：{symbol}（现在 {current}%，目标 {target}%）。",
     "baseRatesEstimated": "估计（按波动率换算 QQQ，k = {k}）：{symbol} 只有 {sessions, plural, other {# 个交易日}}的历史，所以用 {reference} 最近 {years, plural, other {# 年}}的数据按 k 换算。收盘买入后一个月内跌破买价的比例约 {touch21}，最大浮亏中位数约 {mae21}。跌破买价不等于买错了。",
     "saveFailed": "无法保存到服务器，暂时保存在这个浏览器里",
-    "placeBy": "在 {date} 美股开盘前下单：新加坡时间 {time} 前（美东时间 09:30 开盘，{season, select, summer {美国现在是夏令时} other {美国现在是冬令时}}）",
+    "placeBy": "请在{zone} {date} {time} 前下单。美股于美东时间 09:30 开盘（{season, select, summer {夏令时} other {冬令时}}）。",
     "stepsLabel": "本周步骤",
     "stepAmount": "在下方确认本月金额",
     "stepAmountDone": "本月金额已确认：{amount}",
@@ -561,7 +562,7 @@
     "lastFailure": "{time} 失败（{error}）",
     "tiingoUsage": "请求数：本小时 {hour}/{hourly} · 24 小时 {day}/{daily}",
     "ibkr": "盈透证券（IBKR）",
-    "ibkrHow": "Flex Web Service：路由器定时任务每天拉取（通常新加坡时间 09:00）；不保存用户名和密码",
+    "ibkrHow": "Flex Web Service：定时任务每天拉取（通常在美股收盘后）；不保存用户名和密码",
     "ibkrOk": "最近一次拉取（含手动）成功",
     "ibkrFailed": "最近一次拉取（含手动）失败",
     "waitingFill": "等待下次补齐",
@@ -647,7 +648,7 @@
     "healthDown": "异常",
     "healthNever": "还没响应过",
     "storageUsage": "存储占用：日线 {docs} 行 · 数据 {size} · 索引 {index}",
-    "storageUsageWarn": "检查路由器磁盘剩余空间"
+    "storageUsageWarn": "检查主机磁盘剩余空间"
   },
   "ProfileForm": {
     "nameLabel": "姓名",
@@ -786,7 +787,7 @@
   "DataFreshness": {
     "live": "实时 · 15 秒",
     "stream": "实时 · Tiingo IEX",
-    "finnhub": "截至 {time}（新加坡时间）· Finnhub，最多缓存 1 小时",
+    "finnhub": "截至 {time}（{zone}）· Finnhub，最多缓存 1 小时",
     "finnhubNoTime": "Finnhub 报价，最多缓存 1 小时",
     "close": "{date} 收盘价",
     "closeNoDate": "收盘后",
@@ -1515,7 +1516,7 @@
     "noWholeShare": "这笔金额不够一整股，只能按金额碎股下单",
     "room": "已投入 {invested}，上限 {cap}",
     "baseRates": "估计：过去 {symbol} 在买入后 21 个交易日内跌破买入价的比例约 {touch21}，期间最大回撤中位数约 {mae21}。只是历史统计，不预测",
-    "when": "{date} 开盘 {time} 后下单 · 第 {index}/{count} 笔",
+    "when": "{date} {time} 开盘后下单（{zone}）· 第 {index}/{count} 笔",
     "stale": "没有最近一个交易日的收盘价，暂时算不出限价",
     "notesTitle": "说明",
     "info": "每只股票每周一笔，在当周第一个交易日。只按你自己写下的预算和理由，不给任何看法。"
@@ -1780,13 +1781,13 @@
     "back": "回到总览"
   },
   "CronLastRun": {
-    "usual": "定时任务：通常每天 {time}，由路由器定时任务触发",
-    "never": "定时任务：还没有运行过（通常每天 {time}，由路由器触发）",
-    "last": "定时任务：上次 {when}（通常每天 {time}，由路由器触发）",
-    "late": "超过一天没有运行，检查路由器 crontab",
-    "ibkrTime": "新加坡时间 09:00",
-    "barsTime": "新加坡时间 09:30",
-    "neverCheck": "手动拉取不算；检查路由器 crontab 是否配好"
+    "usual": "定时任务：通常每天{time}，由主机 crontab 触发",
+    "never": "定时任务：还没有运行过（通常每天{time}，由 crontab 触发）",
+    "last": "定时任务：上次 {when}（通常每天{time}，由 crontab 触发）",
+    "late": "超过一天没有运行，检查 crontab",
+    "ibkrTime": "美股收盘后",
+    "barsTime": "美东 20:00 之后",
+    "neverCheck": "手动拉取不算；检查 crontab 是否配好"
   },
   "ProfileTabs": {
     "label": "个人资料分区",
@@ -1917,7 +1918,7 @@
       "pre": "盘前",
       "post": "盘后",
       "info": "行情说明",
-      "hint": "时间为美东时间。当前交易日价格和总回报为估算，已知分红、拆股计入一次，未公布的事件待日线确认。推送超过两分钟没有新报价时标为过期。盘前盘后报价单列，不计入常规时段。下方日期为已确认日线的截止日。",
+      "hint": "报价时间按所选时区显示，图表交易日和分时坐标按美东时间显示。当前交易日价格和总回报为估算，已知分红、拆股计入一次，未公布的事件待日线确认。推送超过两分钟没有新报价时标为过期。盘前盘后报价单列，不计入常规时段。下方日期为已确认日线的截止日。",
       "pace": "图表更新间隔",
       "seconds": "每 {n} 秒",
       "minutes": "{n} 分钟",
@@ -2341,5 +2342,17 @@
     "peers": "关联公司",
     "peersSource": "来源：Finnhub 同业列表。点击进入该股看盘视图。",
     "empty": "暂无机构持仓或关联公司数据。"
+  },
+  "TimeZone": {
+    "label": "显示时区",
+    "help": "报价时间、同步时间和下单截止时间按所选时区显示。默认使用 .env 中的 DISPLAY_TIMEZONE，未设置或无效时使用 UTC。美股交易日和分时坐标仍按美东时间显示。",
+    "useDefault": "默认（{zone}）",
+    "common": "常用",
+    "all": "全部时区",
+    "save": "保存",
+    "saved": "已保存，时间按 {zone} 显示",
+    "invalid": "不认识这个时区",
+    "failed": "保存失败，请重试",
+    "preview": "现在是 {now}（{zone}）"
   }
 }

@@ -1,11 +1,11 @@
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations, useTimeZone } from 'next-intl';
 import InfoTip from '@/components/ui/info-tip';
 import CronLastRun from '@/components/CronLastRun';
 import StoredSymbolsTable from '@/components/profile/StoredSymbolsTable';
 import { CandlestickChart, Coins, LineChart, Waypoints } from 'lucide-react';
 import type { MarketDataStatus } from '@/lib/market/data-status';
 import type { ProviderHealth } from '@/lib/market/provider-health';
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { whenFormat } from '@/lib/display-time';
 
 // System status (R16, R62), in Profile → data sources: one line per data source (name, whose key, when it last answered,
 // OK / failing), then the stored daily bars (R54): the storage rule with "N/N updated today", category counts, a search
@@ -17,7 +17,8 @@ export default function DataSourcesCard({ status }: { status: MarketDataStatus }
     const t = useTranslations('BrokerConnectionCard');
     const tCron = useTranslations('CronLastRun');
     const locale = useLocale();
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const timeZone = useTimeZone() ?? 'UTC';
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const st = status.storage;
     const keyText = (k: 'user' | 'server' | 'none') => (k === 'user' ? t('keyUser') : k === 'server' ? t('keyServer') : t('keyNone'));
     const u = status.tiingoUsage;

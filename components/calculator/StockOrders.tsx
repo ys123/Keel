@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import CopyField from '@/components/calculator/CopyField';
 import OrderNotes, { type NoteLine } from '@/components/calculator/OrderNotes';
 import type { StockOrderCard } from '@/lib/actions/stock-plan.actions';
 import { orderFor } from '@/lib/order-calc';
 import { safeUrl } from '@/lib/calendar/month';
+import { displayDay, timeZoneLabel } from '@/lib/display-time';
 import { marketOpenAt } from '@/lib/order-settings';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 
@@ -35,6 +36,8 @@ export default function StockOrders({ cards }: { cards: StockOrderCard[] }) {
 }
 
 function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) => string }) {
+    const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const t = useTranslations('StockOrders');
     const s = card.status;
     const head = (
@@ -44,7 +47,7 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
         </div>
     );
     const pending = card.pending.length > 0 && (
-        <p className="text-[12px] text-faint">{t('pending', { version: card.pending[0].version, date: fmt(card.pending[0].effectiveAt.slice(0, 10)) })}</p>
+        <p className="text-[12px] text-faint">{t('pending', { version: card.pending[0].version, date: fmt(displayDay(card.pending[0].effectiveAt, timeZone)) })}</p>
     );
 
     if (s.kind === 'needsSetup') {
@@ -94,7 +97,7 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
     const stale = !ref || ref.freshness.stale;
     const o = !stale ? orderFor(s.amountCents, ref.closeCents, 'amt', ref.markup) : null;
     const whole = o?.ok ? Math.floor(s.amountCents / o.L) : 0;
-    const sg = marketOpenAt(s.buyDate);
+    const localOpen = marketOpenAt(s.buyDate, timeZone);
     const notes: NoteLine[] = [
         ref ? { key: 'limit', text: ref.newListing ? t('limitNew', { close: usd(ref.closeCents), date: fmt(ref.date) }) : t('limitRule', { close: usd(ref.closeCents), date: fmt(ref.date), pct: (ref.markup * 100).toFixed(1), gaps: ref.gaps ?? 0, window: ref.window ?? 0 }) } : null,
         o?.ok ? { key: 'whole', text: whole >= 1 ? t('wholeShares', { n: whole, limit: (o.L / 100).toFixed(2) }) : t('noWholeShare') } : null,
@@ -107,7 +110,7 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
         <div className="flex flex-col gap-2.5" data-status="order">
             <div className="card flex flex-col gap-2.5 p-3.5">
                 {head}
-                <p className="text-[12px] text-faint">{t('when', { date: fmt(s.buyDate), index: s.index, count: s.count, time: sg.time })}</p>
+                <p className="text-[12px] text-faint">{t('when', { date: fmt(localOpen.date), index: s.index, count: s.count, time: localOpen.time, zone: timeZoneLabel(locale, timeZone) })}</p>
                 {stale ? (
                     <p className="text-[13px] text-down">{t('stale')}</p>
                 ) : o?.ok ? (

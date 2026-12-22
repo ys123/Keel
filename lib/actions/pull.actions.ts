@@ -95,7 +95,7 @@ export async function pullNow(provider: PullProvider): Promise<PullResult> {
 
 async function run(provider: PullProvider, userId: string, at: string): Promise<PullResult> {
     if (provider === 'tiingo') {
-        // The same function as the router's daily call (/api/market/sync-bars): one run at a time, same request budget.
+        // The same function as the daily scheduled call (/api/market/sync-bars): one run at a time, same request budget.
         // It runs on the background key (.env, else the instance owner's saved key) and refreshes every stored symbol,
         // so only the owner may start it: another account's click must not spend the owner's Tiingo plan.
         const owner = await ownerUserId().catch(() => '');

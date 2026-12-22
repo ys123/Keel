@@ -69,6 +69,7 @@ describe('R59 tab and URL (B221)', () => {
         expect(host.querySelector('[role="tabpanel"]')!.getAttribute('aria-busy')).toBe('true');
     });
     it('links elsewhere point at the right tab', () => {
+        expect(profileHref('time-zone')).toBe('/profile?tab=prefs#time-zone');
         expect(profileHref('policy')).toBe('/profile?tab=plan#policy');
         expect(profileHref('daily-bars', { bars: 'problems' })).toBe('/profile?tab=data&bars=problems#daily-bars');
         for (const [file, href] of [
@@ -81,7 +82,7 @@ describe('R59 tab and URL (B221)', () => {
 });
 
 describe('R59 old anchors (B222)', () => {
-    it.each(['api-keys', 'focus-mode', 'policy', 'withholding', 'broker-connection', 'data-sources'])('/profile#%s opens its tab', async (id) => {
+    it.each(['api-keys', 'focus-mode', 'time-zone', 'policy', 'withholding', 'broker-connection', 'data-sources'])('/profile#%s opens its tab', async (id) => {
         window.location.hash = `#${id}`;
         await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam={false} tab="plan" /><ProfileTabBar /></ProfileTabsProvider>);
         await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // R67: the redirect waits one tick for the router
@@ -116,7 +117,7 @@ describe('R59 nothing lost (B223)', () => {
     it('the Panel titles of the old Profile (minus 基本信息) are the titles across the tabs', () => {
         const src = readFileSync('components/profile/ProfileSections.tsx', 'utf8');
         const titles = new Set([...src.matchAll(/<Panel[^>]*title=\{t\('([A-Za-z]+)'\)/g)].map((m) => m[1]));
-        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle', 'title']); // R66 added stock plans (market closures is titled from MarketClosures); R60 'title' = Portfolio.title
+        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle', 'timeZoneTitle', 'title']); // display time zone added 2026-12-18; R66 added stock plans (market closures is titled from MarketClosures); R60 'title' = Portfolio.title
     });
 });
 

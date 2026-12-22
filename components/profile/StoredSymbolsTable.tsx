@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, useTransition } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTranslations, useTimeZone } from 'next-intl';
 import { ChevronLeft, ChevronRight, Loader2, Search } from 'lucide-react';
 import type { BarFilter, StoredSymbolsPage, SymbolDataStatus } from '@/lib/market/stored-symbols';
 import type { StoreOrigin } from '@/database/models/market-bar-status.model';
 import { listStoredSymbols } from '@/lib/background/client';
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { whenFormat } from '@/lib/display-time';
 
 // R62: Profile → data sources → stored daily bars. Category counts (each one a filter), a search box, filter pills and a
 // table of 20 rows a page, problems first. The first page comes with the page; the rest through listStoredSymbols.
@@ -18,6 +18,7 @@ export default function StoredSymbolsTable({ initial, plan, cap }: { initial: St
     const t = useTranslations('BrokerConnectionCard');
     const tb = useTranslations('BrokerConnectionCard.bars');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const [data, setData] = useState(initial);
     const [q, setQ] = useState(initial.q);
     const [failed, setFailed] = useState(false);
@@ -43,7 +44,7 @@ export default function StoredSymbolsTable({ initial, plan, cap }: { initial: St
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [q]);
 
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, WHEN_FORMAT);
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const from = data.total ? (data.page - 1) * 20 + 1 : 0;
     const to = Math.min(data.total, data.page * 20);
     const origin = (o?: StoreOrigin) => (o ? t(`storageOrigin.${o}`) : '—');

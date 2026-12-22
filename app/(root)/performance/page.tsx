@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { getTranslations } from 'next-intl/server';
+import { getTimeZone, getTranslations } from 'next-intl/server';
+import { displayDay } from '@/lib/display-time';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import { MIN_EDGE, MIN_WEEKS } from '@/lib/shadow/gates';
@@ -48,6 +49,7 @@ export default async function PerformancePage() {
         limit: +(s.singleStockLimit * 100).toFixed(2),
         targets: s.etfTargets.map((x) => `${x.symbol} ${+(x.weight / 100).toFixed(2)}%`).join(' / '),
     })}`;
+    const timeZone = await getTimeZone();
     const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
     const num = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d));
     return (
@@ -184,7 +186,7 @@ export default async function PerformancePage() {
                                 <h3 className="mono font-bold">{s.symbol}</h3>
                                 {[...s.reasons].reverse().map((r) => (
                                     <div key={r.version} className="flex flex-col gap-1" data-reason-version={r.version}>
-                                        <p className="num text-faint">{t('stockReasonVersion', { version: r.version, date: r.createdAt.slice(0, 10) })}</p>
+                                        <p className="num text-faint">{t('stockReasonVersion', { version: r.version, date: displayDay(r.createdAt, timeZone) })}</p>
                                         <p dir="auto">{r.why}</p>
                                         <ul className="list-disc pl-5 text-faint">{r.invalidators.map((x, i) => <li key={i} dir="auto">{x}</li>)}</ul>
                                     </div>
@@ -195,7 +197,7 @@ export default async function PerformancePage() {
                                         <ul className="num text-faint">
                                             {s.reviews.map((r) => (
                                                 <li key={r.at} data-review={r.verdict}>{t('stockReviewRow', {
-                                                    date: r.at.slice(0, 10),
+                                                    date: displayDay(r.at, timeZone),
                                                     pct: r.drawdown === null ? '—' : (Math.abs(r.drawdown) * 100).toFixed(1),
                                                     verdict: r.verdict === 'holds' || r.verdict === 'broken' ? t(`stockVerdict.${r.verdict}`) : '—',
                                                     version: r.decisionVersion === null ? '' : t('stockReviewVersion', { version: r.decisionVersion }),
@@ -221,7 +223,7 @@ export default async function PerformancePage() {
                             <li key={v.version} className="flex flex-col gap-0.5 px-3.5 py-2.5">
                                 <span className="flex flex-wrap items-baseline justify-between gap-2">
                                     <b>v{v.version}{policy.current?.version === v.version ? ` · ${t('inForce')}` : policy.pending.some((p) => p.version === v.version) ? ` · ${t('coolingOff')}` : ''}</b>
-                                    <span className="num text-[12px] text-faint">{t('versionDates', { created: day(Date.parse(v.createdAt)), effective: day(Date.parse(v.effectiveAt)) })}</span>
+                                    <span className="num text-[12px] text-faint">{t('versionDates', { created: displayDay(v.createdAt, timeZone), effective: displayDay(v.effectiveAt, timeZone) })}</span>
                                 </span>
                                 {changes ? (
                                     <ul className="text-faint">{changes.map((c) => <li key={c.field}>{change(c)}</li>)}</ul>

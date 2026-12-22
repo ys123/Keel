@@ -2,7 +2,7 @@
 
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
@@ -20,6 +20,7 @@ import { orderBudget } from '@/lib/order-budget';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
+import { displayDay, timeZoneLabel } from '@/lib/display-time';
 import { DEFAULT_ORDER_SETTINGS, hasUserInput, marketOpenAt, sanitizeOrderSettings, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
 import { rulesLineState } from '@/lib/rules-line';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
@@ -107,6 +108,7 @@ function useOrderLivePrice(symbol: string): { price: number; source: LiveSource 
 export default function Calculator({ compact = false }: { compact?: boolean }) {
     const t = useTranslations('Calculator');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const [st, setSt] = useState<Settings>(DEFAULTS);
     const [ready, setReady] = useState(false);
     const [ref, setRef] = useState<Record<string, Reference | null | 'loading'>>({});
@@ -365,13 +367,13 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         const { basePlanFor } = budget;
         const lastAmount = basePlanFor(boundary.lastCycle.key, boundary.lastCycle.dates)[boundary.last]?.amount ?? 0;
         const d1Amount = basePlanFor(boundary.d1Cycle.key, boundary.d1Cycle.dates)[boundary.d1]?.amount ?? 0;
-        const sg = marketOpenAt(boundary.last);
+        const localOpen = marketOpenAt(boundary.last, timeZone);
         return (
             <BoundaryChoice last={fmt(boundary.last)} d1={fmt(boundary.d1)}
                 lastLabel={t('boundaryLast', { month: fmt(ymd(boundary.lastCycle.year, boundary.lastCycle.month, 1), { month: 'long' }), amount: lastAmount ? usd(lastAmount) : '—' })}
                 d1Label={t('boundaryFirst', { month: fmt(ymd(boundary.d1Cycle.year, boundary.d1Cycle.month, 1), { month: 'long' }), amount: d1Amount ? usd(d1Amount) : '—' })}
                 choice={choices[boundary.last] ?? 'split'} locked={boundaryLocked(boundary.last, new Date())}
-                lockAt={`${fmt(sg.date)} ${sg.time}`} busy={choosing} onChoose={choose} />
+                lockAt={`${fmt(localOpen.date)} ${localOpen.time} ${timeZoneLabel(locale, timeZone)}`} busy={choosing} onChoose={choose} />
         );
     })() : null;
 
@@ -503,8 +505,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             {!next ? '' : me || over != null ? t('when', { date: fmt(next), index: me?.index ?? '?', count: me?.count ?? cyc!.dates.length }) : t('whenSkip', { date: fmt(next) })}
                         </p>
                         {next && (me || over != null) && (() => {
-                            const sg = marketOpenAt(next);
-                            return <p className="section-sub num">{t('placeBy', { date: fmt(next), time: sg.time, season: sg.summer ? 'summer' : 'winter' })}</p>;
+                            const localOpen = marketOpenAt(next, timeZone);
+                            return <p className="section-sub num">{t('placeBy', { date: fmt(localOpen.date), time: localOpen.time, zone: timeZoneLabel(locale, timeZone), season: localOpen.summer ? 'summer' : 'winter' })}</p>;
                         })()}
                     </div>
                 </div>
@@ -668,7 +670,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         closed: st.closed.length,
                     })}
                     {rulesState === 'policy' ? ` ${t('policyRules', { version: ruled!.version })}` : rulesState === 'default' ? ` ${t('noPolicy')}` : ''}
-                    {rulesState === 'policy' && policy!.pending.length > 0 ? ` ${t('policyPending', { version: policy!.pending[0].version, date: fmt(policy!.pending[0].effectiveAt.slice(0, 10)) })}` : ''}
+                    {rulesState === 'policy' && policy!.pending.length > 0 ? ` ${t('policyPending', { version: policy!.pending[0].version, date: fmt(displayDay(policy!.pending[0].effectiveAt, timeZone)) })}` : ''}
                 </span>
                 {rulesState === 'failed' ? <button type="button" className="btn btn-ghost h-7" onClick={loadPolicy}><RefreshCw className="size-3.5" /> {t('refresh')}</button> : null}
                 <Link href="/profile?tab=plan#policy" className="underline">{t('policyEdit')}</Link>

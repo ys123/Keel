@@ -140,7 +140,8 @@
     "stockPlansTitle": "Stock plans",
     "stockPlansSub": "Each stock's loss budget, number of buys and reason card. Plan changes wait out the cooling-off period; each reason card save is a new version. Stock pages show a summary only.",
     "marketClosuresSub": "Holidays are worked out by NYSE rules. Add a one-off closure here and that week moves to the next trading day.",
-    "manualEntryInfo": "The ledger only shows: imports, broker numbers and hand-entered rows are entered here, the ledger page shows the result."
+    "manualEntryInfo": "The ledger only shows: imports, broker numbers and hand-entered rows are entered here, the ledger page shows the result.",
+    "timeZoneTitle": "Display time zone"
   },
   "LedgerPage": {
     "metaTitle": "Ledger",
@@ -487,7 +488,7 @@
     "underweight": "Furthest under its target weight: {symbol} ({current}% now, target {target}%).",
     "baseRatesEstimated": "Estimate (QQQ converted by volatility, k = {k}): {symbol} has only {sessions, plural, one {# session} other {# sessions}} of history, so this reads {reference}'s last {years, plural, one {# year} other {# years}} scaled by k. A buy at the close went below its price within a month about {touch21} of the time, with a median worst dip of about {mae21}. Going below is not a wrong buy.",
     "saveFailed": "Couldn't save to the server; kept in this browser for now",
-    "placeBy": "Place it on {date} before the US market opens: before {time} Singapore time (the market opens 09:30 New York time; the US is on {season, select, summer {summer time} other {winter time}} now)",
+    "placeBy": "Place the order before {time} on {date} ({zone}). The US market opens at 09:30 New York time ({season, select, summer {EDT} other {EST}}).",
     "stepsLabel": "This week's steps",
     "stepAmount": "Confirm this month's amount below",
     "stepAmountDone": "This month's amount confirmed: {amount}",
@@ -561,7 +562,7 @@
     "lastFailure": "failed {time} ({error})",
     "tiingoUsage": "Requests: {hour}/{hourly} this hour · {day}/{daily} in 24 h",
     "ibkr": "Interactive Brokers",
-    "ibkrHow": "Flex Web Service: pulled daily by the router's scheduled job (usually 09:00 Singapore time); no username or password stored",
+    "ibkrHow": "Flex Web Service: pulled daily by a scheduled job (usually after the US close); no username or password stored",
     "ibkrOk": "Latest pull (incl. manual) succeeded",
     "ibkrFailed": "Latest pull (incl. manual) failed",
     "waitingFill": "Waiting for the next fill",
@@ -647,7 +648,7 @@
     "healthDown": "Failing",
     "healthNever": "No answer yet",
     "storageUsage": "Storage: {docs} daily bars · data {size} · indexes {index}",
-    "storageUsageWarn": "check the router’s free disk space"
+    "storageUsageWarn": "check the host’s free disk space"
   },
   "ProfileForm": {
     "nameLabel": "Name",
@@ -786,7 +787,7 @@
   "DataFreshness": {
     "live": "Live · 15s",
     "stream": "Live · Tiingo IEX",
-    "finnhub": "As of {time} (Singapore time) · Finnhub, cached up to 1 hour",
+    "finnhub": "As of {time} ({zone}) · Finnhub, cached up to 1 hour",
     "finnhubNoTime": "Finnhub quote, cached up to 1 hour",
     "close": "{date} close",
     "closeNoDate": "After the close",
@@ -1515,7 +1516,7 @@
     "noWholeShare": "The amount is under one share: order by amount (fractional) only",
     "room": "{invested} invested of {cap}",
     "baseRates": "Estimate: in the past, {symbol} traded below the buy price within 21 sessions about {touch21} of the time, with a median drawdown of about {mae21}. History only, not a forecast",
-    "when": "{date}, after the {time} open · buy {index} of {count}",
+    "when": "{date}, after the {time} open ({zone}) · buy {index} of {count}",
     "stale": "No close for the last session yet, so no limit can be worked out",
     "notesTitle": "Notes",
     "info": "One order per stock a week, on the week's first trading day, only against the budget and reasons you wrote; no view on the stock."
@@ -1780,13 +1781,13 @@
     "back": "Back to Overview"
   },
   "CronLastRun": {
-    "usual": "Scheduled job: usually daily at {time}, run by the router's crontab",
-    "never": "Scheduled job: has never run (usually daily at {time}, run by the router)",
-    "last": "Scheduled job: last ran {when} (usually daily at {time}, run by the router)",
-    "late": "Not run for over a day: check the router's crontab",
-    "ibkrTime": "09:00 Singapore time",
-    "barsTime": "09:30 Singapore time",
-    "neverCheck": "manual pulls don't count; check the router's crontab"
+    "usual": "Scheduled job: usually daily {time}, run by the host's crontab",
+    "never": "Scheduled job: has never run (usually daily {time}, run by crontab)",
+    "last": "Scheduled job: last ran {when} (usually daily {time}, run by crontab)",
+    "late": "Not run for over a day: check the crontab",
+    "ibkrTime": "after the US close",
+    "barsTime": "after 20:00 New York time",
+    "neverCheck": "manual pulls don't count; check the crontab"
   },
   "ProfileTabs": {
     "label": "Profile sections",
@@ -1917,7 +1918,7 @@
       "pre": "Pre-market",
       "post": "After hours",
       "info": "Quote details",
-      "hint": "Times are Eastern. The open session and total returns are estimates. Known dividends and splits count once. Daily data reconciles later changes. Stream prices older than two minutes are stale. Extended quotes stay separate. The footer dates confirmed closes.",
+      "hint": "Quote timestamps use your display time zone. Chart sessions follow New York time. The open session and total returns are estimates. Known dividends and splits count once. Daily data reconciles later changes. Stream prices older than two minutes are stale. Extended quotes stay separate. The footer dates confirmed closes.",
       "pace": "Chart refresh interval",
       "seconds": "Every {n}s",
       "minutes": "{n} min",
@@ -2341,5 +2342,17 @@
     "peers": "Peers",
     "peersSource": "Source: Finnhub peers. Click to open its watch view.",
     "empty": "No institutional holders or peers for this symbol."
+  },
+  "TimeZone": {
+    "label": "Display time zone",
+    "help": "Quote times, sync times and order deadlines use this zone. The default comes from DISPLAY_TIMEZONE in .env, or UTC if unset or invalid. Trading days and intraday charts follow New York time.",
+    "useDefault": "Default ({zone})",
+    "common": "Common",
+    "all": "All time zones",
+    "save": "Save",
+    "saved": "Times now appear in {zone}.",
+    "invalid": "Unknown time zone",
+    "failed": "Couldn't save, try again",
+    "preview": "It is now {now} ({zone})"
   }
 }

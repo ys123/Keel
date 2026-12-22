@@ -184,7 +184,7 @@ export async function uploadIbkrXml(fileName: string, text: string): Promise<Ibk
     let userId: string;
     try { userId = await requireUserId(); } catch { return { ok: false, error: 'unauthorized' }; }
     if (typeof text !== 'string' || text.length > MAX_XML_BYTES) return { ok: false, error: 'tooLarge' };
-    // Parsing up to 8 MB runs on the server's one thread (a router with little RAM): a few files a minute is plenty,
+    // Parsing up to 8 MB runs on the server's one thread (a small host with little RAM): a few files a minute is plenty,
     // including the re-run after classifying an unknown Cash Transactions type
     if (await isRateLimited(`ibkr-upload:${userId}`, 6, 60)) return { ok: false, error: 'rate-limited' };
     const res = await runIbkrSync(userId, { fileName: String(fileName ?? '').slice(0, 200), xml: text });

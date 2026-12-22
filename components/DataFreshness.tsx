@@ -1,12 +1,12 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTimeZone, useTranslations } from "next-intl";
 import { isRealtime } from "@/lib/market-data";
 import { isTradingDay, nowInNewYork } from "@/lib/nyse-calendar";
 import { isRegularHours } from "@/lib/order-live";
 import InfoTip, { TipText } from "@/components/ui/info-tip";
-import { WHEN_FORMAT } from '@/lib/display-time';
+import { timeZoneLabel, whenFormat } from '@/lib/display-time';
 
 // R64: say where the price on screen actually comes from, not one fixed sentence for every case.
 // - 'stream': the Tiingo IEX stream is connected and US regular hours are on → "Live · Tiingo IEX";
@@ -42,10 +42,11 @@ export function freshnessText(input: FreshnessInput, labels: Labels, fmt: { time
 
 function useLabels(): Labels {
     const t = useTranslations('DataFreshness');
+    const zone = timeZoneLabel(useLocale(), useTimeZone() ?? 'UTC');
     return {
         live: t('live'),
         stream: t('stream'),
-        finnhub: (time) => t('finnhub', { time }),
+        finnhub: (time) => t('finnhub', { time, zone }),
         finnhubNoTime: t('finnhubNoTime'),
         close: (date) => t('close', { date }),
         closeNoDate: t('closeNoDate'),
@@ -59,6 +60,7 @@ function useLabels(): Labels {
 export const LocalizedDataFreshness = ({ streaming = false, quoteTime }: { streaming?: boolean; quoteTime?: number }) => {
     const labels = useLabels();
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const [open, setOpen] = useState<boolean | null>(null);
     useEffect(() => {
         const tick = () => setOpen(marketOpenNow());
@@ -69,7 +71,7 @@ export const LocalizedDataFreshness = ({ streaming = false, quoteTime }: { strea
     if (open === null) return <span className="text-[12px] text-faint" data-testid="data-freshness" />;
     const source = pickSource({ streaming, marketOpen: open });
     const text = freshnessText({ source, quoteTime, marketOpen: open }, labels, {
-        time: (s) => new Date(s * 1000).toLocaleString(locale, WHEN_FORMAT),
+        time: (s) => new Date(s * 1000).toLocaleString(locale, whenFormat(timeZone)),
         date: (s) => new Date(s * 1000).toLocaleDateString(locale, { timeZone: 'America/New_York', month: 'short', day: 'numeric' }),
     });
     return (
