@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // symbol spends the Tiingo budget every account shares), and the watch data reads nothing from the ledger but the
 // symbol's cash flows (R47: the after-tax line uses the distributions actually kept); never its fills.
 
-const h = vi.hoisted(() => ({ limited: false, keys: [] as string[], ledgerReads: 0, flowReads: 0 }));
+const h = vi.hoisted(() => ({ limited: false, stored: true, keys: [] as string[], ledgerReads: 0, flowReads: 0 }));
 vi.mock('@/lib/better-auth/auth', () => ({ requireUserIdForRead: vi.fn(async () => 'u1'), requireUserId: vi.fn(async () => 'u1') }));
 vi.mock('@/lib/rate-limit', () => ({ isRateLimited: vi.fn(async (key: string) => { h.keys.push(key); return h.limited; }) }));
 vi.mock('@/lib/market/tiingo', () => ({ getTiingoIntraday: vi.fn(async () => ({ bars: [], plan: 'power' })) }));
@@ -14,8 +14,8 @@ vi.mock('@/lib/market/daily-bars', () => ({
             { date: '2026-12-07', open: 10, high: 11, low: 9, close: 10.123456789, adjClose: 10, divCash: 0, splitFactor: 1, source: 'tiingo', fetchedAt: '2026-12-08T00:00:00Z' },
             { date: '2026-12-08', open: 10, high: 11, low: 9, close: 10.5, adjClose: 10.5, divCash: 0.1, splitFactor: 1, source: 'tiingo', fetchedAt: '2026-12-09T00:00:00Z' },
         ],
-        stored: true,
-        freshness: { stale: false },
+        stored: h.stored,
+        freshness: { stale: false, expected: h.stored ? '2026-12-08' : '2026-12-07' },
     })),
 }));
 vi.mock('@/lib/actions/finnhub.actions', () => ({ getEarningsDates: vi.fn(async () => []) }));
@@ -33,7 +33,7 @@ vi.mock('server-only', () => ({}));
 import { getIntraday, getWatchData } from '@/lib/actions/chart.actions';
 
 describe('chart lookups from the browser', () => {
-    beforeEach(() => { h.limited = false; h.keys = []; h.ledgerReads = 0; h.flowReads = 0; });
+    beforeEach(() => { h.limited = false; h.stored = true; h.keys = []; h.ledgerReads = 0; h.flowReads = 0; });
 
     it('getWatchData counts against a per-account limit and reads no fills, only the symbol’s cash flows', async () => {
         const got = await getWatchData('qqqi');
@@ -47,6 +47,14 @@ describe('chart lookups from the browser', () => {
         expect(got).not.toHaveProperty('avgCost');
         // Rounded for the page payload
         expect(got?.points[0].price).toBe(10.1235);
+    });
+
+    it('does not count an unfinished daily row as a confirmed close for a non-stored ticker', async () => {
+        h.stored = false;
+        const data = await getWatchData('QQQI');
+        expect(data?.lastDate).toBe('2026-12-07');
+        expect(data?.points).toHaveLength(1);
+        expect(data?.dividends).toHaveLength(0);
     });
 
     it('over the limit: nothing, and no Tiingo call', async () => {

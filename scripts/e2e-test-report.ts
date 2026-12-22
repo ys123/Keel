@@ -13,7 +13,16 @@ import { chromium } from 'playwright';
 import { DEMO_USER, seedDemo } from './seed-demo';
 
 const PORT = Number(process.env.E2E_PORT || 3127);
-const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
+// Network enumeration can be denied in isolated CI runners. Exercise all other checks on loopback.
+function lanAddress() {
+    try {
+        return Object.values(networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal)?.address;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).syscall !== 'uv_interface_addresses') throw error;
+        return undefined;
+    }
+}
+const lan = lanAddress();
 const BASE = `http://${lan ?? '127.0.0.1'}:${PORT}`;
 const OUT = process.argv[2] || 'screens/test-report';
 const UNSET = ['FINNHUB_API_KEY', 'FINNHUB_API_KEYS', 'NEXT_PUBLIC_FINNHUB_API_KEY', 'TIINGO_API_KEY', 'ALPHA_VANTAGE_API_KEY', 'NODEMAILER_EMAIL', 'NODEMAILER_PASSWORD', 'GOOGLE_CLIENT_ID', 'GITHUB_CLIENT_ID', 'CRON_SECRET', 'OWNER_EMAIL'];
@@ -39,7 +48,7 @@ async function main() {
 
     const env: NodeJS.ProcessEnv = { ...process.env, MONGODB_URI: uri, BETTER_AUTH_SECRET: 'e2e-screens-secret-0123456789abcdef0123', BETTER_AUTH_URL: BASE, PORT: String(PORT), NODE_ENV: 'production' };
     for (const k of UNSET) delete env[k];
-    const server = spawn(process.execPath, [createRequire(import.meta.url).resolve('next/dist/bin/next'), 'start', '-p', String(PORT), '-H', '0.0.0.0'], { env, stdio: 'ignore', detached: true });
+    const server = spawn(process.execPath, [createRequire(import.meta.url).resolve('next/dist/bin/next'), 'start', '-p', String(PORT), '-H', lan ?? '127.0.0.1'], { env, stdio: 'ignore', detached: true });
     const problems: string[] = [];
     const browser = await chromium.launch();
     try {

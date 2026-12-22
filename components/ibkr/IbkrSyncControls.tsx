@@ -17,6 +17,8 @@ type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeo
 // The IBKR pull on Profile (R10): when it last ran and how, "Pull now" (once connected), and (with `upload`) a one-time upload
 // of history XML exported from Client Portal. A Cash Transactions type the parser doesn't know stops the whole batch;
 // it is listed here to classify, then the same pull or file runs again.
+const NOT_FLEX_KINDS = ['csv', 'html', 'empty', 'xml-no-statement', 'text'] as const;
+
 export default function IbkrSyncControls({ status, upload = false }: { status: IbkrStatus; upload?: boolean }) {
     const t = useTranslations('Ibkr');
     const tl = useTranslations('LedgerPage');
@@ -37,7 +39,11 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
             return;
         }
         if (r.error === 'unknownTypes' && 'unknown' in r && r.unknown) setPaused(r.unknown);
-        toast.error(t(`errors.${r.error}`));
+        // 2026-12-17: say what came back instead (a CSV query, an IBKR error code, an HTML page…)
+        const got = r.error === 'notFlex' && 'got' in r && r.got ? r.got : '';
+        const hint = !got ? '' : got.startsWith('ibkr-') ? t('notFlexGot.ibkr', { code: got.slice(5) })
+            : (NOT_FLEX_KINDS as readonly string[]).includes(got) ? t(`notFlexGot.${got as (typeof NOT_FLEX_KINDS)[number]}`) : t('notFlexGot.other', { what: got });
+        toast.error(hint ? `${t(`errors.${r.error}`)}：${hint}` : t(`errors.${r.error}`), hint ? { duration: 12_000 } : undefined);
     };
     const pull = async (f = file) => {
         setBusy(true);

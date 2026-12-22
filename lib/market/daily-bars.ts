@@ -636,3 +636,13 @@ export function resetDailyBarsState() {
     syncing.clear();
     fillRun = null;
 }
+
+/** Read-only snapshot. In particular do not run ensureBars, register a view or request a backfill. */
+export async function storedSeries(symbols: readonly string[]): Promise<Record<string, DailyBar[]>> {
+    const result: Record<string, DailyBar[]> = Object.create(null);
+    if (!symbols.length) return result;
+    const db = await connectToDatabase();
+    const rows = await marketDailyBarModel(db).find({ symbol: { $in: symbols } }).sort({ symbol: 1, date: 1 }).lean();
+    for (const row of rows) (result[row.symbol] ??= []).push(toBar(row as unknown as Row));
+    return result;
+}

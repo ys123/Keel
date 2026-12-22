@@ -214,8 +214,11 @@ describe('GridView', () => {
     afterEach(() => { act(() => root.unmount()); host.remove(); });
 
     it('B284: → asks for the next page, ← for the previous, End for the last', async () => {
+        let release!: () => void;
+        const delayed = new Promise<void>(resolve => { release = resolve; });
         const load = vi.fn(async (q: unknown) => {
             const page = (q as { page: number }).page;
+            if (page === 1) await delayed;
             return {
                 query: q, menu: menu('power'), total: 40, ready: 40, skipped: 0, holdingsAsOf: null, page, pages: 5, filling: false,
                 cells: symbolsN(40).slice(page * 9, page * 9 + 9).map((symbol) => ({ symbol, weight: null, lastClose: 10, asOf: '2026-12-15', stats: null, ready: true, points: [] })),
@@ -226,7 +229,9 @@ describe('GridView', () => {
         expect(host.querySelectorAll('[data-grid-cell]')).toHaveLength(9);
         expect(host.querySelector('[data-grid-range-shown]')!.textContent).toBe('第 1–9 个，共 40 个');
         await key('ArrowRight');
-        await act(async () => {});
+        expect(host.querySelector('[data-grid-cell]')).toBeNull();
+        expect(host.querySelector('[data-grid-range-shown]')!.textContent).not.toContain('10–18');
+        await act(async () => { release(); });
         expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, sort: 'ret', dir: 'asc' }));
         expect(host.querySelector('[data-grid-cell]')!.getAttribute('data-grid-cell')).toBe(symbolsN(40)[9]);
         await key('ArrowLeft');
@@ -269,10 +274,10 @@ describe.skipIf(!DB)('grid on the server', () => {
     });
 
     const seedBars = async (symbols: string[], from = '2025-06-02') => {
-        const Bars = marketDailyBarModel(mongoose);
-        for (const [i, s] of symbols.entries()) {
-            await Bars.insertMany(barsFor(i, from).map((b) => ({ ...b, symbol: s, adjClose: b.close, source: 'tiingo', fetchedAt: new Date() })));
-        }
+        // one write for all symbols: 30 sequential inserts of ~400 bars took most of the 5 s test budget on the CI
+        // runner under coverage (B285 timed out at 5,009 ms and its leftover work failed B282 after it)
+        const fetchedAt = new Date();
+        await marketDailyBarModel(mongoose).insertMany(symbols.flatMap((s, i) => barsFor(i, from).map((b) => ({ ...b, symbol: s, adjClose: b.close, source: 'tiingo', fetchedAt }))), { ordered: false });
     };
 
     it('B286: an index source on Starter is refused with the reason', async () => {
@@ -287,7 +292,7 @@ describe.skipIf(!DB)('grid on the server', () => {
         const all = symbolsN(30);
         h.stored = new Set(all);
         await seedBars(all);
-        for (const s of all) await updateSymbolStats(s, [0.3]);
+        await Promise.all(all.map((s) => updateSymbolStats(s, [0.3])));
         h.profile = alphaVantageEtfProfile(avBody(30, 1));
         const spy = vi.spyOn(marketDailyBarModel(mongoose), 'find');
         const p2 = await readGridPage('u1', parseGridQuery({ source: 'qqq', sort: 'ret', dir: 'asc', page: 1 }));
@@ -307,7 +312,7 @@ describe.skipIf(!DB)('grid on the server', () => {
         h.profile = null;
         expect((await readGridPage('u1', parseGridQuery({ source: 'qqq' }))).total).toBe(30);
         spy.mockRestore();
-    });
+    }, 20_000);
 
     it('B282: a new source\'s symbols are stored and filled in the background; ready ones first, the count grows', async () => {
         const all = symbolsN(12);

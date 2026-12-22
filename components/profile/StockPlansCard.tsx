@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { Pencil, Plus, X } from 'lucide-react';
 import type { StockPanel } from '@/lib/actions/stock-plan.actions';
 import { PlanForm, ReasonForm, type StockPlanTarget } from '@/components/profile/StockPlanForms';
@@ -18,10 +18,11 @@ export default function StockPlansCard({ panels, open: initialOpen }: { panels: 
     const t = useTranslations('StockPlans');
     const tp = useTranslations('StockPlan');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const known = new Set(panels.map((p) => p.symbol));
     const [open, setOpen] = useState<string | null>(initialOpen && SYMBOL.test(initialOpen) ? initialOpen : null);
     const [adding, setAdding] = useState('');
-    const when = (iso: string) => new Date(iso).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+    const when = (iso: string) => new Date(iso).toLocaleDateString(locale, { timeZone, month: 'short', day: 'numeric' });
     const blank = (symbol: string): StockPlanTarget => ({ symbol, plan: null, pending: [], reasons: [] });
     const target = open ? panels.find((p) => p.symbol === open) ?? blank(open) : null;
     const add = adding.trim().toUpperCase();

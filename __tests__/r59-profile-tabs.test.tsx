@@ -69,6 +69,7 @@ describe('R59 tab and URL (B221)', () => {
         expect(host.querySelector('[role="tabpanel"]')!.getAttribute('aria-busy')).toBe('true');
     });
     it('links elsewhere point at the right tab', () => {
+        expect(profileHref('time-zone')).toBe('/profile?tab=prefs#time-zone');
         expect(profileHref('policy')).toBe('/profile?tab=plan#policy');
         expect(profileHref('daily-bars', { bars: 'problems' })).toBe('/profile?tab=data&bars=problems#daily-bars');
         for (const [file, href] of [
@@ -81,7 +82,7 @@ describe('R59 tab and URL (B221)', () => {
 });
 
 describe('R59 old anchors (B222)', () => {
-    it.each(['api-keys', 'focus-mode', 'policy', 'withholding', 'broker-connection', 'data-sources'])('/profile#%s opens its tab', async (id) => {
+    it.each(['api-keys', 'focus-mode', 'time-zone', 'policy', 'withholding', 'broker-connection', 'data-sources'])('/profile#%s opens its tab', async (id) => {
         window.location.hash = `#${id}`;
         await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam={false} tab="plan" /><ProfileTabBar /></ProfileTabsProvider>);
         await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // R67: the redirect waits one tick for the router

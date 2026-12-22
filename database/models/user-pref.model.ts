@@ -13,6 +13,7 @@ export interface IUserPref {
     secContactEmail?: string;
     fundingSchedule?: { from: string; day: number }[];
     withholdingRate?: number;
+    overviewRange?: "held" | "1y" | "3y";
     displayTimeZone?: string;
     focusHidesMarket?: boolean;
     /** R79: named chart templates (layers, range, interval, line), at most 20. */
@@ -29,6 +30,7 @@ const UserPrefSchema = new Schema<IUserPref>(
         secContactEmail: { type: String },
         fundingSchedule: { type: [{ _id: false, from: { type: String, required: true }, day: { type: Number, required: true } }], default: undefined },
         withholdingRate: { type: Number, min: 0, max: 0.3 },
+        overviewRange: { type: String, enum: ["held", "1y", "3y"] },
         displayTimeZone: { type: String, maxlength: 64 },
         focusHidesMarket: { type: Boolean },
         watchPromptAt: { type: Date },

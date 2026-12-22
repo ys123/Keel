@@ -42,16 +42,39 @@ export function useLiveQuotes(symbols: string[], intervalMs = 15_000) {
 }
 
 // The same, plus whether the Tiingo stream is up right now (R64: the freshness label says "live" only then)
-export function useLiveQuoteFeed(symbols: string[], intervalMs = 15_000): { quotes: Quotes; streaming: boolean } {
+export function useLiveQuoteFeed(symbols: string[], intervalMs = 15_000, watch = false): { quotes: Quotes; streaming: boolean; disconnected: boolean } {
     const [quotes, setQuotes] = useState<Quotes>({});
     // The symbol set whose stream is up now: a new set starts as not streaming until its own stream says so
     const [streamingKey, setStreamingKey] = useState<string | null>(null);
+    const [downKey, setDownKey] = useState<string | null>(null);
     const key = symbols.join(",");
 
     useEffect(() => {
+        if (watch) {
+            setQuotes({});
+            setStreamingKey(null);
+            setDownKey(null);
+        }
         if (!key) return;
         let cancelled = false;
         const cleanups: (() => void)[] = [];
+
+        const receive = (next: Quotes) => {
+            if (cancelled) return;
+            if (!watch) { setQuotes(previous => mergeQuotes(previous, next)); return; }
+            // Never inherit yesterday's OHLC fields or an untrusted timestamp on a watch chart.
+            const list = key.split(',');
+            setQuotes(previous => {
+                const out = { ...previous };
+                for (const symbol of list) {
+                    const q = next[symbol];
+                    if (!q?.c || !q.t || q.c <= 0 || !Number.isFinite(q.c) || !Number.isFinite(q.t) || q.t * 1000 > Date.now() + 5000) continue;
+                    const old = previous[symbol];
+                    if (!old?.t || q.t > old.t || (q.t === old.t && old.src !== 'tiingo')) out[symbol] = q;
+                }
+                return out;
+            });
+        };
 
         if (typeof EventSource !== "undefined") {
             let source: EventSource | null = null;
@@ -65,23 +88,26 @@ export function useLiveQuoteFeed(symbols: string[], intervalMs = 15_000): { quot
                     failures = 0;
                     let up = true;
                     try { up = JSON.parse((ev as MessageEvent<string>).data) !== "down"; } catch { /* a bare status counts as up */ }
-                    if (!cancelled) setStreamingKey(up ? key : null);
+                    if (!cancelled) { setStreamingKey(up ? key : null); setDownKey(up ? null : key); }
                 });
                 source.addEventListener("quotes", (ev) => {
                     try {
                         const next = JSON.parse((ev as MessageEvent<string>).data) as Quotes;
                         for (const q of Object.values(next)) if (q) q.src = 'tiingo';
                         if (!cancelled) {
-                            setQuotes((previous) => mergeQuotes(previous, next));
+                            receive(next);
                             setStreamingKey(key);
+                            setDownKey(null);
                         }
                     } catch { /* ignore a malformed event */ }
                 });
                 source.onerror = () => {
-                    if (!cancelled) setStreamingKey(null);
+                    if (!cancelled) { setStreamingKey(null); setDownKey(key); }
                     // CLOSED: the server said no (204, 401, 429); CONNECTING: the browser is already retrying
                     if (source?.readyState !== EventSource.CLOSED || cancelled || retry) return;
-                    if (++failures < STREAM_MAX_FAILURES) retry = setTimeout(open, STREAM_RETRY_MS);
+                    failures++;
+                    if (failures < STREAM_MAX_FAILURES || watch) retry = setTimeout(open,
+                        STREAM_RETRY_MS * (watch ? Math.min(failures, 5) : 1));
                 };
             };
             open();
@@ -91,19 +117,20 @@ export function useLiveQuoteFeed(symbols: string[], intervalMs = 15_000): { quot
             });
         }
 
-        if (isRealtime) {
+        if (isRealtime || watch) {
             const load = async () => {
                 if (document.visibilityState !== "visible") return;
                 try {
                     const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(key)}`);
                     if (res.ok && !cancelled) {
                         const next = (await res.json()) as Quotes;
-                        if (!cancelled) setQuotes((previous) => mergeQuotes(previous, next));
+                        if (!cancelled) receive(next);
                     }
                 } catch { /* keep the last good prices */ }
             };
             const onVisibility = () => { if (document.visibilityState === "visible") load(); };
-            const interval = setInterval(load, intervalMs);
+            if (watch) void load();
+            const interval = setInterval(load, isRealtime ? intervalMs : 5 * 60_000);
             document.addEventListener("visibilitychange", onVisibility);
             cleanups.push(() => {
                 clearInterval(interval);
@@ -115,7 +142,7 @@ export function useLiveQuoteFeed(symbols: string[], intervalMs = 15_000): { quot
             cancelled = true;
             cleanups.forEach((fn) => fn());
         };
-    }, [key, intervalMs]);
+    }, [key, intervalMs, watch]);
 
-    return { quotes, streaming: !!key && streamingKey === key };
+    return { quotes, streaming: !!key && streamingKey === key, disconnected: !!key && downKey === key };
 }

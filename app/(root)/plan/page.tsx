@@ -1,7 +1,9 @@
-import { getTranslations } from 'next-intl/server';
+import { getTimeZone, getTranslations } from 'next-intl/server';
+import { displayDay } from '@/lib/display-time';
 import Calculator from '@/components/calculator/Calculator';
 import StockOrders from '@/components/calculator/StockOrders';
-import { getStockCards } from '@/lib/actions/stock-plan.actions';
+import StockReviewCard from '@/components/StockReviewCard';
+import { getStockReviews, getStockCards } from '@/lib/actions/stock-plan.actions';
 import Panel from '@/components/Panel';
 import EtfPreCheckCard from '@/components/etf/EtfPreCheckCard';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
@@ -35,17 +37,19 @@ export async function generateMetadata() {
 
 // This week's order: the ETF card on top, then one card per stock with a plan (R26)
 export default async function PlanPage() {
-    const [stocks, pending, t] = await Promise.all([getStockCards(), pendingChecks(), getTranslations('EtfPreCheck')]);
+    const timeZone = await getTimeZone();
+    const [stocks, pending, reviews, t] = await Promise.all([getStockCards(), pendingChecks(), getStockReviews(), getTranslations('EtfPreCheck')]);
     return (
         <div className="mx-auto flex w-full max-w-[640px] flex-col gap-6">
             <Calculator />
             {pending.map((p) => (
-                <Panel key={p.version} title={t('pendingTitle', { version: p.version })} sub={t('pendingSub', { date: p.effectiveAt.slice(0, 10) })} guide="etf-precheck">
+                <Panel key={p.version} title={t('pendingTitle', { version: p.version })} sub={t('pendingSub', { date: displayDay(p.effectiveAt, timeZone) })} guide="etf-precheck">
                     <div className="flex flex-col gap-2 p-4" data-plan-precheck={p.version}>
                         {p.checks.map((c) => <EtfPreCheckCard key={c.symbol} symbol={c.symbol} initial={c.check} />)}
                     </div>
                 </Panel>
             ))}
+            {reviews.map(r => <div id={`review-${r.symbol}`} key={r.symbol}><StockReviewCard review={r} /></div>)}
             <StockOrders cards={stocks} />
         </div>
     );

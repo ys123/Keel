@@ -8,13 +8,22 @@ export const FALLBACK_TIME_ZONE = 'UTC';
 
 /** An IANA time zone this runtime knows, e.g. "Europe/Berlin", "America/New_York", "UTC". */
 export function isTimeZone(tz: unknown): tz is string {
-    if (typeof tz !== 'string' || tz.length === 0 || tz.length > 64) return false;
+    if (typeof tz !== 'string' || tz.length > 64 || !/^[A-Za-z][A-Za-z0-9_+./-]*$/.test(tz)) return false;
     try {
         new Intl.DateTimeFormat('en-US', { timeZone: tz });
         return true;
     } catch {
         return false;
     }
+}
+
+// Only for instants, never for ledger dates or NYSE session keys. Keep an ISO date for
+// the application's existing date-only formatters, including on either side of midnight.
+export function displayDay(instant: string | number | Date, timeZone: string): string {
+    const parts = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date(instant));
+    const { year, month, day } = Object.fromEntries(parts.map(p => [p.type, p.value]));
+    return `${year}-${month}-${day}`;
 }
 
 /** "Dec 15, 05:00"-style date and time in `timeZone` */

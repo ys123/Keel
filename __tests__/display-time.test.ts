@@ -1,16 +1,16 @@
 // Display time zone (Profile → 偏好 → 显示时区): every time on screen is shown in one configurable zone.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isTimeZone, timeZoneLabel, whenFormat } from '@/lib/display-time';
+import { displayDay, isTimeZone, timeZoneLabel, whenFormat } from '@/lib/display-time';
 import { marketOpenAt } from '@/lib/order-settings';
 
 vi.mock('server-only', () => ({}));
 
 describe('display time zone', () => {
-    afterEach(() => { delete process.env.DISPLAY_TIMEZONE; });
+    afterEach(() => { vi.unstubAllEnvs(); });
 
     it('accepts IANA zones and rejects anything else', () => {
         for (const ok of ['UTC', 'Asia/Singapore', 'America/New_York', 'Europe/London']) expect(isTimeZone(ok)).toBe(true);
-        for (const bad of ['', 'Mars/Olympus', 'x'.repeat(65), null, 8, undefined]) expect(isTimeZone(bad)).toBe(false);
+        for (const bad of ['', 'Mars/Olympus', '+08:00', '-12', '    ', 'x'.repeat(65), null, 8, undefined]) expect(isTimeZone(bad)).toBe(false);
     });
 
     it('formats the same instant in the chosen zone', () => {
@@ -31,12 +31,27 @@ describe('display time zone', () => {
         expect(marketOpenAt('2026-12-09', 'UTC')).toEqual({ date: '2026-12-09', time: '14:30', summer: false });
     });
 
+    it('moves the local deadline to the next date without shifting the session key', () => {
+        expect(marketOpenAt('2026-12-21', 'Australia/Sydney')).toEqual({ date: '2026-12-22', time: '01:30', summer: false });
+        expect(marketOpenAt('2026-07-01', 'Australia/Sydney')).toEqual({ date: '2026-07-01', time: '23:30', summer: true });
+        expect(marketOpenAt('2026-12-21', 'Asia/Kathmandu').time).toBe('20:15');
+        expect(marketOpenAt('2026-12-21', 'America/New_York').time).toBe('09:30');
+    });
+
+    it('uses local midnight for a timestamp, including offsets across a year boundary', () => {
+        const at = '2026-12-31T16:00:00Z';
+        expect(displayDay(at, 'Asia/Shanghai')).toBe('2027-01-01');
+        expect(displayDay(Date.parse(at) - 1, 'Asia/Shanghai')).toBe('2026-12-31');
+        expect(displayDay(new Date(at), 'America/New_York')).toBe('2026-12-31');
+    });
+
     it('without a saved zone: DISPLAY_TIMEZONE when valid, else UTC', async () => {
         const { defaultTimeZone } = await import('@/lib/display-time.server');
+        vi.stubEnv('DISPLAY_TIMEZONE', '');
         expect(defaultTimeZone()).toBe('UTC');
-        process.env.DISPLAY_TIMEZONE = 'Asia/Tokyo';
+        vi.stubEnv('DISPLAY_TIMEZONE', 'Asia/Tokyo');
         expect(defaultTimeZone()).toBe('Asia/Tokyo');
-        process.env.DISPLAY_TIMEZONE = 'nonsense';
+        vi.stubEnv('DISPLAY_TIMEZONE', 'nonsense');
         expect(defaultTimeZone()).toBe('UTC');
     });
 

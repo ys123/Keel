@@ -34,6 +34,8 @@ export function sendWatchSession(body: string | null) {
 export default function WatchSessionBeacon({ path, mode = 'compare', fullscreen = false }: { path: string; mode?: SessionMode; fullscreen?: boolean }) {
     useEffect(() => {
         const clock = watchClock(path, Date.now, mode, fullscreen);
+        // An already-backgrounded tab must not start a new visible stretch.
+        if (document.visibilityState === 'hidden') clock.stop();
         const send = () => sendWatchSession(clock.stop());
         const onVisibility = () => (document.visibilityState === 'hidden' ? send() : clock.start());
         document.addEventListener('visibilitychange', onVisibility);

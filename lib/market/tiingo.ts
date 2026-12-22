@@ -224,6 +224,18 @@ export async function getTiingoIntraday(symbol: string, day: string): Promise<{ 
     return { bars: intradayFromIex(outcome.body, day), plan };
 }
 
+// A same-day daily row may already report an ex-date or split. Only use those fields, never
+// the provisional close or volume. The shared budget and cache also apply to this optional lookup.
+export async function watchAdjustment(symbol: string, day: string) {
+    const ticker = tiingoTicker(symbol);
+    if (!ticker) return undefined;
+    const got = await get(`/tiingo/daily/${encodeURIComponent(ticker)}/prices`, { startDate: day, endDate: day }, 3600_000);
+    if (!got.ok || !Array.isArray(got.body)) return undefined;
+    const row = got.body.find(r => typeof r?.date === 'string' && r.date.slice(0, 10) === day);
+    if (!Number.isFinite(row?.divCash) || row.divCash < 0 || !Number.isFinite(row.splitFactor) || row.splitFactor <= 0) return undefined;
+    return { day, dividend: Number(row.divCash), split: Number(row.splitFactor) };
+}
+
 // R56: one finished day's IEX 5-minute bars with volume, for the fill quality's IEX average (Power only: the caller
 // checks the plan first). Used once and never stored; only the average is. The one-day chart's parser
 // (lib/chart/intraday.ts) still keeps no volume (B92/B276: IEX is one exchange, its volume a small slice of the

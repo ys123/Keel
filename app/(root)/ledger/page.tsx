@@ -22,7 +22,7 @@ import { formatCents } from '@/lib/ledger/money';
 import { getLedgerPrices } from '@/lib/ledger/prices';
 import { valueLedger } from '@/lib/ledger/value';
 import { getDividendSnapshots } from '@/lib/actions/dividends.actions';
-import { whenFormat } from '@/lib/display-time';
+import { displayDay, whenFormat } from '@/lib/display-time';
 
 export async function generateMetadata() {
     const t = await getTranslations('LedgerPage');
@@ -133,10 +133,10 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         return [s, d?.nextExDate ? { date: d.nextExDate, estimated: d.nextEstimated } : null];
     }));
     const asOf = Object.values(prices.asOf).sort().at(-1) ?? null;
+    const localToday = displayDay(new Date(), timeZone);
     const when = (iso: string) => {
         const d = new Date(iso);
-        const day = d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-        return day === today ? t('dataStatus.today', { time: d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }) }) : d.toLocaleString(locale, whenFormat(timeZone));
+        return displayDay(d, timeZone) === localToday ? t('dataStatus.today', { time: d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }) }) : d.toLocaleString(locale, whenFormat(timeZone));
     };
     const money = (n: number | null) => (n === null ? '—' : formatCents(n));
     const signed = (n: number | null) => (n === null ? '—' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${formatCents(Math.abs(n))}`);

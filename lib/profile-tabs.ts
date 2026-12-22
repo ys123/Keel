@@ -19,6 +19,7 @@ export const PROFILE_ANCHOR_TAB: Record<string, ProfileTab> = {
     'data-sources': 'data',
     'daily-bars': 'data',
     'focus-mode': 'prefs',
+    'time-zone': 'prefs',
     'sec-email': 'prefs',
     'sign-in-methods': 'security',
     password: 'security',

@@ -4,15 +4,21 @@
 // IEX is one exchange: its prices are close to the whole market's, its volume is a small slice, so no volume is shown.
 // Pure: no fetch and no clock of its own.
 
-import { addDays, isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
+import { addDays, holidayOn, isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import type { ChartSpec } from '@/lib/chart/spec';
 
 export const BAR_MINUTES = 5;
 export const OPEN_MINUTES = 9 * 60 + 30;
 export const CLOSE_MINUTES = 16 * 60;
 
+/** Scheduled shortened US equity sessions. Always check trading day first. */
+export function sessionClose(day: string): number {
+    const md = day.slice(5);
+    return md === '12-24' || md === '07-03' || holidayOn(addDays(day, -1)) === 'thanksgiving' ? 13 * 60 : CLOSE_MINUTES;
+}
+
 /** time: New York wall clock, "YYYY-MM-DDTHH:mm", the bar's start */
-export type IntradayBar = { time: string; open: number; high: number; low: number; close: number };
+export type IntradayBar = { incomplete?: boolean; time: string; open: number; high: number; low: number; close: number };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const label = (date: string, minutes: number) => `${date}T${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
@@ -32,7 +38,7 @@ export function sessionDay(now: Date): string {
 /** The five-minute bar a moment falls in, on New York's clock; null outside regular hours or on another day. */
 export function barOf(at: Date, day: string): string | null {
     const ny = nowInNewYork(at);
-    if (ny.date !== day || ny.minutes < OPEN_MINUTES || ny.minutes >= CLOSE_MINUTES) return null;
+    if (ny.date !== day || ny.minutes < OPEN_MINUTES || ny.minutes >= sessionClose(day) || !isTradingDay(day)) return null;
     return label(day, ny.minutes - (ny.minutes % BAR_MINUTES));
 }
 
@@ -48,6 +54,7 @@ export function intradayFromIex(json: unknown, day: string): IntradayBar[] {
         const close = row.close;
         out.set(time, {
             time,
+            ...(!positive(row.open) || !positive(row.high) || !positive(row.low) ? { incomplete: true } : {}),
             open: positive(row.open) ? row.open : close,
             high: positive(row.high) ? row.high : close,
             low: positive(row.low) ? row.low : close,

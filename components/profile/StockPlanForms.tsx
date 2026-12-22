@@ -90,13 +90,14 @@ export function PlanForm({ panel }: { panel: StockPlanTarget }) {
 export function ReasonForm({ panel }: { panel: StockPlanTarget }) {
     const t = useTranslations('StockPlan');
     const locale = useLocale();
+    const timeZone = useTimeZone() ?? 'UTC';
     const router = useRouter();
     const latest = panel.reasons.at(-1) ?? null;
     const [why, setWhy] = useState(latest?.why ?? '');
     const [inv, setInv] = useState<string[]>(latest?.invalidators ?? ['', '', '']);
     const [checklist, setChecklist] = useState<string>((latest?.checklist ?? DEFAULT_CHECKLIST_KEYS.map((k) => t(`checklist.${k}`))).join('\n'));
     const [pending, startSave] = useTransition();
-    const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+    const day = (iso: string) => new Date(iso).toLocaleDateString(locale, { timeZone, year: 'numeric', month: 'short', day: 'numeric' });
 
     const submit = (e: FormEvent) => {
         e.preventDefault();

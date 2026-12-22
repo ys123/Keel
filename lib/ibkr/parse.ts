@@ -20,7 +20,7 @@ export type IbkrRules = Record<string, CashFlowType>; // keyed "ibkr:<type>"
 
 export type FlexParse =
     | { ok: true; rows: FlexRow[]; statement: FlexStatementSnapshot | null; warnings: string[]; accountIds: string[] }
-    | { ok: false; reason: 'not-flex' }
+    | { ok: false; reason: 'not-flex'; got: string }
     | { ok: false; reason: 'unknown-types'; unknown: { action: string; count: number; example: string }[] };
 
 // requirements §8.3
@@ -103,6 +103,20 @@ export function latestStatements(xml: string): StatementBlock[] {
     return [...byAccount.values()];
 }
 
+/** What came back instead of a Flex Query XML, in a few words that carry no account number or amount (2026-12-17:
+ *  "这不是 Activity Flex Query 的 XML" alone gave the user nothing to go on). */
+export function describeNonFlex(text: unknown): string {
+    if (typeof text !== 'string' || !text.trim()) return 'empty';
+    const t = text.trim();
+    if (/^<FlexQueryResponse[\s>]/.test(t) || /<FlexQueryResponse[\s>]/.test(t.slice(0, 500))) return 'xml-no-statement';
+    const code = t.match(/<ErrorCode>\s*(\d+)\s*<\/ErrorCode>/i)?.[1];
+    if (code) return `ibkr-${code}`;
+    if (/^<!doctype html|^<html[\s>]/i.test(t)) return 'html';
+    if (/^"?[A-Za-z][\w ]*"?,/.test(t) || /^"?(ClientAccountID|AccountId|Header)"?[,|]/i.test(t)) return 'csv';
+    if (t.startsWith('<')) return `xml:${(t.match(/^<\??([\w:-]+)/)?.[1] ?? '?').slice(0, 30)}`;
+    return 'text';
+}
+
 /** One record that was not booked, as the ledger lists it (12-17 test report, BUG-08): date · what · amount · why. */
 export function note(date: string, what: string, amount: string | undefined, currency: string | undefined, why: string): string {
     const amt = amount !== undefined && amount !== '' ? ` · ${amount} ${currency || 'USD'}` : currency && currency !== 'USD' ? ` · ${currency}` : '';
@@ -110,7 +124,7 @@ export function note(date: string, what: string, amount: string | undefined, cur
 }
 
 export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
-    if (typeof xml !== 'string' || !/<FlexQueryResponse[\s>]/.test(xml) || !/<FlexStatement[\s>]/.test(xml)) return { ok: false, reason: 'not-flex' };
+    if (typeof xml !== 'string' || !/<FlexQueryResponse[\s>]/.test(xml) || !/<FlexStatement[\s>]/.test(xml)) return { ok: false, reason: 'not-flex', got: describeNonFlex(xml) };
     const rows: FlexRow[] = [];
     const warnings: string[] = [];
     const unknown = new Map<string, { count: number; example: string }>();
