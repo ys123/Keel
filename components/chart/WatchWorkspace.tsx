@@ -17,6 +17,8 @@ import DataWindow, { type DataWindowPoint } from '@/components/chart/DataWindow'
 import MarkerMenu from '@/components/chart/MarkerMenu';
 import ShortcutSheet from '@/components/chart/ShortcutSheet';
 import ChartCaption from '@/components/chart/ChartCaption';
+import WatchQuote from '@/components/chart/WatchQuote';
+import { useWatchMarket, useWatchSeries, type WatchFeed } from '@/hooks/useWatchMarket';
 import SeasonalityCard from '@/components/chart/SeasonalityCard';
 import { applyTemplate, markerShown, type WatchTemplate } from '@/lib/chart/watch-tools';
 import { deleteWatchTemplate, saveWatchTemplate } from '@/lib/background/client';
@@ -187,6 +189,14 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const interval = layout.interval;
     const line = layout.line;
     const intraday = range === '1d' && mode === 'single';
+    const visible = useMemo(() => mode === 'grid' || (tab !== 'chart' && !fs.full) ? []
+        : mode === 'compare' ? [data, ...compare] : [single], [mode, tab, fs.full, data, compare, single]);
+    const feed = useWatchMarket(visible.map(d => d.symbol), intraday ? 'intraday' : 'history');
+    const { base, live } = useWatchSeries(visible, feed);
+    const shown = live[0] ?? main;
+    const confirmed = base[0] ?? main;
+    const livePeers = useMemo(() => live.slice(1), [live]);
+    const closeOnly = shown !== confirmed && !feed.current[shown.symbol]?.ohl;
     const span: WatchRange = range === '1d' ? '1m' : range;
     const setRange = (r: WatchRangeKey) => update(r === '1d' ? { range: r } : { range: r, interval: defaultInterval(r) });
 
@@ -329,7 +339,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     );
 
     let body: ReactNode;
-    if (mode === 'compare') body = <CompareView main={data} compare={compare} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} ratio={layout.ratio} />;
+    if (mode === 'compare') body = <CompareView main={shown} compare={compare} livePeers={livePeers} setCompare={setCompare} range={span} interval={interval} height={height} full={fs.full} locale={locale} onSymbols={(s) => update({ compare: s })} layers={layout.layers} ratio={layout.ratio} />;
     else if (mode === 'grid') body = (
         <>
             {opening && <p className="text-[12px] text-faint" aria-live="polite">{tw('grid.opening', { symbol: opening })}</p>}
@@ -338,12 +348,12 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
         </>
     );
     else if (mode === 'gallery') body = (
-        <GalleryView data={main} line={line} candles={layout.candles} locale={locale} postLabel={postLabel} canChange={context === 'market'}
+        <GalleryView data={shown} confirmed={confirmed} line={line} candles={layout.candles && !closeOnly} locale={locale} postLabel={postLabel} canChange={context === 'market'}
             onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} drawings={drawings}
             markers={layout.markers} onOpen={(r, i) => update({ ...(context === 'market' ? { mode: 'single' as const } : { stockMode: 'single' as const }), range: r, interval: i })} />
     );
     else body = (
-        <SingleView data={main} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles} height={height} full={fs.full} locale={locale} postLabel={postLabel}
+        <SingleView data={shown} feed={feed} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles && !closeOnly} height={height} full={fs.full} locale={locale} postLabel={postLabel}
             canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} fundamentals={funds[main.symbol]}
             drawings={drawings} tool={tool} setTool={setTool} magnet={layout.magnet} setMagnet={(m) => update({ magnet: m })}
             markers={layout.markers} setMarkers={(m) => update({ markers: m })} dataWindow={layout.dataWindow} />
@@ -367,10 +377,11 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 : tab === 'ownership' && ownership && !fs.full ? <div data-tab="ownership">{ownership}</div> : (
                 <>
                     {toolbar}
+                    <WatchQuote series={live} feed={feed} range={span} intraday={intraday} candles={layout.candles && line === 'price'} />
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
-                    {mode !== 'grid' && (
+                    {mode !== 'grid' && !intraday && (
                         <ChartCaption kind={mode === 'compare' ? (layout.ratio && compare.length === 1 ? 'ratio' : 'compare') : 'line'} line={line} w={w}
-                            kept={mode === 'compare' ? 0 : main.keptCount} lastDate={main.lastDate} stale={main.stale} />
+                            kept={mode === 'compare' ? 0 : main.keptCount} lastDate={confirmed.lastDate} stale={confirmed.stale} />
                     )}
                 </>
             )}
@@ -412,7 +423,7 @@ function SymbolInput({ onPick, label, placeholder }: { onPick: (d: WatchData) =>
 }
 
 type SingleProps = {
-    data: WatchData; range: WatchRange; intraday: boolean; interval: Interval; line: Basis; candles: boolean; height: number; full: boolean; locale: string; postLabel: string;
+    data: WatchData; feed: WatchFeed; range: WatchRange; intraday: boolean; interval: Interval; line: Basis; candles: boolean; height: number; full: boolean; locale: string; postLabel: string;
     canChange: boolean; onSymbol: (d: WatchData) => void; layers: LayerSetting[]; refs: Refs; fundamentals?: FundamentalsResult;
     drawings: DrawingsApi; tool: DrawTool; setTool: (t: DrawTool) => void; magnet: boolean; setMagnet: (m: boolean) => void;
     markers: Record<string, boolean>; setMarkers: (m: Record<string, boolean>) => void; dataWindow: boolean;
@@ -458,7 +469,7 @@ const mainHeight = (height: number, full: boolean, outs: LayerOut[]) =>
     full ? Math.max(200, height - outs.filter(drawsPane).length * PANE_HEIGHT) : height;
 
 /** R68: one symbol over a long span (R29's watch chart), with the period table. */
-function SingleView({ data, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, fundamentals, drawings, tool, setTool, magnet, setMagnet, markers, setMarkers, dataWindow }: SingleProps) {
+function SingleView({ data, feed, range, intraday, interval, line, candles, height, full, locale, postLabel, canChange, onSymbol, layers, refs, fundamentals, drawings, tool, setTool, magnet, setMagnet, markers, setMarkers, dataWindow }: SingleProps) {
     const td = useTranslations('Watch.draw');
     const t = useTranslations('Chart');
     // R80: under 900 px the drawing tools hide behind a "Draw" button
@@ -495,12 +506,16 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
     const lineAt = useMemo(() => new Map((spec.lines.find((l) => l.main)?.data ?? []).map((p) => [p.time, p.value])), [spec]);
     const dwTime = hover ?? (spec.candles?.at(-1)?.time ?? spec.lines[0]?.data.at(-1)?.time ?? null);
     const dwBar = dwTime ? periods?.get(dwTime) : undefined;
-    const dwPoint: DataWindowPoint | null = dwBar ? { open: dwBar.open, high: dwBar.high, low: dwBar.low, close: dwBar.price, line: lineAt.get(dwTime!) ?? null, volume: (dwBar as IndPoint).volume ?? null } : null;
+    const partial = dwBar?.provisional === 'price';
+    const dwPoint: DataWindowPoint | null = dwBar ? {
+        open: partial ? null : dwBar.open, high: partial ? null : dwBar.high, low: partial ? null : dwBar.low,
+        close: dwBar.price, line: lineAt.get(dwTime!) ?? null, volume: dwBar.provisional ? null : (dwBar as IndPoint).volume ?? null,
+    } : null;
     const empty = <div style={{ height }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>;
     return (
         <>
             {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
-            {intraday ? <IntradayChart symbol={data.symbol} points={data.points} /> : (
+            {intraday ? <IntradayChart symbol={data.symbol} points={data.points} feed={feed} /> : (
                 <>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         {narrow && (
@@ -536,15 +551,15 @@ function SingleView({ data, range, intraday, interval, line, candles, height, fu
 }
 
 type CompareProps = {
-    main: WatchData; compare: WatchData[]; setCompare: (f: (c: WatchData[]) => WatchData[]) => void; range: WatchRange; interval: Interval; height: number; full: boolean; locale: string;
+    main: WatchData; compare: WatchData[]; livePeers: WatchData[]; setCompare: (f: (c: WatchData[]) => WatchData[]) => void; range: WatchRange; interval: Interval; height: number; full: boolean; locale: string;
     onSymbols: (symbols: string[]) => void; layers: LayerSetting[]; ratio: boolean;
 };
 
 /** R30/R68: up to four symbols as after-tax total return from 0% on the same day, with the period table. */
-function CompareView({ main, compare, setCompare, range, interval, height, full, locale, onSymbols, layers, ratio }: CompareProps) {
+function CompareView({ main, compare, livePeers, setCompare, range, interval, height, full, locale, onSymbols, layers, ratio }: CompareProps) {
     const t = useTranslations('Chart');
     const [note, setNote] = useState<string | null>(null);
-    const all = useMemo(() => [main, ...compare], [main, compare]);
+    const all = useMemo(() => [main, ...livePeers], [main, livePeers]);
     const spec = useMemo(() => compareSpec(all, { range, interval }), [all, range, interval]);
     // R74: A ÷ B when exactly two are compared and the switch is on
     const ratioLabel = all.length === 2 ? `${all[0].symbol} ÷ ${all[1].symbol}` : '';
@@ -612,7 +627,7 @@ type GalleryProps = {
  * overlays and drawings are the single chart's, in all three (B270). A pane's title opens it in the single chart at
  * its range and interval.
  */
-function GalleryView({ data, line, candles, locale, postLabel, canChange, onSymbol, layers, refs, drawings, markers, onOpen }: GalleryProps) {
+function GalleryView({ data, confirmed, line, candles, locale, postLabel, canChange, onSymbol, layers, refs, drawings, markers, onOpen }: GalleryProps & { confirmed: WatchData }) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch');
     const overlays = useMemo(() => layers.filter((l) => LAYER_BY_KIND.get(l.kind)?.group === 'overlay'), [layers]);
@@ -626,7 +641,7 @@ function GalleryView({ data, line, candles, locale, postLabel, canChange, onSymb
                         layers={overlays} refs={refs} drawings={drawings} markers={markers} onOpen={onOpen} />
                 ))}
             </div>
-            <SeasonalityCard symbol={data.symbol} points={data.points} basis={line} lineLabel={lineLabel} />
+            <SeasonalityCard symbol={data.symbol} points={confirmed.points} basis={line} lineLabel={lineLabel} />
         </>
     );
 }

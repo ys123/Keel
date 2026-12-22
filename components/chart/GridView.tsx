@@ -11,6 +11,10 @@ import type { GridMenu, GridPage } from '@/lib/market/grid';
 import { shortcutFor } from '@/lib/chart/shortcuts';
 import { useNarrow } from '@/hooks/useNarrow';
 import { getGridPage } from '@/lib/background/client';
+import { useWatchMarket } from '@/hooks/useWatchMarket';
+import { projectCell } from '@/lib/chart/live';
+import { lastCompleteSession } from '@/lib/market/freshness';
+import { QuoteBadge } from '@/components/chart/WatchQuote';
 import { cn } from '@/lib/utils';
 
 const GridCellChart = dynamic(() => import('@/components/chart/GridCellChart'), {
@@ -88,6 +92,23 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
         return () => clearTimeout(timer);
     }, [data, fetchPage, page]);
 
+    const feed = useWatchMarket(data?.cells.map(c => c.symbol) ?? [], 'grid');
+    const tl = useTranslations('Watch.live');
+    const due = feed.clock ? lastCompleteSession(new Date(feed.clock.ms)) : '';
+    const firstExpected = useRef('');
+    useEffect(() => {
+        if (!due) return;
+        if (firstExpected.current && firstExpected.current !== due) fetchPage(page);
+        firstExpected.current = due;
+    }, [due, fetchPage, page]);
+
+    const behind = !!due && data?.cells.some(c => (c.points.at(-1)?.t ?? c.asOf ?? due) < due);
+    useEffect(() => {
+        if (!behind || data?.filling) return;
+        const timer = setInterval(() => fetchPage(page), 5 * 60_000);
+        return () => clearInterval(timer);
+    }, [behind, data?.filling, fetchPage, page]);
+
     const pages = current?.pages ?? 1;
     const go = useCallback((p: number) => setPage(Math.min(Math.max(0, p), pages - 1)), [pages, setPage]);
 
@@ -163,22 +184,27 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
                 <p className="grid place-items-center text-[13px] text-faint" style={{ minHeight: 160 }} data-grid-empty>{t('empty')}</p>
             ) : (
                 <ul className={cn('grid gap-2', loading && 'opacity-80')} style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }} data-grid-cells={data?.cells.length ?? 0} aria-busy={loading}>
-                    {(data?.cells ?? []).map((c) => {
+                    {(data?.cells ?? []).map((stored) => {
+                        const asOf = stored.points.at(-1)?.t ?? stored.asOf;
+                        const q = feed.current[stored.symbol];
+                        const c = feed.clock ? projectCell(stored, range, q, feed.clock) : stored;
+                        const partial = c !== stored && !q?.ohl;
                         const ret = c.stats ? (line === 'pre' ? c.stats.retPre : line === 'price' ? c.stats.retPrice : c.stats.ret) : null;
                         const hi = c.stats ? (line === 'pre' ? c.stats.hiPre : line === 'price' ? c.stats.hiPrice : c.stats.hi) : null;
                         return (
                             <li key={c.symbol}>
                                 <button type="button" onClick={() => onOpen(c.symbol)} data-grid-cell={c.symbol} aria-label={t('open', { symbol: c.symbol })}
                                     className="flex w-full flex-col gap-1 rounded-lg border border-line bg-card p-2 text-left hover:border-faint">
-                                    <span className="flex w-full items-baseline gap-2 text-[12.5px]">
+                                    <span className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12.5px]">
                                         <span className="mono font-bold">{c.symbol}</span>
                                         <span className="mono">{money(c.lastClose)}</span>
+                                        {asOf && <QuoteBadge feed={feed} symbol={c.symbol} date={asOf} blocked={!!q && q.day === feed.clock?.day && asOf < q.day && stored === c} />}
                                         <span className={cn('mono', ret === null ? 'text-faint' : ret >= 0 ? 'text-up' : 'text-down')}>{pct(ret)}</span>
                                         {c.weight !== null && <span className="text-[11px] text-faint">{t('weight', { w: c.weight.toFixed(2) })}</span>}
                                         <span className="ms-auto text-[11px] text-faint">{c.ready ? t('fromHigh', { v: pct(hi, 0) }) : t('pending')}</span>
                                     </span>
                                     <span className="block w-full" style={{ height: cellChart }}>
-                                        {c.points.length > 1 ? <GridCellChart points={c.points} line={line} height={cellChart} /> : (
+                                        {c.points.length > 1 ? <GridCellChart points={c.points} line={line} partial={partial} height={cellChart} /> : (
                                             <span className="grid h-full place-items-center text-[12px] text-faint">{c.ready ? t('short') : t('pending')}</span>
                                         )}
                                     </span>
@@ -197,6 +223,7 @@ export default function GridView({ settings, onSettings, line, fixedSource, heig
             )}
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
+                <span>{tl('gridNote')}</span>
                 <span>{t('foot', { line: t(`lines.${line}`) })}</span>
                 {!!data?.skipped && <span data-grid-skipped>{t('skipped', { n: data.skipped })}</span>}
                 {data?.holdingsAsOf && <span>{t('holdingsAsOf', { date: data.holdingsAsOf })}</span>}

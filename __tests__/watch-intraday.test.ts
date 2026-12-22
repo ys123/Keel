@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ key: 'tiingo-key-1234', plan: 'starter' as 'starter' | 'power' }));
 vi.mock('@/lib/secrets/api-keys', () => ({ getTiingoCredentials: vi.fn(async () => ({ key: h.key, plan: h.plan })) }));
 
-import { getTiingoIntraday, INTRADAY_TTL_MS, resetTiingoState } from '@/lib/market/tiingo';
+import { getTiingoIntraday, INTRADAY_TTL_MS, resetTiingoState, watchAdjustment } from '@/lib/market/tiingo';
 import { barOf, intradayFromIex, intradaySpec, mergeLive, sessionDay, type IntradayBar } from '@/lib/chart/intraday';
 
 // R30 (B91-B93): the one-day view: five-minute IEX bars from Tiingo, the live price folded into the last bar
@@ -64,6 +64,19 @@ describe('IEX five-minute bars (B91)', () => {
         const got = await getTiingoIntraday('SPY', '2026-12-09');
         expect(fetch).toHaveBeenCalledTimes(2);
         expect(got?.plan).toBe('power');
+    });
+
+    it('only keeps matching action fields and shares the hourly read', async () => {
+        const day = '2026-12-09';
+        vi.mocked(fetch).mockResolvedValueOnce(json([
+            { date: '2026-12-08', divCash: 1, splitFactor: 1 },
+            { date: day + 'T00:00:00Z', divCash: 0.15, splitFactor: 2, close: 55, volume: 100 },
+        ]));
+        expect(await watchAdjustment('QQQI', day)).toEqual({ day, dividend: 0.15, split: 2 });
+        await watchAdjustment('QQQI', day);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        vi.mocked(fetch).mockResolvedValueOnce(json([{ date: day, divCash: 1, splitFactor: 0 }]));
+        expect(await watchAdjustment('SCHD', day)).toBeUndefined();
     });
 
     it('the session shown: today once open, else the last trading day', () => {

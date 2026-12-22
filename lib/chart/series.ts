@@ -30,6 +30,8 @@ export type ChartPoint = {
     price: number;
     trPre: number;
     trPost: number;
+    /** Browser-only. An estimated close can drive price indicators without a complete OHLC or volume. */
+    provisional?: 'price' | 'ohl';
     /** R71: shares traded, restated in today's shares (× later splits, like the price ÷ them). Absent or null = not
      *  stored; weekly and monthly points carry the period's sum. */
     volume?: number | null;

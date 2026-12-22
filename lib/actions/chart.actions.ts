@@ -7,7 +7,9 @@ import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { requireUserId, requireUserIdForRead } from '@/lib/better-auth/auth';
 import { readChartData, readWatchData, readWithholding, type ChartData, type WatchData } from '@/lib/chart/store';
 import { isRateLimited } from '@/lib/rate-limit';
-import { getTiingoIntraday } from '@/lib/market/tiingo';
+import { getTiingoIntraday, watchAdjustment } from '@/lib/market/tiingo';
+import type { Adjustment } from '@/lib/chart/live';
+import { lastCompleteSession } from '@/lib/market/freshness';
 import { sessionDay, type IntradayBar } from '@/lib/chart/intraday';
 import type { TiingoPlan } from '@/lib/tiingo-plan';
 import { DEFAULT_WITHHOLDING, validWithholding } from '@/lib/chart/series';
@@ -101,11 +103,10 @@ export async function recordViewSwitch(symbol: string, to: string): Promise<void
     } catch { /* never break a page over a counter */ }
 }
 
-export type IntradayData = { day: string; bars: IntradayBar[]; plan: TiingoPlan };
+export type IntradayData = { day: string; bars: IntradayBar[]; plan: TiingoPlan; action?: Adjustment };
 
-// The browser asks for these two on its own (a comparison symbol typed in, the one-day view and its refresh), and an
-// uncached symbol spends the Tiingo budget every account shares. A page view never calls them: /market and the stock
-// page read their own data on the server. Generous for a person, a stop for a loop.
+// Browser reads for visible charts, comparisons and close reconciliation. An uncached
+// symbol spends the shared Tiingo budget. Initial daily history comes from the server.
 const INTRADAY_LIMIT = { max: 60, windowS: 600 };   // Power refreshes once a minute: one open tab is 10 in 10 minutes
 const WATCH_DATA_LIMIT = { max: 30, windowS: 600 };
 
@@ -116,9 +117,12 @@ export async function getIntraday(symbol: string): Promise<IntradayData | null> 
         const s = String(symbol ?? '').trim().toUpperCase();
         if (!SYMBOL.test(s)) return null;
         if (await isRateLimited(`intraday:${userId}`, INTRADAY_LIMIT.max, INTRADAY_LIMIT.windowS)) return null;
-        const day = sessionDay(new Date());
+        const now = new Date();
+        const day = sessionDay(now);
         const got = await getTiingoIntraday(s, day);
-        return got ? { day, bars: got.bars, plan: got.plan } : null;
+        if (!got) return null;
+        const action = got.bars.length && day > lastCompleteSession(now) ? await watchAdjustment(s, day).catch(() => undefined) : undefined;
+        return { day, bars: got.bars, plan: got.plan, action };
     } catch {
         return null;
     }

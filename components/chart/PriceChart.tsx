@@ -91,6 +91,26 @@ const styleOf = (s: LayerLine['style']) => (s === 'dashed' ? LineStyle.Dashed : 
 
 const toTime = (t: string, intraday: boolean): Time => (intraday ? (Math.floor(Date.parse(`${t}:00Z`) / 1000) as Time) : (t as Time));
 
+// A quote usually changes only the last point of each line. Keep the canvas, zoom,
+// drawing handles and crosshair. A different window, annotation or older bar rebuilds normally.
+type PlotPoint = { time: string; value: number; up?: boolean } | { time: string; open: number; high: number; low: number; close: number };
+type Frame = { key: string; rows: PlotPoint[][]; writers: ((p: PlotPoint) => void)[]; remove: () => void };
+
+function sameHistory(old: PlotPoint[], next: PlotPoint[]) {
+    if (old.length !== next.length || old.at(-1)?.time !== next.at(-1)?.time) return false;
+    for (let i = 0; i < old.length - 1; ++i) {
+        const a = old[i], b = next[i];
+        if (a === b) continue;
+        if (a.time !== b.time) return false;
+        if ('value' in a && 'value' in b) {
+            if (a.value !== b.value || a.up !== b.up) return false;
+        } else if ('close' in a && 'close' in b) {
+            if (a.close !== b.close || a.open !== b.open || a.high !== b.high || a.low !== b.low) return false;
+        } else return false;
+    }
+    return true;
+}
+
 export default function PriceChart({ spec, height, locale, details, intraday = false, layers, draw, onHover }: PriceChartProps) {
     const tm = useTranslations('Watch.measure');
     const hoverRef = useRef(onHover);
@@ -113,9 +133,38 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
     useEffect(() => { drawRef.current = draw; hoverRef.current = onHover; });
     const [profileBars, setProfileBars] = useState<{ right: number; bars: { top: number; height: number; width: number }[] }>({ right: 0, bars: [] });
 
+    const previous = useRef<Frame | null>(null);
+    useEffect(() => () => { previous.current?.remove(); previous.current = null; }, []);
     useEffect(() => {
         const el = host.current;
         if (!el) return;
+        const outputs = (layers ?? []).map(l => l.out);
+        const rows: PlotPoint[][] = [
+            ...(spec.candles ? [spec.candles] : []), ...spec.lines.map(l => l.data),
+            ...outputs.filter(o => o.where === 'main' && !o.empty).flatMap(o => o.lines.filter(l => l.data.length).map(l => l.data)),
+            ...outputs.filter(drawsPane).flatMap(o => o.lines.filter(l => l.data.length).map(l => l.data)),
+        ];
+        const key = JSON.stringify([locale, intraday, height, drawOn, spec.interval, spec.percent, spec.logScale,
+            !!spec.candles, spec.markers, spec.priceLines, spec.lines.map(l => [l.id, l.kind, l.main]),
+            outputs.map(o => ({ ...o, lines: o.lines.map(l => ({ ...l, data: !!l.data.length })) }))]);
+        const prior = previous.current;
+        if (!details && !spec.band && prior?.key === key && prior.rows.length === rows.length &&
+            rows.length === prior.writers.length && rows.every((r, i) => sameHistory(prior.rows[i], r))) {
+            rows.forEach((r, i) => {
+                const p = r.at(-1);
+                if (p && JSON.stringify(p) !== JSON.stringify(prior.rows[i].at(-1))) prior.writers[i](p);
+            });
+            prior.rows = rows;
+            return;
+        }
+        prior?.remove();
+        previous.current = null;
+        const writers: Frame['writers'] = [];
+        const track = (s: ISeriesApi<SeriesType>, histogram = false) => writers.push(p => {
+            const time = toTime(p.time, intraday);
+            if ('close' in p) s.update({ ...p, time });
+            else s.update({ time, value: p.value, ...(histogram ? { color: (p.up ?? p.value >= 0) ? C.up : C.down } : {}) });
+        });
         const pct = spec.percent;
         const fmtPrice = (v: number) => (pct ? `${v > 0 ? '+' : ''}${v.toFixed(1)}%` : v >= 1000 ? v.toFixed(0) : v.toFixed(2));
         const chart = createChart(el, {
@@ -143,6 +192,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
         if (spec.candles) {
             const s = chart.addSeries(CandlestickSeries, { upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.up, wickDownColor: C.down, priceLineVisible: false });
             s.setData(spec.candles.map((c) => ({ time: toTime(c.time, intraday), open: c.open, high: c.high, low: c.low, close: c.close })));
+            track(s);
             markerHost = s;
         }
         spec.lines.forEach((l, i) => {
@@ -151,6 +201,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
                 crosshairMarkerVisible: true,
             });
             s.setData(l.data.map((p) => ({ time: toTime(p.time, intraday), value: p.value })));
+            track(s);
             if (l.kind === 'price' && !markerHost) markerHost = s;
             if (l.main && !mainLine) mainLine = s;
         });
@@ -190,6 +241,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
                 if (!l.data.length) continue;
                 const s = chart.addSeries(LineSeries, { color: c, lineWidth: 1, lineStyle: styleOf(l.style), priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
                 s.setData(l.data.map((p) => ({ time: toTime(p.time, intraday), value: p.value })));
+                track(s);
             }
         }
         const paneLayers = drawn.filter((l) => drawsPane(l.out));
@@ -217,6 +269,7 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
                     s = chart.addSeries(LineSeries, { color: c, lineWidth: 1, lineStyle: styleOf(l.style), priceFormat, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true }, pane);
                     s.setData(l.data.map((p) => ({ time: time(p.time), value: p.value })));
                 }
+                track(s, l.kind === 'histogram');
                 first ??= s;
             });
             if (first) for (const lv of out.levels ?? []) (first as ISeriesApi<SeriesType>).createPriceLine({ price: lv, color: C.border, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: '' });
@@ -256,13 +309,13 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
             setHover(lines && param.point ? { x: param.point.x, lines } : null);
             hoverRef.current?.(key && param.point ? key : null);
         });
-        return () => {
+        previous.current = { key: details || spec.band ? '' : key, rows, writers, remove: () => {
             prim.current = null;
             mainRef.current = null;
             cancelAnimationFrame(frame);
             chart.remove();
             chartRef.current = null;
-        };
+        } };
     }, [spec, locale, details, intraday, layers, height, drawOn]);
 
     // R70: new drawings from the server or the toolbar; a tool other than the pointer stops the chart from panning

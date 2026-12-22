@@ -6,9 +6,9 @@ import { useLayerName } from '@/components/chart/LayersMenu';
 import { formatLayerValue, layerValuesAt, type LayerOut } from '@/lib/chart/layers';
 import type { LayerSetting } from '@/lib/chart/watch-layout';
 
-export type DataWindowPoint = { open: number; high: number; low: number; close: number; line: number | null; volume?: number | null };
+export type DataWindowPoint = { open: number | null; high: number | null; low: number | null; close: number; line: number | null; volume?: number | null };
 
-const n2 = (v: number) => (v >= 1000 ? v.toFixed(0) : v.toFixed(2));
+const n2 = (v: number | null) => v === null ? '—' : (v >= 1000 ? v.toFixed(0) : v.toFixed(2));
 
 // R79: a column at the chart's right with the crosshair day's open, high, low, close, volume and every layer's value
 // (name, parameters, value: the same numbers lib/chart/indicators.ts gives for that day). Off, it takes no room.

@@ -52,7 +52,7 @@ type Envelope = {
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const seconds = (iso: unknown) => {
     const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
-    return Number.isFinite(ms) ? Math.floor(ms / 1000) : Math.floor(Date.now() / 1000);
+    return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : null;
 };
 
 // One price update from an "A" row, or null for rows that carry none (trade breaks, quotes without a mid).
@@ -62,11 +62,13 @@ function priceFromRow(row: unknown[]): TiingoWsEvent | null {
         if (kind === 'B') return null;
         const ticker = typeof row[3] === 'string' ? row[3].toUpperCase() : '';
         const price = kind === 'T' ? row[9] : row[6];
-        return ticker && positive(price) ? { kind: 'price', ticker, price, t: seconds(row[1]) } : null;
+        const t = seconds(row[1]);
+        return ticker && positive(price) && t !== null ? { kind: 'price', ticker, price, t } : null;
     }
     // thresholdLevel 6: [date, ticker, referencePrice]
     const ticker = typeof row[1] === 'string' ? row[1].toUpperCase() : '';
-    return ticker && positive(row[2]) ? { kind: 'price', ticker, price: row[2], t: seconds(row[0]) } : null;
+    const t = seconds(row[0]);
+    return ticker && positive(row[2]) && t !== null ? { kind: 'price', ticker, price: row[2], t } : null;
 }
 
 export function parseTiingoWsMessage(raw: unknown): TiingoWsEvent | null {

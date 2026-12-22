@@ -97,7 +97,12 @@ async function readMarketPart(userId: string, symbol: string) {
     // A person is looking at the symbol (stock page, /market compare): on Power that stores it from now on (R54)
     const result = await getDailyBarsResult(symbol, undefined, { viewedBy: userId });
     if (!result || !result.bars.length) return null;
-    const bars = result.bars.map(toSeries);
+    // The stored path already excludes unfinished daily rows. A non-stored ticker can
+    // also carry a same-day row: it must not be labelled as a confirmed close.
+    const daily = !result.stored && result.freshness.expected
+        ? result.bars.filter(b => b.date <= result.freshness.expected) : result.bars;
+    if (!daily.length) return null;
+    const bars = daily.map(toSeries);
     const today = nowInNewYork().date;
     const db = await connectToDatabase();
     const [withholding, events, fund, flows] = await Promise.all([
@@ -112,7 +117,7 @@ async function readMarketPart(userId: string, symbol: string) {
     const kept = keepByExDate(keptPayments(distributions), bars);
     const first = bars[0].date;
     const earnings = fund ? [] : await getEarningsDates(symbol, first < addDays(today, -365 * 5) ? addDays(today, -365 * 5) : first, addDays(today, 120));
-    const last = result.bars[result.bars.length - 1];
+    const last = daily[daily.length - 1];
     const watch: WatchData = {
         symbol,
         isFund: fund,
