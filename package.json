@@ -28,7 +28,7 @@
     "@radix-ui/react-popover": "^1.1.15",
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-slot": "^1.2.3",
-    "better-auth": "^1.7.10",
+    "better-auth": "1.7.16",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -94,6 +94,8 @@
     "@typescript-eslint/eslint-plugin": "^8.72.3",
     "mongoose": {
       "mongodb": "$mongodb"
-    }
+    },
+    "vite": "8.3.7",
+    "semver@^6": "^6.3.2"
   }
 }

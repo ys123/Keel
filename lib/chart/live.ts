@@ -149,7 +149,12 @@ export function bucketBars(bars: readonly IntradayBar[], minutes: number) {
         const time = b.time.slice(0, 11) + String(Math.floor(start / 60)).padStart(2, '0') + ':' + String(start % 60).padStart(2, '0');
         const p = out.at(-1);
         if (!p || p.time !== time) out.push({ ...b, time });
-        else { p.high = Math.max(p.high, b.high); p.low = Math.min(p.low, b.low); p.close = b.close; }
+        else {
+            p.high = Math.max(p.high, b.high);
+            p.low = Math.min(p.low, b.low);
+            p.close = b.close;
+            if (b.incomplete) p.incomplete = true;
+        }
     }
     return out;
 }

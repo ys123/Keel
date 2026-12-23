@@ -13,11 +13,11 @@ import GridView from '@/components/chart/GridView';
 import LayersMenu, { LayerInfo, LayerLegend, useLayerName } from '@/components/chart/LayersMenu';
 import type { ChartLayer, DrawProps } from '@/components/chart/PriceChart';
 import DrawToolbar from '@/components/chart/DrawToolbar';
-import DataWindow, { type DataWindowPoint } from '@/components/chart/DataWindow';
+import DataWindow, { ChartRow, type DataWindowControls, type DataWindowPoint } from '@/components/chart/DataWindow';
 import MarkerMenu from '@/components/chart/MarkerMenu';
 import ShortcutSheet from '@/components/chart/ShortcutSheet';
 import ChartCaption from '@/components/chart/ChartCaption';
-import WatchQuote from '@/components/chart/WatchQuote';
+import WatchQuote, { QuoteControls } from '@/components/chart/WatchQuote';
 import { useWatchMarket, useWatchSeries, type WatchFeed } from '@/hooks/useWatchMarket';
 import SeasonalityCard from '@/components/chart/SeasonalityCard';
 import { applyTemplate, markerShown, type WatchTemplate } from '@/lib/chart/watch-tools';
@@ -294,6 +294,8 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const postLabel = main.keptCount > 0 ? t('trPostLedger', { n: main.keptCount, w }) : t('trPost', { w });
     const lineText = (b: Basis) => (b === 'post' ? t('basisPost') : b === 'pre' ? t('basisPre') : t('price'));
 
+    const inPanel = mode === 'single' && layout.dataWindow;
+    const quote = <WatchQuote series={live} feed={feed} range={span} intraday={intraday} candles={layout.candles && line === 'price'} panel={inPanel} />;
     const Icon = fs.full ? Minimize2 : Maximize2;
     const toolbar = (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" data-watch-toolbar>
@@ -314,7 +316,8 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                         className={cn('btn h-7 px-2', layout.ratio && compare.length === 1 ? 'btn-primary' : 'btn-ghost')}>{tw('ratio.button')}</button>
                 )}
                 {mode === 'grid' && <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />}
-                {mode === 'single' && !intraday && (
+                {inPanel && <QuoteControls feed={feed} />}
+                {mode === 'single' && (
                     <button type="button" onClick={() => update({ dataWindow: !layout.dataWindow })} aria-pressed={layout.dataWindow} data-data-window-button
                         className={cn('btn h-7 gap-1 border border-line px-2', layout.dataWindow ? 'btn-primary' : 'btn-ghost')} title={`${tw('dataWindow.button')} (D)`}>
                         <PanelRight className="size-3.5" aria-hidden /><span className="sr-only sm:not-sr-only">{tw('dataWindow.button')}</span>
@@ -356,7 +359,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
         <SingleView data={shown} feed={feed} range={span} intraday={intraday} interval={interval} line={line} candles={layout.candles && !closeOnly} height={height} full={fs.full} locale={locale} postLabel={postLabel}
             canChange={context === 'market'} onSymbol={(d) => { setSingle(d); update({ symbol: d.symbol }); drawings.load(d.symbol); }} layers={layout.layers} refs={refs} fundamentals={funds[main.symbol]}
             drawings={drawings} tool={tool} setTool={setTool} magnet={layout.magnet} setMagnet={(m) => update({ magnet: m })}
-            markers={layout.markers} setMarkers={(m) => update({ markers: m })} dataWindow={layout.dataWindow} />
+            markers={layout.markers} setMarkers={(m) => update({ markers: m })} dataWindow={inPanel ? { quote, onClose: () => update({ dataWindow: false }) } : undefined} />
     );
 
     return (
@@ -377,7 +380,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 : tab === 'ownership' && ownership && !fs.full ? <div data-tab="ownership">{ownership}</div> : (
                 <>
                     {toolbar}
-                    <WatchQuote series={live} feed={feed} range={span} intraday={intraday} candles={layout.candles && line === 'price'} />
+                    {!inPanel && quote}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
                     {mode !== 'grid' && !intraday && (
                         <ChartCaption kind={mode === 'compare' ? (layout.ratio && compare.length === 1 ? 'ratio' : 'compare') : 'line'} line={line} w={w}
@@ -426,7 +429,7 @@ type SingleProps = {
     data: WatchData; feed: WatchFeed; range: WatchRange; intraday: boolean; interval: Interval; line: Basis; candles: boolean; height: number; full: boolean; locale: string; postLabel: string;
     canChange: boolean; onSymbol: (d: WatchData) => void; layers: LayerSetting[]; refs: Refs; fundamentals?: FundamentalsResult;
     drawings: DrawingsApi; tool: DrawTool; setTool: (t: DrawTool) => void; magnet: boolean; setMagnet: (m: boolean) => void;
-    markers: Record<string, boolean>; setMarkers: (m: Record<string, boolean>) => void; dataWindow: boolean;
+    markers: Record<string, boolean>; setMarkers: (m: Record<string, boolean>) => void; dataWindow?: DataWindowControls;
 };
 
 /** Pane labels: the layer's name, parameters and (i). */
@@ -502,20 +505,22 @@ function SingleView({ data, feed, range, intraday, interval, line, candles, heig
     };
     // R79: the data window: the crosshair's day (the last one until the pointer is on the chart)
     const [hover, setHover] = useState<string | null>(null);
-    const periods = useMemo(() => (dataWindow ? new Map(resample(data.points, interval).map((p) => [p.date, p])) : null), [dataWindow, data.points, interval]);
+    const withWindow = !!dataWindow && !intraday;
+    const periods = useMemo(() => (withWindow ? new Map(resample(data.points, interval).map((p) => [p.date, p])) : null), [withWindow, data.points, interval]);
     const lineAt = useMemo(() => new Map((spec.lines.find((l) => l.main)?.data ?? []).map((p) => [p.time, p.value])), [spec]);
-    const dwTime = hover ?? (spec.candles?.at(-1)?.time ?? spec.lines[0]?.data.at(-1)?.time ?? null);
+    useEffect(() => { setHover(null); }, [withWindow, data.symbol, interval, range, line, candles]);
+    const dwTime = hover && periods?.has(hover) ? hover : spec.candles?.at(-1)?.time ?? spec.lines[0]?.data.at(-1)?.time ?? null;
     const dwBar = dwTime ? periods?.get(dwTime) : undefined;
     const partial = dwBar?.provisional === 'price';
     const dwPoint: DataWindowPoint | null = dwBar ? {
         open: partial ? null : dwBar.open, high: partial ? null : dwBar.high, low: partial ? null : dwBar.low,
-        close: dwBar.price, line: lineAt.get(dwTime!) ?? null, volume: dwBar.provisional ? null : (dwBar as IndPoint).volume ?? null,
+        close: dwBar.price, provisional: !!dwBar.provisional, line: lineAt.get(dwTime!) ?? null, volume: dwBar.provisional ? null : (dwBar as IndPoint).volume ?? null,
     } : null;
     const empty = <div style={{ height }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>;
     return (
         <>
             {canChange && <div className="flex justify-end text-[12px]"><SymbolInput onPick={onSymbol} label={tw('changeSymbol')} placeholder={t('compare.placeholder')} /></div>}
-            {intraday ? <IntradayChart symbol={data.symbol} points={data.points} feed={feed} /> : (
+            {intraday ? <IntradayChart symbol={data.symbol} points={data.points} feed={feed} dataWindow={dataWindow} /> : (
                 <>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         {narrow && (
@@ -528,16 +533,16 @@ function SingleView({ data, feed, range, intraday, interval, line, candles, heig
                         <LayerLegend outs={outs} settings={layers} />
                     </div>
                     {narrow && drawOpen && <DrawToolbar horizontal tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
-                    <ChartBoundary fallback={empty}>
-                        <div className="flex items-start gap-1.5">
-                            {!narrow && <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
-                            <div className="min-w-0 flex-1">
+                    <ChartRow panel={dataWindow && <DataWindow controls={dataWindow} time={dwTime} point={dwPoint} period={interval}
+                        outs={outs} settings={layers} lineLabel={line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price')} />}>
+                        {!narrow && <DrawToolbar tool={tool} onTool={setTool} magnet={magnet} onMagnet={setMagnet} symbol={data.symbol} count={drawings.items.length} onClear={drawings.clear} />}
+                        <div className="min-w-0 flex-1">
+                            <ChartBoundary fallback={empty}>
                                 <PriceChart spec={spec} height={mainHeight(height, full, outs)} locale={locale} layers={chartLayers.length ? chartLayers : undefined} draw={draw}
                                     onHover={dataWindow ? setHover : undefined} />
-                            </div>
-                            {dataWindow && <DataWindow time={dwTime} point={dwPoint} outs={outs} settings={layers} lineLabel={line === 'post' ? postLabel : line === 'pre' ? t('trPre') : t('price')} />}
+                            </ChartBoundary>
                         </div>
-                    </ChartBoundary>
+                    </ChartRow>
                     {(hiddenNote || drawings.note) && (
                         <p className={cn('text-[12px]', drawings.note ? 'text-warn' : 'text-muted-foreground')} data-draw-note>
                             {drawings.note === 'full' ? td('full', { symbol: data.symbol }) : drawings.note === 'failed' ? td('failed') : hiddenNote}

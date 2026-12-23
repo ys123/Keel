@@ -2033,14 +2033,19 @@
     "dataWindow": {
       "button": "Data window",
       "title": "Data window",
-      "open": "O",
-      "high": "H",
-      "low": "L",
-      "close": "C",
-      "volume": "Vol",
+      "open": "Open",
+      "high": "High",
+      "low": "Low",
+      "close": "Close",
+      "volume": "Volume",
       "line": "Line",
       "hint": "Move the pointer over the chart",
-      "info": "The day under the crosshair: open, high, low, close, volume and every layer that is on. Key D toggles it."
+      "info": "The quote above follows the market. The values below follow the crosshair and return to the last bar when you move away. Press D to toggle.",
+      "selectedDay": "Selected day",
+      "selectedTime": "Time",
+      "selectedPeriod": "Period",
+      "latest": "Latest",
+      "collapse": "Collapse data window"
     },
     "templates": {
       "title": "Templates",
