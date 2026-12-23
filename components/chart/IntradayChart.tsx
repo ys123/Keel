@@ -4,6 +4,7 @@ import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
+import DataWindow, { ChartRow, type DataWindowControls } from '@/components/chart/DataWindow';
 import ChartBoundary from '@/components/chart/ChartBoundary';
 import type { WatchFeed } from '@/hooks/useWatchMarket';
 import { sessionClose, intradaySpec, mergeLive } from '@/lib/chart/intraday';
@@ -25,7 +26,7 @@ export const prevCloseOf = (points: readonly ChartPoint[], day: string): number 
 // R30: the one-day view. Five-minute IEX bars from Tiingo with the live price from the existing stream folded into
 // the last bar; yesterday's close as a dotted line; the change in neutral colour with its sign. No volume (IEX is one
 // exchange), no pre- or after-market, no VWAP.
-export default function IntradayChart({ symbol, points, feed }: { symbol: string; points: readonly ChartPoint[]; feed: WatchFeed }) {
+export default function IntradayChart({ symbol, points, feed, dataWindow }: { symbol: string; points: readonly ChartPoint[]; feed: WatchFeed; dataWindow?: DataWindowControls }) {
     const t = useTranslations('Chart');
     const tw = useTranslations('Watch.live');
     const locale = useLocale();
@@ -56,12 +57,24 @@ export default function IntradayChart({ symbol, points, feed }: { symbol: string
     const prevClose = day ? prevCloseOf(points, day) : null;
     const spec = useMemo(() => intradaySpec(bars, prevClose, { price: t('price'), prevClose: t('intraday.prevClose') }), [bars, prevClose, t]);
 
-    if (!day || (session === undefined && !bars.length)) return <div style={{ height: HEIGHT }} className="animate-pulse rounded-lg bg-hover/60" aria-busy="true" />;
-    if (!bars.length) {
-        return <div style={{ height: HEIGHT }} className="grid place-items-center px-6 text-center text-[13px] text-faint" data-intraday="empty">{t('intraday.unavailable')} {tw('check')}</div>;
-    }
-    const last = bars[bars.length - 1].close;
-    const change = prevClose ? last - prevClose : null;
+    const [hover, setHover] = useState<string | null>(null);
+    const open = !!dataWindow;
+    useEffect(() => { setHover(null); }, [day, symbol, minutes, open]);
+    const last = bars.at(-1);
+    const selected = (hover && bars.find(b => b.time === hover)) || last;
+    const windowPanel = dataWindow && <DataWindow controls={dataWindow} period="intraday" time={selected?.time ?? null}
+        point={selected ? {
+            open: selected.incomplete ? null : selected.open, high: selected.incomplete ? null : selected.high,
+            low: selected.incomplete ? null : selected.low, close: selected.close, line: selected.close,
+            provisional: selected === last && feed.clock?.phase === 'regular',
+        } : null}
+        outs={[]} settings={[]} lineLabel={t('price')} />;
+    if (!day || !last) return <ChartRow panel={windowPanel}>
+        {!day || session === undefined
+            ? <div style={{ height: HEIGHT }} className="w-full animate-pulse rounded-lg bg-hover/60" aria-busy="true" />
+            : <div style={{ height: HEIGHT }} className="grid w-full place-items-center px-6 text-center text-[13px] text-faint" data-intraday="empty">{t('intraday.unavailable')} {tw('check')}</div>}
+    </ChartRow>;
+    const change = prevClose ? last.close - prevClose : null;
     const sign = (x: number) => (x > 0 ? '+' : x < 0 ? '−' : '');
 
     return (
@@ -78,9 +91,13 @@ export default function IntradayChart({ symbol, points, feed }: { symbol: string
                     {[5, 15, 30, 60].map(n => <option key={n} value={n}>{tw('minutes', { n })}</option>)}
                 </select>
             </p>
-            <ChartBoundary fallback={<div style={{ height: HEIGHT }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>}>
-                <PriceChart spec={spec} height={HEIGHT} locale={locale} intraday />
-            </ChartBoundary>
+            <ChartRow panel={windowPanel}>
+                <div className="min-w-0 flex-1">
+                    <ChartBoundary fallback={<div style={{ height: HEIGHT }} className="grid place-items-center text-[13px] text-faint">{t('loadFailed')}</div>}>
+                        <PriceChart spec={spec} height={HEIGHT} locale={locale} intraday onHover={dataWindow ? setHover : undefined} />
+                    </ChartBoundary>
+                </div>
+            </ChartRow>
         </div>
     );
 }

@@ -79,7 +79,8 @@ export function mergeLive(bars: readonly IntradayBar[], price: number, at: Date,
         if (last.close === price && last.high >= price && last.low <= price) return bars;
         return [...bars.slice(0, -1), { ...last, close: price, high: Math.max(last.high, price), low: Math.min(last.low, price) }];
     }
-    return [...bars, { time, open: price, high: price, low: price, close: price }];
+    // The first tick we saw need not be the bucket's open, high or low. Wait for the bar before displaying those.
+    return [...bars, { time, open: price, high: price, low: price, close: price, incomplete: true }];
 }
 
 /** The one-day chart: the price through the day as one neutral line, yesterday's close as a dotted line. No volume,

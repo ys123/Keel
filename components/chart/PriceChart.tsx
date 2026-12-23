@@ -304,7 +304,9 @@ export default function PriceChart({ spec, height, locale, details, intraday = f
 
         const lookup = details ?? {};
         chart.subscribeCrosshairMove((param) => {
-            const key = typeof param.time === 'string' ? param.time : null;
+            // Reverse toTime's wall-clock encoding. A New York minute key is never a viewer-local instant.
+            const key = typeof param.time === 'string' ? param.time
+                : intraday && typeof param.time === 'number' ? new Date(param.time * 1000).toISOString().slice(0, 16) : null;
             const lines = key ? lookup[key] : undefined;
             setHover(lines && param.point ? { x: param.point.x, lines } : null);
             hoverRef.current?.(key && param.point ? key : null);
