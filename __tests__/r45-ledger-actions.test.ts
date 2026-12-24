@@ -159,3 +159,53 @@ describe('lib/ledger/store: the same file imported twice at once', () => {
         expect(records.every((r) => r.added + r.skipped === total)).toBe(true);
     });
 });
+
+describe('dividend reinvestment imports and manual posting', () => {
+    const dripCsv = [
+        'Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+        '12/08/2026,Reinvest Dividend,QQQI,ETF,,,,100',
+        '12/08/2026,NRA Tax Adj,QQQI,ETF,,,,-30',
+        '12/08/2026,Reinvest Shares,QQQI,ETF,1.4,50,,-70',
+    ].join('\n');
+    it('persists the two legs once and keeps the user scope', async () => {
+        expect(await importSchwabCsv('drip.csv', dripCsv)).toMatchObject({ ok: true, added: 3 });
+        expect(await importSchwabCsv('drip.csv', dripCsv)).toMatchObject({ ok: true, added: 0, skipped: 3 });
+        const view = await getLedger('schwab');
+        expect(view.holdings).toEqual({ positions: { QQQI: 1.4 }, cashCents: 0 });
+        expect(view.entries.find(f => f.kind === 'fill')).toMatchObject({ reinvestment: true, amountCents: -7000 });
+        user = 'user-b';
+        expect((await getLedger('schwab')).entries).toEqual([]);
+    });
+    it('blocks old conflicting cash rows before inserting a second debit or overwriting anything', async () => {
+        const parsed = parseSchwabCsv(dripCsv);
+        if (!parsed.ok) throw Error(parsed.reason);
+        const shares = parsed.rows.find(r => r.kind === 'fill')!;
+        await col('ledger_cash_flows').insertOne({ userId: user, ...shares, type: 'other' });
+        expect(await importSchwabCsv('drip.csv', dripCsv)).toEqual({ ok: false, error: 'reinvestmentConflict' });
+        expect(await col('ledger_fills').countDocuments()).toBe(0);
+        expect(await col('ledger_cash_flows').countDocuments()).toBe(1);
+        expect(await col('ledger_imports').countDocuments()).toBe(0);
+    });
+    it('can identify the same existing broker fill on reimport, but never changes amounts or other users', async () => {
+        const parsed = parseSchwabCsv(dripCsv);
+        if (!parsed.ok) throw Error(parsed.reason);
+        const shares = parsed.rows.find(r => r.kind === 'fill')!;
+        if (shares.kind !== 'fill') throw Error('expected fill');
+        const row = { ...shares, source: 'ibkr_flex' as const, account: 'ibkr', sourceRef: 'ibkr:trade:987' };
+        const original = { ...row, reinvestment: false };
+        await writeImport(user, { account: 'ibkr', source: 'ibkr_flex', fileName: 'old', text: 'old', rows: [original], warnings: [] });
+        await writeImport('user-b', { account: 'ibkr', source: 'ibkr_flex', fileName: 'old', text: 'old', rows: [original], warnings: [] });
+        expect(await writeImport(user, { account: 'ibkr', source: 'ibkr_flex', fileName: 'new', text: 'new', rows: [row], warnings: [] })).toEqual({ added: 0, skipped: 1 });
+        expect(await col('ledger_fills').findOne({ userId: user })).toMatchObject({ qty: 1.4, reinvestment: true, amountCents: -7000 });
+        expect(await col('ledger_fills').findOne({ userId: 'user-b' })).toMatchObject({ reinvestment: false });
+    });
+    it('validates manual DRIP buys and prevents overriding broker action classifications', async () => {
+        const base = { date: '2026-12-08', symbol: 'QQQI', qty: 1.4, price: 50, fees: '', reinvestment: true };
+        expect(await addManualFill({ ...base, qty: -1, note: 'sale' })).toEqual({ ok: false, error: 'invalid' });
+        expect(await addManualFill({ ...base, reinvestment: 'true' as never })).toEqual({ ok: false, error: 'invalid' });
+        expect(await setActionRule('Reinvest Shares', 'other')).toEqual({ ok: false, error: 'invalid' });
+        expect(await setActionRule('Reinvest Dividend', 'deposit')).toEqual({ ok: false, error: 'invalid' });
+        expect(await addManualFill(base)).toEqual({ ok: true });
+        expect(await col('ledger_fills').findOne({ userId: user })).toMatchObject({ amountCents: -7000, reinvestment: true });
+    });
+});

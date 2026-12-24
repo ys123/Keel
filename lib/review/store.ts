@@ -58,8 +58,8 @@ export async function readStoredBars(symbols: readonly string[], from: string): 
 
 export async function readReviewFills(userId: string): Promise<CycleFill[]> {
     const db = await connectToDatabase();
-    const rows = await fillModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, feesCents: 1 }).lean();
-    return rows.map((f) => ({ account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, amountCents: f.amountCents, feesCents: f.feesCents ?? 0 }));
+    const rows = await fillModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, feesCents: 1, reinvestment: 1 }).lean();
+    return rows.map((f) => ({ account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, amountCents: f.amountCents, feesCents: f.feesCents ?? 0, reinvestment: f.reinvestment }));
 }
 
 /** /performance → "Each cycle" (R36). */
@@ -67,7 +67,7 @@ export async function getCycleReview(): Promise<CycleReview> {
     const userId = await requireUserIdForRead();
     const [fills, schedule, entries] = await Promise.all([readReviewFills(userId), readPlanSchedule(userId), readAnnualEntries(userId)]);
     const today = nowInNewYork().date;
-    const buys = fills.filter((f) => f.qty > 0);
+    const buys = fills.filter((f) => f.qty > 0 && !f.reinvestment);
     const symbols = [...new Set(buys.map((f) => f.symbol))];
     const from = buys.reduce((m, f) => (f.date < m ? f.date : m), today);
     // slack before the first fill: its cycle's d1 can be up to a month earlier
@@ -138,11 +138,11 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
 export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEntry[]> => {
     const db = await connectToDatabase();
     const [fills, flows] = await Promise.all([
-        fillModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1 }).lean(),
+        fillModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1, reinvestment: 1 }).lean(),
         cashFlowModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
     ]);
     return [
-        ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, note: f.note })),
+        ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, note: f.note, reinvestment: f.reinvestment })),
         ...flows.map((c) => ({ account: c.account as LedgerAccount, kind: 'cash_flow' as const, date: c.effectiveDate, amountCents: c.amountCents, symbol: (c.symbol ?? '').toUpperCase(), type: c.type, action: c.action })),
     ];
 });
@@ -247,7 +247,7 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const userId = await requireUserIdForRead();
     const db = await connectToDatabase();
     const [raw, schedule, settings, versions, creds] = await Promise.all([
-        fillModel(db).find({ userId, qty: { $gt: 0 } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
+        fillModel(db).find({ userId, qty: { $gt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
         readPlanSchedule(userId),
         readOrderSettings(userId),
         readPolicyVersions(userId).catch(() => []),

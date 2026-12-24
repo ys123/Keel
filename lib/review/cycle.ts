@@ -18,7 +18,7 @@ import type { LedgerAccount } from '@/lib/ledger/types';
 import type { AnnualEntry } from '@/lib/review/annual';
 import { MIGRATED_ETF_ID } from '@/lib/portfolio-rules';
 
-export type CycleFill = { account: LedgerAccount; symbol: string; date: string; qty: number; amountCents: number; feesCents: number };
+export type CycleFill = { account: LedgerAccount; symbol: string; date: string; qty: number; amountCents: number; feesCents: number; reinvestment?: boolean };
 export type CycleBar = { date: string; open: number; close: number; splitFactor?: number };
 
 export type CycleStatus = 'done' | 'running' | 'incomplete';
@@ -90,7 +90,7 @@ function splitFactorAfter(date: string, bars: readonly CycleBar[]): number {
 const grossCents = (f: CycleFill) => -f.amountCents - Math.abs(f.feesCents);
 
 export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: string, fills: readonly CycleFill[], bars: readonly CycleBar[], schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow {
-    const buys = fills.filter((f) => f.qty > 0 && f.date >= c.d1 && f.date < c.next);
+    const buys = fills.filter((f) => f.qty > 0 && !f.reinvestment && f.date >= c.d1 && f.date < c.next);
     const days = cycleTradingDays(c, schedule.closed);
     const inCycle = bars.filter((b) => b.date >= c.d1 && b.date < c.next);
     const byDate = new Map(inCycle.map((b) => [b.date, b]));
@@ -141,7 +141,7 @@ export function cycleMarkupWindow(c: Pick<CycleBounds, 'd1' | 'next'>): number |
 export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly<Record<string, readonly CycleBar[]>>, schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow[] {
     const groups = new Map<string, { account: LedgerAccount; symbol: string; cycles: Map<string, CycleBounds>; fills: CycleFill[] }>();
     for (const f of fills) {
-        if (!(f.qty > 0)) continue;
+        if (!(f.qty > 0) || f.reinvestment) continue;
         const symbol = f.symbol.toUpperCase();
         const id = `${f.account}:${symbol}`;
         let g = groups.get(id);
@@ -209,13 +209,13 @@ export function cycleTotalsByWindow(rows: readonly CycleRow[]): WindowTotals[] {
 //                      return that day: an estimate, as if the money had been invested the day it arrived.
 // Whole-share remainders (under one share, kept for the next buy) are idle within the rule and are counted the same.
 
-export type CashEntry = { account: LedgerAccount; date: string; amountCents: number; kind: 'deposit' | 'distribution' | 'buy' | 'other' };
+export type CashEntry = { account: LedgerAccount; date: string; amountCents: number; kind: 'deposit' | 'distribution' | 'buy' | 'reinvestment' | 'other' };
 
 /** The ledger as cash movements: buys, deposits and distributions, and everything else. */
 export function cashEntries(entries: readonly AnnualEntry[]): CashEntry[] {
     return entries.map((e) => ({
         account: e.account, date: e.date, amountCents: e.amountCents,
-        kind: e.kind === 'fill' ? ((e.qty ?? 0) > 0 && e.amountCents < 0 ? 'buy' : 'other')
+        kind: e.kind === 'fill' ? ((e.qty ?? 0) > 0 && e.amountCents < 0 ? (e.reinvestment ? 'reinvestment' : 'buy') : 'other')
             : e.type === 'deposit' && e.amountCents > 0 ? 'deposit'
                 : e.type === 'distribution' && e.amountCents > 0 ? 'distribution' : 'other',
     }));
@@ -251,7 +251,8 @@ export function fifoWaits(entries: readonly CashEntry[]): WaitPiece[] {
         if (e.amountCents > 0) { lots.push({ date: e.date, left: e.amountCents, kind: e.kind }); continue; }
         let need = -e.amountCents;
         // withholding and fees go with what arrived that day (a distribution's withholding), then oldest first
-        if (e.kind !== 'buy') {
+        const buy = e.kind === 'buy' || e.kind === 'reinvestment';
+        if (!buy) {
             for (const lot of lots) {
                 if (lot.date !== e.date || need === 0) continue;
                 const take = Math.min(lot.left, need);
@@ -261,14 +262,16 @@ export function fifoWaits(entries: readonly CashEntry[]): WaitPiece[] {
             for (let k = lots.length - 1; k >= 0; k--) if (lots[k].left === 0) lots.splice(k, 1);
         }
         while (need > 0 && lots.length) {
-            const lot = lots[0];
+            const dividendIndex = e.kind === 'reinvestment' ? lots.findIndex(lot => lot.kind === 'distribution') : -1;
+            const index = Math.max(0, dividendIndex);
+            const lot = lots[index];
             const take = Math.min(lot.left, need);
-            if (e.kind === 'buy' && (lot.kind === 'deposit' || lot.kind === 'distribution')) {
+            if (buy && (lot.kind === 'deposit' || lot.kind === 'distribution')) {
                 out.push({ arrived: lot.date, spent: e.date, amountCents: take, days: daysBetween(lot.date, e.date), kind: lot.kind });
             }
             lot.left -= take;
             need -= take;
-            if (lot.left === 0) lots.shift();
+            if (lot.left === 0) lots.splice(index, 1);
         }
     }
     return out;

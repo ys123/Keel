@@ -48,8 +48,8 @@ async function reasonSymbols(userId: string): Promise<string[]> {
 async function stockFills(userId: string, symbol: string): Promise<(PlanFill & { price: number })[]> {
     const db = await connectToDatabase();
     // R60: the stock side's account is the Portfolio with role stock (IBKR before)
-    const rows = await fillModel(db).find({ userId, account: await roleAccount(userId, 'stock'), symbol }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1 }).lean();
-    return rows.map((r) => ({ date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price }));
+    const rows = await fillModel(db).find({ userId, account: await roleAccount(userId, 'stock'), symbol }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
+    return rows.map((r) => ({ date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
 }
 
 async function holdingEvents(userId: string, symbol: string, from: string): Promise<HoldingEvent[]> {

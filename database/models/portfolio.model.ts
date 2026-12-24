@@ -1,5 +1,6 @@
 import { Schema, model, models, type Model } from 'mongoose';
 import { modelOn, type DbHandle } from '@/database/request-connection';
+import { REINVESTMENT_MODES, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import { PORTFOLIO_ROLES, PORTFOLIO_SOURCES, type PortfolioRole, type PortfolioSource } from '@/lib/portfolio-rules';
 
 // R60: the user's own accounts. `id` is what the ledger rows' `account` holds: the two migrated ones keep 'ibkr' and
@@ -12,6 +13,7 @@ export interface IPortfolio {
     source: PortfolioSource;
     role: PortfolioRole;
     currency: 'USD';
+    reinvestmentMode?: ReinvestmentMode;
     order: number;
     archivedAt?: Date | null;
     createdAt: Date;
@@ -26,6 +28,7 @@ const PortfolioSchema = new Schema<IPortfolio>(
         source: { type: String, enum: [...PORTFOLIO_SOURCES], required: true },
         role: { type: String, enum: [...PORTFOLIO_ROLES], required: true },
         currency: { type: String, enum: ['USD'], default: 'USD' },
+        reinvestmentMode: { type: String, enum: [...REINVESTMENT_MODES], default: 'cash' },
         order: { type: Number, default: 0 },
         archivedAt: { type: Date, default: null },
     },

@@ -31,8 +31,10 @@ const FillSchema = new Schema<IFill>({
     qty: { type: Number, required: true },
     price: { type: Number, required: true },
     feesCents: { type: Number, default: 0, validate: Number.isInteger },
+    reinvestment: { type: Boolean },
 }, { timestamps: true, collection: 'ledger_fills' });
 FillSchema.index({ userId: 1, sourceRef: 1 }, { unique: true });
+FillSchema.index({ userId: 1, account: 1, effectiveDate: 1 });
 
 const CashFlowSchema = new Schema<ICashFlow>({
     ...common,
@@ -40,6 +42,8 @@ const CashFlowSchema = new Schema<ICashFlow>({
     symbol: { type: String, default: '' },
 }, { timestamps: true, collection: 'ledger_cash_flows' });
 CashFlowSchema.index({ userId: 1, sourceRef: 1 }, { unique: true });
+CashFlowSchema.index({ userId: 1, account: 1, effectiveDate: 1 });
+CashFlowSchema.index({ userId: 1, account: 1, postedDate: 1 });
 
 // One row per import: when, which file, and what it added. The Profile card shows the latest.
 export interface ILedgerImport {

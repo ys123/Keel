@@ -12,6 +12,7 @@
 // cash IBKR no longer held, test report BUG-08).
 // Field names follow IBKR's documented Flex attributes; dates may be yyyyMMdd or yyyy-MM-dd, with ";HHmmss" after.
 
+import { hasDripCode } from '@/lib/ledger/reinvestment';
 import { isCashFlowType, type CashFlowRow, type CashFlowType, type FillRow } from '@/lib/ledger/types';
 
 export type FlexRow = FillRow | CashFlowRow;
@@ -21,6 +22,7 @@ export type IbkrRules = Record<string, CashFlowType>; // keyed "ibkr:<type>"
 export type FlexParse =
     | { ok: true; rows: FlexRow[]; statement: FlexStatementSnapshot | null; warnings: string[]; accountIds: string[] }
     | { ok: false; reason: 'not-flex'; got: string }
+    | { ok: false; reason: 'bad-reinvestment' }
     | { ok: false; reason: 'unknown-types'; unknown: { action: string; count: number; example: string }[] };
 
 // requirements §8.3
@@ -136,9 +138,12 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         if (!detailOk(t, ['EXECUTION'])) continue;
         const id = t.tradeID || t.transactionID;
         const date = flexDate(t.tradeDate || t.dateTime);
+        const drip = hasDripCode(t.notes, t.code, t.codes) && (t.currency ?? 'USD') === 'USD' && t.assetCategory !== 'CASH';
+        if (drip && (!id || !date)) return { ok: false, reason: 'bad-reinvestment' };
         if (!id || !date) { warnings.push(note(date, `Trade ${t.symbol ?? '?'} ${t.quantity ?? ''}`, t.netCash ?? t.proceeds, t.currency, 'no tradeID or date')); continue; }
         const qty = num(t.quantity);
         const price = num(t.tradePrice);
+        if (drip && (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0 || !String(t.symbol ?? '').trim() || (t.buySell ?? '').toUpperCase().startsWith('SELL'))) return { ok: false, reason: 'bad-reinvestment' };
         if (t.assetCategory === 'CASH') {
             // FX: buying USD with another currency is money arriving in dollars
             const [base, quote] = String(t.symbol ?? '').split('.');
@@ -169,13 +174,20 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         if (!Number.isFinite(qty) || qty === 0 || !Number.isFinite(price)) { warnings.push(note(date, `Trade ${t.symbol ?? '?'} #${id}`, t.netCash, t.currency, 'no quantity or price')); continue; }
         const signed = (t.buySell ?? '').toUpperCase().startsWith('SELL') ? -Math.abs(qty) : Math.abs(qty);
         const commission = num(t.ibCommission);
-        const netCash = num(t.netCash);
+        const reinvestment = drip;
+        const netCash = reinvestment && !t.netCash?.trim() ? NaN : num(t.netCash);
         const feesCents = Number.isFinite(commission) ? Math.abs(cents(commission)) : 0;
+        const amountCents = Number.isFinite(netCash) ? cents(netCash) : -cents(signed * price) - feesCents;
+        // A malformed dividend-funded execution cannot simply be dropped while importing its cash credit.
+        if (reinvestment && ((t.netCash?.trim() && !Number.isFinite(netCash)) || !Number.isSafeInteger(amountCents) || amountCents >= 0)) {
+            return { ok: false, reason: 'bad-reinvestment' };
+        }
         rows.push({
             kind: 'fill', account: 'ibkr', postedDate: flexDate(t.settleDateTarget) || date, effectiveDate: date,
             symbol: String(t.symbol ?? '').trim().toUpperCase(), qty: signed, price, feesCents,
-            amountCents: Number.isFinite(netCash) ? cents(netCash) : -cents(signed * price) - feesCents,
+            amountCents,
             action: signed > 0 ? 'BUY' : 'SELL', description: t.description ?? '',
+            ...(reinvestment ? { reinvestment: true } : {}),
             sourceRef: `ibkr:trade:${id}`, source: 'ibkr_flex',
         });
     }

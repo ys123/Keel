@@ -1,5 +1,7 @@
 // R60: Portfolio rules that need no database, shared by the server, Profile and the tests.
 
+import type { ReinvestmentMode } from '@/lib/ledger/reinvestment';
+
 export const PORTFOLIO_SOURCES = ['ibkr_flex', 'schwab_csv', 'manual'] as const;
 export type PortfolioSource = (typeof PORTFOLIO_SOURCES)[number];
 /** etf: the ETF plan's account (ETF order card, cycle review, fill quality); stock: the stock side (stock order cards,
@@ -15,6 +17,7 @@ export type Portfolio = {
     source: PortfolioSource;
     role: PortfolioRole;
     currency: 'USD';
+    reinvestmentMode?: ReinvestmentMode;
     order: number;
     archivedAt: string | null;
 };

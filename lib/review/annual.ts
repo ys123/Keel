@@ -18,6 +18,7 @@ export type AnnualEntry = {
     amountCents: number;
     symbol?: string;
     qty?: number;
+    reinvestment?: boolean;
     type?: string;         // cash_flow: deposit | distribution | other
     action?: string;
     note?: string;         // a manual sell's reason
@@ -37,6 +38,8 @@ export type AnnualRow = {
     xirr: Record<Scope, number | null>;
     depositsCents: number;              // net money in during the year (both accounts)
     endValueCents: number | null;       // both accounts at the year's last session (or the valuation date)
+    reinvestedCents?: number; // only explicitly dividend-funded fills; not a guess from all purchases
+    reinvestmentCount?: number;
     distributionsNetCents: number;      // distributions after withholding
     // R47: what the ledger shows was paid and withheld in the year, year-end adjustments included
     distributionsGrossCents: number;
@@ -135,6 +138,8 @@ export function annualReview(input: {
             depositsCents: inYear.filter(isDeposit).reduce((s, e) => s + e.amountCents, 0),
             endValueCents: valueAt(entries, to, input.close),
             ...distributionsOf(inYear),
+            reinvestedCents: -inYear.filter(e => e.kind === 'fill' && e.reinvestment && (e.qty ?? 0) > 0 && e.amountCents < 0).reduce((s, e) => s + e.amountCents, 0),
+            reinvestmentCount: inYear.filter(e => e.kind === 'fill' && e.reinvestment && (e.qty ?? 0) > 0 && e.amountCents < 0).length,
             sells: inYear.filter((e) => e.kind === 'fill' && (e.qty ?? 0) < 0)
                 .map((e) => ({ date: e.date, symbol: e.symbol ?? '', qty: -(e.qty ?? 0), reason: e.note ?? '' })),
         });

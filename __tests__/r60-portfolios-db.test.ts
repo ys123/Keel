@@ -236,3 +236,23 @@ describe('B246 delete and archive', () => {
         expect(await exportPortfolioCsv(id)).toEqual({ ok: false, error: 'notFound' });
     });
 });
+
+describe('portfolio dividend settings', () => {
+    it('defaults to cash, validates mode and role, isolates user preferences and exports the tag', async () => {
+        await ensurePortfolios('user-a');
+        const base = { name: 'ETF', source: 'schwab_csv', role: 'etf' };
+        expect((await getPortfolios('user-a')).find(p => p.id === 'schwab')?.reinvestmentMode).toBe('cash');
+        expect(await updatePortfolio('schwab', { ...base, reinvestmentMode: 'constructor' })).toEqual({ ok: false, error: 'invalid' });
+        expect(await updatePortfolio('schwab', { ...base, role: 'record', reinvestmentMode: 'dca' })).toEqual({ ok: false, error: 'invalid' });
+        expect(await updatePortfolio('schwab', { ...base, reinvestmentMode: 'dca' })).toEqual({ ok: true });
+        expect((await getPortfolios('user-a')).find(p => p.id === 'schwab')?.reinvestmentMode).toBe('dca');
+        await addManualFill({ date: '2026-12-08', symbol: 'QQQI', qty: 1.4, price: 50, fees: '', reinvestment: true, account: 'schwab' });
+        const result = await exportPortfolioCsv('schwab');
+        expect(result.ok && result.csv).toContain('reinvestment');
+        expect(result.ok && result.csv).toContain(',true');
+        user = 'user-b';
+        expect((await getPortfolios('user-b')).find(p => p.id === 'schwab')?.reinvestmentMode).toBe('cash');
+        const other = await exportPortfolioCsv('schwab');
+        expect(other.ok && other.csv).not.toContain(',true');
+    });
+});

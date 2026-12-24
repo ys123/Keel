@@ -7,7 +7,7 @@ import { decryptSecret, secretAad } from '@/lib/secrets/crypto';
 import { fetchFlexStatement, maskToken, type FlexError } from '@/lib/ibkr/flex';
 import { parseFlexXml, type IbkrRules } from '@/lib/ibkr/parse';
 import { tokenState } from '@/lib/ibkr/token';
-import { writeImport, writeStatement } from '@/lib/ledger/store';
+import { ReinvestmentImportConflict, writeImport, writeStatement } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
 import { getPortfolios } from '@/lib/portfolio';
@@ -15,7 +15,7 @@ import { connectionPortfolioId } from '@/lib/portfolio-rules';
 
 export const IBKR_SECRET_PURPOSE = 'ibkr_flex';
 
-export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'unknownTypes' | 'noPortfolio' | 'failed';
+export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'unknownTypes' | 'badReinvestment' | 'reinvestmentConflict' | 'noPortfolio' | 'failed';
 export type IbkrSyncResult =
     | { ok: true; added: number; skipped: number; warnings: string[] }
     | { ok: false; error: IbkrSyncError; unknown?: { action: string; count: number; example: string }[]; got?: string };
@@ -95,6 +95,10 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
                 await record(userId, false, { error: 'unknownTypes', paused: parsed.unknown });
                 return { ok: false, error: 'unknownTypes', unknown: parsed.unknown };
             }
+            if (parsed.reason === 'bad-reinvestment') {
+                await record(userId, false, { error: 'badReinvestment' });
+                return { ok: false, error: 'badReinvestment' };
+            }
             await record(userId, false, { error: `notFlex (${parsed.got})` });
             console.warn(`[ibkr] report not read as Flex XML: ${parsed.got}`);
             return { ok: false, error: 'notFlex', got: parsed.got };
@@ -109,6 +113,10 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
         await record(userId, true, { added, paused: [], warnings: parsed.warnings });
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {
+        if (e instanceof ReinvestmentImportConflict) {
+            await record(userId, false, { error: 'reinvestmentConflict' });
+            return { ok: false, error: 'reinvestmentConflict' };
+        }
         console.error('[ibkr] sync failed:', maskToken(e instanceof Error ? e.message : String(e), token));
         await record(userId, false, { error: 'failed' });
         return { ok: false, error: 'failed' };

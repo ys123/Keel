@@ -21,6 +21,7 @@ import {
 } from '@/lib/portfolio-rules';
 import { getLedger, type LedgerView } from '@/lib/actions/ledger.actions';
 import { getLedgerPrices } from '@/lib/ledger/prices';
+import { isReinvestmentMode, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import { valueLedger } from '@/lib/ledger/value';
 
 export type PortfolioHolding = { symbol: string; qty: number; avgCost: number | null; firstBuy: string | null; marketValueCents: number | null };
@@ -33,6 +34,9 @@ export type PortfolioRow = Portfolio & {
     statementCashCents: number | null;
     reconciled: boolean | null;
     holdings: PortfolioHolding[];
+    reinvestedCents?: number;
+    reinvestmentCount?: number;
+    dividendsNetCents?: number;
     /** An IBKR Flex connection pulls into this Portfolio */
     connected: boolean;
 };
@@ -93,18 +97,23 @@ export async function getPortfolioTab(): Promise<PortfolioRow[]> {
             statementCashCents: v.statement?.cashCents ?? null,
             reconciled: v.reconcile ? v.reconcile.ok : null,
             holdings: rows,
+            reinvestedCents: v.entries.reduce((s, e) => s + (e.kind === 'fill' && e.reinvestment && e.qty > 0 && e.amountCents < 0 ? -e.amountCents : 0), 0),
+            reinvestmentCount: v.entries.filter(e => e.kind === 'fill' && e.reinvestment && e.qty > 0 && e.amountCents < 0).length,
+            dividendsNetCents: value.totals.distributionsNetCents,
             connected: conn === p.id,
         };
     });
 }
 
-type PortfolioInput = { name?: unknown; source?: unknown; role?: unknown };
+type PortfolioInput = { name?: unknown; source?: unknown; role?: unknown; reinvestmentMode?: unknown };
 
-function readInput(input: PortfolioInput): { name: string; source: PortfolioSource; role: PortfolioRole } | PortfolioError {
+function readInput(input: PortfolioInput): { name: string; source: PortfolioSource; role: PortfolioRole; reinvestmentMode?: ReinvestmentMode } | PortfolioError {
     const name = cleanName(input?.name);
     if (!name) return 'name';
     if (!isPortfolioSource(input?.source) || !isPortfolioRole(input?.role)) return 'invalid';
-    return { name, source: input.source, role: input.role };
+    if (input.reinvestmentMode !== undefined && !isReinvestmentMode(input.reinvestmentMode)) return 'invalid';
+    if (input.reinvestmentMode === 'dca' && input.role !== 'etf') return 'invalid';
+    return { name, source: input.source, role: input.role, ...(input.reinvestmentMode === undefined ? {} : { reinvestmentMode: input.reinvestmentMode }) };
 }
 
 async function limited(userId: string) {
@@ -148,7 +157,7 @@ export async function updatePortfolio(id: string, input: PortfolioInput): Promis
     // An IBKR Flex connection pulls into an IBKR Flex Portfolio only
     if (p.source === 'ibkr_flex' && v.source !== 'ibkr_flex' && (await connectedTo(userId)) === p.id) return { ok: false, error: 'hasConnection' };
     const db = await connectToDatabase();
-    await portfolioModel(db).updateOne({ userId, id: p.id }, { $set: v });
+    await portfolioModel(db).updateOne({ userId, id: p.id }, { $set: { ...v, ...(v.role !== 'etf' && (v.reinvestmentMode ?? p.reinvestmentMode) === 'dca' ? { reinvestmentMode: 'cash' } : {}) } });
     await recordAudit(userId, 'portfolio', 'update', 'ok');
     revalidate();
     return { ok: true };
@@ -189,13 +198,13 @@ export async function exportPortfolioCsv(id: string): Promise<Result<{ fileName:
         cashFlowModel(db).find({ userId, account: p.id }).sort({ effectiveDate: 1 }).lean(),
         ledgerStatementModel(db).find({ userId, account: p.id }).sort({ asOf: 1 }).lean(),
     ]);
-    const head = ['kind', 'postedDate', 'effectiveDate', 'symbol', 'qty', 'price', 'feesCents', 'amountCents', 'type', 'action', 'description', 'source', 'sourceRef', 'note'];
+    const head = ['kind', 'postedDate', 'effectiveDate', 'symbol', 'qty', 'price', 'feesCents', 'amountCents', 'type', 'action', 'description', 'source', 'sourceRef', 'note', 'reinvestment'];
     const lines = [head.join(',')];
-    for (const f of fills) lines.push(['fill', f.postedDate, f.effectiveDate, f.symbol, f.qty, f.price, f.feesCents, f.amountCents, '', f.action, f.description, f.source, f.sourceRef, f.note].map(csvCell).join(','));
-    for (const c of flows) lines.push(['cash_flow', c.postedDate, c.effectiveDate, c.symbol, '', '', '', c.amountCents, c.type, c.action, c.description, c.source, c.sourceRef, c.note].map(csvCell).join(','));
+    for (const f of fills) lines.push(['fill', f.postedDate, f.effectiveDate, f.symbol, f.qty, f.price, f.feesCents, f.amountCents, '', f.action, f.description, f.source, f.sourceRef, f.note, f.reinvestment === true ? 'true' : ''].map(csvCell).join(','));
+    for (const c of flows) lines.push(['cash_flow', c.postedDate, c.effectiveDate, c.symbol, '', '', '', c.amountCents, c.type, c.action, c.description, c.source, c.sourceRef, c.note, ''].map(csvCell).join(','));
     for (const s of statements) {
-        lines.push(['statement_cash', s.asOf, s.asOf, '', '', '', '', s.cashCents, '', '', '', s.source ?? 'manual', '', ''].map(csvCell).join(','));
-        for (const pos of s.positions) lines.push(['statement_position', s.asOf, s.asOf, pos.symbol, pos.qty, pos.markPrice ?? '', '', '', '', '', '', s.source ?? 'manual', '', ''].map(csvCell).join(','));
+        lines.push(['statement_cash', s.asOf, s.asOf, '', '', '', '', s.cashCents, '', '', '', s.source ?? 'manual', '', '', ''].map(csvCell).join(','));
+        for (const pos of s.positions) lines.push(['statement_position', s.asOf, s.asOf, pos.symbol, pos.qty, pos.markPrice ?? '', '', '', '', '', '', s.source ?? 'manual', '', '', ''].map(csvCell).join(','));
     }
     const safeName = p.name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 40) || p.id;
     return { ok: true, fileName: `portfolio-${safeName}.csv`, csv: lines.join('\r\n') + '\r\n' };

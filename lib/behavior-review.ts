@@ -26,11 +26,14 @@ export async function syncOffPlanFills(userId: string): Promise<void> {
 
     // The plan buys ETFs in the ETF Portfolio (R60; Schwab before); other accounts' trades are never off-plan fills of
     // this plan (R10)
-    const fills = await fillModel(db).find({ userId, account: await roleAccount(userId, 'etf') }, { effectiveDate: 1, symbol: 1, qty: 1 }).lean();
+    const fills = await fillModel(db).find({ userId, account: await roleAccount(userId, 'etf') }, { effectiveDate: 1, symbol: 1, qty: 1, reinvestment: 1 }).lean();
     const dates = planBuyDates(nowInNewYork().date, await readPlanSchedule(userId));
     const versions = await readPolicyVersions(userId).catch(() => []);
+    // Correct earlier off-plan flags for fills that a later Flex report has explicitly tagged as DRIP.
+    const reinvested = fills.filter(f => f.reinvestment && f.qty > 0).map(f => String(f._id));
+    if (reinvested.length) await Events.deleteMany({ userId, type: 'off_plan_fill', ref: { $in: reinvested } });
     // The basket of the version in force at that day's close
-    const off = fills.filter((f) => isOffPlanFill({ id: String(f._id), date: f.effectiveDate, symbol: f.symbol, qty: f.qty }, dates, basketAt(versions, new Date(closeOf(f.effectiveDate)))));
+    const off = fills.filter((f) => isOffPlanFill({ id: String(f._id), date: f.effectiveDate, symbol: f.symbol, qty: f.qty, reinvestment: f.reinvestment }, dates, basketAt(versions, new Date(closeOf(f.effectiveDate)))));
     if (off.length) {
         await Events.bulkWrite(off.map((f) => ({
             updateOne: {

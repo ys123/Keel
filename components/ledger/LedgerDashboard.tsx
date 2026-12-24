@@ -41,6 +41,7 @@ export default async function LedgerDashboard({ view, profileHref }: { view: Das
     const recentText = (r: DashboardView['recent'][number]) => {
         const qty = r.qty !== null ? Math.abs(r.qty).toLocaleString('en-US', { maximumFractionDigits: 4 }) : '';
         switch (r.kind) {
+            case 'reinvestment': return t('dash.recentReinvestment', { symbol: r.symbol ?? '', qty });
             case 'buy': return t('dash.recentBuy', { symbol: r.symbol ?? '', qty });
             case 'sell': return t('dash.recentSell', { symbol: r.symbol ?? '', qty });
             case 'deposit': return t('dash.recentDeposit');

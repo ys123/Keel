@@ -187,7 +187,8 @@
       "notFound": "That entry no longer exists.",
       "failed": "Something went wrong. Try again.",
       "noPortfolio": "No Portfolio to write to: add one in Profile → Portfolio.",
-      "choosePortfolio": "Several Schwab CSV Portfolios: pick which one to import into."
+      "choosePortfolio": "Several Schwab CSV Portfolios: pick which one to import into.",
+      "reinvestmentConflict": "A previous import classified a reinvestment incorrectly. Import stopped to avoid duplicate shares or cash debits. Back up and reconcile the original broker report before correcting the old record."
     },
     "statementHelp": "From the Positions page or a monthly statement. Shares exactly, cash in dollars.",
     "asOf": "As of",
@@ -382,8 +383,10 @@
       "recentDeposit": "Deposit",
       "recentWithdrawal": "Withdrawal",
       "recentDistribution": "Distribution {symbol}",
-      "detailsTitle": "Details: reconciliation, holdings table, records and entry audits"
-    }
+      "detailsTitle": "Details: reconciliation, holdings table, records and entry audits",
+      "recentReinvestment": "Reinvested {symbol} · {qty} shares"
+    },
+    "reinvestment": "Dividend reinvestment"
   },
   "Calculator": {
     "metaTitle": "This week's order",
@@ -537,7 +540,10 @@
     "manualFar": "The close you typed, {price}, is {pct}% from the reference {ref} (beyond ±10%), so no order is shown yet. Confirm it is right to go on.",
     "manualFarConfirm": "It is right, use this price",
     "stepPlacedNoDate": "Place this week's order at Schwab",
-    "stepPlacedDoneNoDate": "This week's order is placed"
+    "stepPlacedDoneNoDate": "This week's order is placed",
+    "dividendCredit": "Dividend budget supplement: {amount} (posted, less separate reinvestments and other cash debits).",
+    "reinvestmentConflict": "The ledger contains legacy misclassified reinvestments. Orders are paused until the original broker report is backed up and reconciled.",
+    "dividendReserve": "Reserved for broker dividend reinvestment: {amount}"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -1286,7 +1292,10 @@
     },
     "watchNotes": "Watch notes",
     "watchNotesNone": "No watch notes yet. Write one on a watch chart with the Text tool and it is listed here.",
-    "watchNoteView": "Open that view ↗"
+    "watchNoteView": "Open that view ↗",
+    "yearReinvested": "Recorded reinvestment",
+    "yearReinvestmentCount": "{n} fills",
+    "yearReinvestedHelp": "Counts only explicitly tagged, real dividend-funded purchases including fees. Ordinary DCA with mixed cash is not inferred as DRIP. Reinvestment is internal, not a new contribution to XIRR."
   },
   "FocusMode": {
     "label": "Focus mode",
@@ -1440,6 +1449,8 @@
       "unreadable": "The saved token can't be read: save it again",
       "notFlex": "This is not an Activity Flex Query XML",
       "unknownTypes": "Unknown Cash Transactions types: nothing imported",
+      "badReinvestment": "Invalid dividend reinvestment execution: nothing imported. Check quantity, price and net cash in the Flex report.",
+      "reinvestmentConflict": "An earlier import conflicts with this reinvestment. Back up and reconcile the original statement before correcting it.",
       "unauthorized": "Please sign in again",
       "wrong-password": "Wrong password",
       "no-master-key": "The server has no SECRETS_ENCRYPTION_KEY",
@@ -1891,7 +1902,17 @@
       "confirm": "The name does not match: nothing deleted",
       "rateLimited": "Too many changes, try again shortly",
       "failed": "Something went wrong, try again"
-    }
+    },
+    "reinvestment": "Dividend handling",
+    "reinvestmentModes": {
+      "cash": "Keep cash",
+      "drip": "Broker DRIP",
+      "dca": "Reinvest with DCA"
+    },
+    "reinvestmentHelp": "Controls Keel accounting and order suggestions only; does not enable broker DRIP. Confirmed reinvestments always count separately. Reinvest with DCA is for the ETF portfolio and adds only booked net dividends in the current funding cycle, less reinvestments and other cash debits. Broker DRIP also reserves current-cycle dividends not yet reinvested. Prior-cycle balances are not carried automatically.",
+    "netDividends": "Net dividends to date",
+    "recordedReinvestments": "Recorded reinvestments",
+    "reinvestmentCount": "({n} fills)"
   },
   "BackgroundError": {
     "failed": "Background data failed to load ({status}); some numbers on this page may be missing. Refresh; if it persists, check [background] in the container log.",

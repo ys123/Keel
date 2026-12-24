@@ -518,7 +518,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         </div>
                     ) : guideFailed || mismatch ? (
                         <div className="card flex flex-col gap-2 p-4 text-sm text-down" role="alert" data-guard="budget_failed">
-                            {t('budgetFailed')}
+                            {guide?.reinvestmentConflict ? t('reinvestmentConflict') : t('budgetFailed')}
                             <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
                         </div>
                     ) : !guide || !cyc || choosing || (policy === undefined && M > 0 && P > 0) ? (
@@ -562,8 +562,10 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             {C > 0 && <strong className="num text-ink">{t('budgetThisBuy', { amount: usd(C) })}</strong>}
                             {budget.rolling ? <>
                                 <p>{t('budgetFlow', { spent: usd(budget.spent), available: usd(budget.available), n: budget.remaining })}</p>
+                                {guide?.reinvestmentMode === 'dca' && <p data-dividend-credit>{t('dividendCredit', { amount: usd(budget.dividendCredit) })}</p>}
+                                {budget.dividendReserve > 0 && <p data-dividend-reserve>{t('dividendReserve', { amount: usd(budget.dividendReserve) })}</p>}
                                 {budget.held > 0 && <p>{t('budgetHeld', { amount: usd(budget.held) })}</p>}
-                                {guide?.cashCents != null && guide.cashCents - budget.carry < M - budget.spent &&
+                                {guide?.cashCents != null && guide.cashCents - budget.carry - budget.dividendReserve < M + budget.dividendCredit - budget.spent &&
                                     <p>{t('budgetCashCap', { amount: usd(guide.cashCents) })}</p>}
                             </> : <p>{t('budgetFixed')}</p>}
                             {budget.carry > 0 && <p>{t('budgetCarry', { amount: usd(budget.carry) })}</p>}
