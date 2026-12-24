@@ -47,7 +47,7 @@ export type ChartData = {
 
 /** R29: what the watch view gets. Nothing from the plan or the ledger (buys, cost, holdings, the normal range) reaches
  *  the browser on that view. */
-export type WatchData = Pick<ChartData, 'symbol' | 'isFund' | 'points' | 'withholding' | 'keptCount' | 'dividends' | 'splits' | 'events' | 'earnings' | 'source' | 'lastDate' | 'fetchedAt' | 'stale'>;
+export type WatchData = Pick<ChartData, 'symbol' | 'isFund' | 'points' | 'withholding' | 'keptCount' | 'dividends' | 'splits' | 'events' | 'earnings' | 'source' | 'lastDate' | 'fetchedAt' | 'stale'> & { firstBuy?: string | null };
 
 export const toWatchData = (d: ChartData): WatchData => ({
     symbol: d.symbol, isFund: d.isFund, points: d.points, withholding: d.withholding, keptCount: d.keptCount, dividends: d.dividends, splits: d.splits,
@@ -140,11 +140,11 @@ async function readMarketPart(userId: string, symbol: string) {
  *  compared symbols (/market) costs four bar reads, not four ledger valuations. */
 // Overview supplies an existing snapshot and the Profile rate. No view registration,
 // provider refresh, earnings or per-account order details on this path.
-type Snapshot = { bars: import('@/lib/market/daily-bars').DailyBar[]; withholding: number };
+type Snapshot = { bars: import('@/lib/market/daily-bars').DailyBar[]; withholding: number; keep?: Record<string, number> };
 export function readWatchData(userId: string, symbol: string, snapshot: Snapshot): Promise<ChartPoint[]>;
 export function readWatchData(userId: string, symbol: string): Promise<WatchData | null>;
-export async function readWatchData(userId: string, symbol: string, snapshot?: Snapshot) {
-    if (snapshot) return buildSeries(snapshot.bars.map(toSeries), snapshot.withholding);
+export async function readWatchData(userId: string, symbol: string, snapshot?: Snapshot): Promise<ChartPoint[] | WatchData | null> {
+    if (snapshot) return buildSeries(snapshot.bars.map(toSeries), snapshot.withholding, snapshot.keep);
     return (await readMarketPart(userId, symbol))?.watch ?? null;
 }
 

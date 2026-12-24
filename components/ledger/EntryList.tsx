@@ -1,5 +1,7 @@
 'use client';
 
+import { useRef, useState } from 'react';
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -13,15 +15,28 @@ export type FillMark = { vsOpenPct: number | null; vsTypicalPct: number | null; 
 
 const pct = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(2)}%`);
 
-export default function EntryList({ entries, marks = {} }: { entries: LedgerEntry[]; marks?: Record<string, FillMark> }) {
+export default function EntryList({ entries, marks = {}, portfolioName = "" }: { entries: LedgerEntry[]; marks?: Record<string, FillMark>; portfolioName?: string }) {
     const t = useTranslations('LedgerPage');
     const router = useRouter();
+    const [selected, setSelected] = useState<LedgerEntry | null>(null);
+    const [busy, setBusy] = useState(false);
+    const submitting = useRef(false);
+    const cancel = useRef<HTMLButtonElement>(null);
+    const trigger = useRef<HTMLButtonElement | null>(null);
+    const label = (e: LedgerEntry) => e.kind === 'fill' ? (e.reinvestment ? t('reinvestment') : e.qty > 0 ? t('buy') : t('sell')) : t(`types.${e.type}`);
     if (!entries.length) return <p className="p-4 text-[13px] text-faint">{t('noEntries')}</p>;
 
-    const remove = async (e: LedgerEntry) => {
-        const r = await deleteManualEntry(e.kind, e.id);
-        if (!r.ok) return toast.error(t(`errors.${r.error}`));
-        router.refresh();
+    const remove = async () => {
+        if (!selected || submitting.current) return;
+        submitting.current = true;
+        setBusy(true);
+        try {
+            const r = await deleteManualEntry(selected.kind, selected.id);
+            if (!r.ok) { toast.error(t(`errors.${r.error}`)); return; }
+            setSelected(null);
+            router.refresh();
+        } catch { toast.error(t('errors.failed')); }
+        finally { submitting.current = false; setBusy(false); }
     };
 
     return (
@@ -70,13 +85,27 @@ export default function EntryList({ entries, marks = {} }: { entries: LedgerEntr
                             <td className={`px-3.5 py-2 text-end ${e.amountCents < 0 ? 'text-down' : ''}`}>{formatCents(e.amountCents)}</td>
                             <td className="pe-2">
                                 {e.source === 'manual' && (
-                                    <button type="button" className="icon-btn" aria-label={t('delete')} title={t('delete')} onClick={() => remove(e)}><Trash2 /></button>
+                                    <button type="button" className="icon-btn" aria-label={t('delete')} title={t('delete')} onClick={(event) => { trigger.current = event.currentTarget; setSelected(e); }}><Trash2 /></button>
                                 )}
                             </td>
                         </tr>
                     ))}
                 </tbody>
             </table>
+            <Dialog open={selected !== null} onOpenChange={open => { if (!open && !submitting.current) setSelected(null); }}>
+                <DialogContent showCloseButton={false} onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus(); }}
+                    onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus(); }}
+                    onEscapeKeyDown={event => { if (submitting.current) event.preventDefault(); }}
+                    onInteractOutside={event => event.preventDefault()}>
+                    <DialogTitle>{t('deleteConfirmTitle')}</DialogTitle>
+                    <DialogDescription>{t('deleteConfirmHelp')}</DialogDescription>
+                    {selected && <p className="rounded-lg border border-line p-3 text-sm tabular-nums">{portfolioName} · {selected.postedDate} · {label(selected)} · {selected.symbol || '—'} · {formatCents(selected.amountCents)}</p>}
+                    <DialogFooter>
+                        <button ref={cancel} type="button" className="btn" disabled={busy} onClick={() => setSelected(null)}>{t('deleteCancel')}</button>
+                        <button type="button" className="btn text-down border border-down" disabled={busy} onClick={remove}>{t('deleteConfirm')}</button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

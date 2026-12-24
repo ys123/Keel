@@ -61,22 +61,22 @@ export default function IbkrConnectionForm({ status }: { status: IbkrStatus }) {
             <IbkrSyncControls status={status} upload />
             {status.canSave ? (
                 <form onSubmit={save} className="flex flex-col gap-2">
-                    <label className="flex flex-wrap items-center gap-2">
-                        <span className="w-28 text-faint">{t('token')}</span>
-                        <input type="password" autoComplete="off" className={`${input} w-56`} value={token} onChange={(e) => setToken(e.target.value)}
+                    <label className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+                        <span className="sm:w-28 sm:shrink-0 text-faint">{t('token')}</span>
+                        <input type="password" autoComplete="off" className={`${input} w-full min-w-0 sm:w-56`} value={token} onChange={(e) => setToken(e.target.value)}
                             placeholder={status.connected ? t('tokenKeep') : ''} />
                     </label>
-                    <label className="flex flex-wrap items-center gap-2">
-                        <span className="w-28 text-faint">{t('queryId')}</span>
-                        <input inputMode="numeric" className={`${input} num w-32`} value={queryId} onChange={(e) => setQueryId(e.target.value)} />
+                    <label className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+                        <span className="sm:w-28 sm:shrink-0 text-faint">{t('queryId')}</span>
+                        <input inputMode="numeric" className={`${input} num w-full min-w-0 sm:w-32`} value={queryId} onChange={(e) => setQueryId(e.target.value)} />
                     </label>
-                    <label className="flex flex-wrap items-center gap-2">
-                        <span className="w-28 text-faint">{t('expiresOn')}</span>
-                        <input type="date" className={`${input} num`} value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
+                    <label className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+                        <span className="sm:w-28 sm:shrink-0 text-faint">{t('expiresOn')}</span>
+                        <input type="date" className={`${input} num w-full min-w-0 sm:w-auto`} value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
                     </label>
-                    <label className="flex flex-wrap items-center gap-2">
-                        <span className="w-28 text-faint">{t('password')}</span>
-                        <input type="password" autoComplete="current-password" className={`${input} w-56`} value={password} onChange={(e) => setPassword(e.target.value)} />
+                    <label className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+                        <span className="sm:w-28 sm:shrink-0 text-faint">{t('password')}</span>
+                        <input type="password" autoComplete="current-password" className={`${input} w-full min-w-0 sm:w-56`} value={password} onChange={(e) => setPassword(e.target.value)} />
                     </label>
                     <div className="flex flex-wrap gap-2">
                         <button type="submit" className="btn btn-primary h-8" disabled={busy || !password || !queryId || !expiresOn || (!status.connected && !token)}>{t('save')}</button>

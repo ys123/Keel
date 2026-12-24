@@ -25,6 +25,7 @@ export default function NamedListTabs({
     const t = useTranslations('NamedLists');
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
+    const [manage, setManage] = useState(false);
     const sw = useListSwitch(activeId);
     const selected = sw.activeId;
     const active = lists.find((l) => l.id === activeId) ?? null;
@@ -76,7 +77,15 @@ export default function NamedListTabs({
     };
 
     return (
-        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-1">
+        <div className="flex flex-wrap items-center gap-2 px-1 pb-1">
+            <label className="flex min-w-0 flex-1 items-center gap-2 sm:hidden">
+                <span className="sr-only">{t('selectList')}</span>
+                <select className="h-9 w-full min-w-0 rounded-lg border border-line bg-card px-2 text-sm" value={selected ?? ''} onChange={e => sw.select(e.target.value || null)}>
+                    <option value="">{t('starred')} · {starredCount}</option>
+                    {lists.map(list => <option key={list.id} value={list.id}>{list.name} · {list.count}</option>)}
+                </select>
+            </label>
+            <div className="hidden min-w-0 flex-wrap items-center gap-1.5 sm:flex">
             <Link href="/watchlist" onClick={onTab(null)} aria-current={!selected ? 'page' : undefined} className={cn('pill h-8', !selected && 'is-up')}>
                 <Star className="size-3.5" /> {t('starred')} <span className="num">· {starredCount}</span>{spinner(null)}
             </Link>
@@ -87,6 +96,9 @@ export default function NamedListTabs({
                 </Link>
             ))}
 
+            </div>
+            <button type="button" className="btn h-9" aria-expanded={manage} onClick={() => setManage(!manage)}>{t('manageLists')}</button>
+            {manage && <div className="flex w-full flex-wrap gap-2 rounded-lg border border-line p-2">
             {active && (
                 <button type="button" onClick={remove} disabled={busy} className="pill h-8 is-danger" title={t('deleteTitle', { list: active.name })}>
                     <Trash2 className="size-3.5" /> {t('delete')}
@@ -105,6 +117,7 @@ export default function NamedListTabs({
                     <Plus className="size-3.5" /> {t('create')}
                 </button>
             </form>
+            </div>}
         </div>
     );
 }

@@ -153,7 +153,7 @@
     "reconcileNone": "No statement entered yet",
     "reconcileOk": "Matches: shares equal, cash within $0.01",
     "reconcileBad": "Doesn't match",
-    "reconcileHelp": "Type in what the broker shows to check the ledger.",
+    "reconcileHelp": "Enter broker statement balances in Profile to reconcile.",
     "symbol": "Symbol",
     "ledger": "Ledger",
     "statement": "Schwab",
@@ -268,7 +268,7 @@
     },
     "ibkrPullTitle": "Automatic pull",
     "ibkrNotConnected": "Not connected: add the Flex token and Query ID in Profile → Brokers & records",
-    "notReconciledThisMonth": "Not reconciled this month: nothing imported and no statement entered this month.",
+    "notReconciledThisMonth": "No matching statement dated this month.",
     "reconcileAsOf": "The ledger is taken as of the statement's date (entries effective on or before it).",
     "markGapTitle": "Statement price more than 0.1% from the stored close:",
     "markGapRow": "{symbol}: statement ${mark}, close ${close}, {diff}% apart",
@@ -306,7 +306,7 @@
       "allSub": "All Portfolios added up",
       "allStatusOk": "{count} Portfolios · all reconciled",
       "allStatusPending": "{count} Portfolios · {pending} need attention",
-      "totalReturn": "Total return (after tax)",
+      "totalReturn": "Cumulative after-tax P/L",
       "thisMonth": "This month",
       "holdingsCount": "Holdings",
       "count": "{count}",
@@ -384,9 +384,14 @@
       "recentWithdrawal": "Withdrawal",
       "recentDistribution": "Distribution {symbol}",
       "detailsTitle": "Details: reconciliation, holdings table, records and entry audits",
-      "recentReinvestment": "Reinvested {symbol} · {qty} shares"
+      "recentReinvestment": "Reinvested {symbol} · {qty} shares",
+      "returnBasis": "Rate ÷ cumulative buy cost {bought}"
     },
-    "reinvestment": "Dividend reinvestment"
+    "reinvestment": "Dividend reinvestment",
+    "deleteConfirmTitle": "Delete manual record?",
+    "deleteConfirmHelp": "This permanently removes the record and recalculates balances and holdings. Imported records cannot be deleted here.",
+    "deleteCancel": "Cancel",
+    "deleteConfirm": "Delete record"
   },
   "Calculator": {
     "metaTitle": "This week's order",
@@ -513,7 +518,7 @@
     "notesTitle": "Notes",
     "noCopy": "Cash short: no copy buttons",
     "importStale": "The ledger is more than 35 days old ({days} days since the last import). Import the Schwab CSV first, then the limit and quantity show.",
-    "importStaleLink": "Import on /ledger",
+    "importStaleLink": "Open broker import in Profile",
     "importNever": "No Schwab CSV imported yet: cash and fills can't be checked; the amount is the one typed above.",
     "cashShort": "Frozen {reserved} is more than the account cash {cash}",
     "rulesLine": "Rules: {symbols} · {orderType} · {shares} · {closed} extra closed days.",
@@ -543,7 +548,10 @@
     "stepPlacedDoneNoDate": "This week's order is placed",
     "dividendCredit": "Dividend budget supplement: {amount} (posted, less separate reinvestments and other cash debits).",
     "reinvestmentConflict": "The ledger contains legacy misclassified reinvestments. Orders are paused until the original broker report is backed up and reconciled.",
-    "dividendReserve": "Reserved for broker dividend reinvestment: {amount}"
+    "dividendReserve": "Reserved for broker dividend reinvestment: {amount}",
+    "lastImportAt": "Last import: {date}",
+    "checkFills": "Check ledger records",
+    "updateBroker": "Import / sync broker data"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -769,7 +777,7 @@
     "basis": "Deposits {amount} · Pre-tax {gross}",
     "priceGain": "Price",
     "net": "Net distributions",
-    "gain": "After-tax gain",
+    "gain": "Cumulative after-tax P/L",
     "assets": "Total assets",
     "goPlan": "Open weekly orders",
     "reviewLink": "{symbol} is 30% below average cost. Review your thesis (no sell signal) · Open weekly orders →",
@@ -788,7 +796,18 @@
     "ibkrTokenExpired": "The IBKR Flex token has expired: the daily pull has stopped. Save a new token in Profile.",
     "statusLabel": "Needs attention",
     "statusIbkrNotConnected": "IBKR not connected: add the Flex token and Query ID in Profile → Brokers & records",
-    "statusPendingEvents": "{count, plural, one {# event waits} other {# events wait}} for you to confirm: open the ledger"
+    "statusPendingEvents": "{count, plural, one {# event waits} other {# events wait}} for you to confirm: open the ledger",
+    "weekRecords": "This week · recorded buys",
+    "recordedBuys": "{count, plural, one {# buy recorded} other {# buys recorded}}",
+    "nextPlan": "Next planned buy",
+    "planUnknown": "Order count confirmed on the weekly orders page",
+    "recordedDates": "Cycle dates · ✓ buy recorded",
+    "portfolioWeight": "All holdings weight",
+    "basketWeight": "ETF plan weight",
+    "outsidePlan": "Outside the ETF plan",
+    "returnBasis": "P/L rate ÷ cumulative buy cost {bought} · oldest held close {date}",
+    "checkOpenOrders": "Recorded buys do not confirm that all orders are filled or cancelled. Check open orders at your broker.",
+    "reviewRecords": "Check existing records"
   },
   "DataFreshness": {
     "live": "Live · 15s",
@@ -959,7 +978,9 @@
     "prevClose": "Prev close",
     "prevCloseHint": "Last session",
     "marketCap": "Market cap",
-    "noQuote": "no live quote for this exchange"
+    "noQuote": "no live quote for this exchange",
+    "viewChart": "View chart",
+    "alertsPaused": "Price alerts paused"
   },
   "WatchlistButton": {
     "added": "{symbol} added to watchlist",
@@ -1060,7 +1081,9 @@
     "createdAndAdded": "Created “{list}” and added {symbol}",
     "retryHint": "“{list}” was created — press the button again to retry adding {symbol}.",
     "retryAdd": "Retry add",
-    "createAndAdd": "Create and add"
+    "createAndAdd": "Create and add",
+    "selectList": "Watchlist group",
+    "manageLists": "Manage groups"
   },
   "Performance": {
     "title": "Review",
@@ -1295,7 +1318,8 @@
     "watchNoteView": "Open that view ↗",
     "yearReinvested": "Recorded reinvestment",
     "yearReinvestmentCount": "{n} fills",
-    "yearReinvestedHelp": "Counts only explicitly tagged, real dividend-funded purchases including fees. Ordinary DCA with mixed cash is not inferred as DRIP. Reinvestment is internal, not a new contribution to XIRR."
+    "yearReinvestedHelp": "Counts only explicitly tagged, real dividend-funded purchases including fees. Ordinary DCA with mixed cash is not inferred as DRIP. Reinvestment is internal, not a new contribution to XIRR.",
+    "criterionDetails": "Criterion & calculation"
   },
   "FocusMode": {
     "label": "Focus mode",
@@ -1617,7 +1641,7 @@
     "legend": "Legend",
     "ranges": {
       "1d": "1D",
-      "held": "Since held",
+      "held": "Since purchase",
       "1y": "1Y",
       "3y": "3Y",
       "5y": "5Y",
@@ -1789,7 +1813,13 @@
     "plan": "Tiingo {plan}",
     "toc": "Contents",
     "enNote": "This guide is written in Chinese; an English edition would live in docs/USER_GUIDE.en.md.",
-    "back": "Back to Overview"
+    "back": "Back to Overview",
+    "taskLinks": "Common tasks",
+    "firstTask": "First import",
+    "monthlyTask": "Generate weekly plan",
+    "reconcileTask": "Reconcile differences",
+    "reviewTask": "Understand returns",
+    "historyDetails": "Version history"
   },
   "CronLastRun": {
     "usual": "Scheduled job: usually daily {time}, run by the host's crontab",
@@ -2054,10 +2084,10 @@
     "dataWindow": {
       "button": "Data window",
       "title": "Data window",
-      "open": "Open",
-      "high": "High",
-      "low": "Low",
-      "close": "Close",
+      "open": "Open price (USD)",
+      "high": "High price (USD)",
+      "low": "Low price (USD)",
+      "close": "Close price (USD)",
       "volume": "Volume",
       "line": "Line",
       "hint": "Move the pointer over the chart",
@@ -2065,8 +2095,9 @@
       "selectedDay": "Selected day",
       "selectedTime": "Time",
       "selectedPeriod": "Period",
-      "latest": "Latest",
-      "collapse": "Collapse data window"
+      "latest": "Latest price (USD)",
+      "collapse": "Collapse data window",
+      "lineValue": "{label} value"
     },
     "templates": {
       "title": "Templates",
@@ -2242,7 +2273,9 @@
       "priceInfo": "Price: Tiingo's daily close (split-adjusted), without distributions.",
       "ratioInfo": "The ratio of the two after-tax total returns, on days both traded, 1.00 on the first visible day; rising = the first is ahead. A relative-strength reading only, not in any review figure.",
       "where": "The withholding rate is set in Profile; distributions in the ledger count as actually paid."
-    }
+    },
+    "moreTools": "More tools",
+    "heldUnavailable": "No verified purchase date for this symbol in this view; showing one year. Reopen from Overview for the holding range."
   },
   "WatchLayers": {
     "sma": {

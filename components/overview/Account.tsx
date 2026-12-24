@@ -47,12 +47,12 @@ function History({ points }: { points: AccountPoint[] }) {
     </figure>;
 }
 
-export default function Account({ totals, names, points }: { totals: LedgerTotals | null; names: string[]; points: AccountPoint[] }) {
+export default function Account({ totals, names, points, asOf }: { totals: LedgerTotals | null; names: string[]; points: AccountPoint[]; asOf?: string | null }) {
     const t = useTranslations('Dashboard');
     if (totals?.totalReturnCents == null || totals.accountValueCents === null) return (
         <section className="card p-5" data-account><h2>{t('assets')}</h2>
             <p className="my-3 text-sm text-faint">{t(totals ? 'totalReturnNoPrice' : 'totalReturnEmpty')}</p>
-            <Link className="underline" href={totals ? '/ledger' : '/profile?tab=data'}>{t(totals ? 'openLedger' : 'import')}</Link>
+            <Link className="underline" href={totals ? '/ledger' : '/profile?tab=broker'}>{t(totals ? 'openLedger' : 'import')}</Link>
         </section>
     );
     const gain = totals.totalReturnCents;
@@ -60,7 +60,7 @@ export default function Account({ totals, names, points }: { totals: LedgerTotal
     const price = gain - net;
     return <section className="card min-w-0 p-5 @container" data-account>
         <div className="grid h-full items-center gap-5 @min-[420px]:grid-cols-[minmax(200px,4fr)_6fr]">
-            <div className="flex h-full min-w-0 flex-col gap-2 text-xs text-faint">
+            <div className="flex h-full min-w-0 flex-col gap-2 text-[13px] text-faint">
                 <Link className="break-words hover:underline" href="/ledger">{t('assets')} · {names.join(' + ')}</Link>
                 <strong className="num break-all text-3xl text-foreground">{formatCents(totals.accountValueCents)}</strong>
                 <span className="mt-3">{t('gain')}</span>
@@ -73,7 +73,7 @@ export default function Account({ totals, names, points }: { totals: LedgerTotal
                     <span style={{ flex: Math.abs(net), background: dist }} />
                 </div>
                 <div className="flex flex-wrap gap-x-2"><span>{t('priceGain')} {signed(price)}</span><span>{t('net')} {signed(net)}</span></div>
-                <span className="mt-auto pt-3">{t('basis', { amount: formatCents(points.at(-1)?.investedCents ?? 0), gross: signed(gain - totals.withholdingCents) })}</span>
+                <span className="mt-auto pt-3">{t('returnBasis', { bought: formatCents(totals.boughtCents), date: asOf ?? '—' })}<br />{t('basis', { amount: formatCents(points.at(-1)?.investedCents ?? 0), gross: signed(gain - totals.withholdingCents) })}</span>
             </div>
             <History points={points} />
         </div>

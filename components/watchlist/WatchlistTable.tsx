@@ -16,6 +16,7 @@ import { useLiveQuoteFeed } from "@/hooks/useLiveQuotes";
 import { useReportFreshness } from "@/components/DataFreshness";
 import { SearchButton } from "@/components/SearchCommand";
 import { formatNumber, formatPrice } from "@/lib/utils";
+import { alertsEnabled } from "@/lib/market-data";
 import { hasFinnhubQuotes } from "@/lib/markets";
 import RemoveFromListButton from "./RemoveFromListButton";
 import type { WatchlistRow } from "@/lib/watchlist-rows";
@@ -122,7 +123,7 @@ export default function WatchlistTable(props: { initialRows: Row[]; dividends?: 
                         <th className="is-num @max-[660px]:hidden">{th('marketCap')}</th>
                         <th className="is-num @max-[700px]:hidden">{th('dividendYield')}</th>
                         <th className="is-num @max-[820px]:hidden">{th('nextExDate')}</th>
-                        <th className={list ? "w-[88px] @max-[560px]:w-12" : "w-[88px] @max-[560px]:w-[120px]"}><span className="sr-only">{th('action')}</span></th>
+                        <th className={list ? "w-[88px] @max-[560px]:w-12" : "w-[88px] @max-[560px]:w-[76px]"}><span className="sr-only">{th('action')}</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -138,9 +139,9 @@ export default function WatchlistTable(props: { initialRows: Row[]; dividends?: 
                                     ) : (
                                         <span className="logo-well is-empty @max-[560px]:hidden">{row.symbol[0]}</span>
                                     )}
-                                    <span className="min-w-0">
-                                        <span dir="auto" className="block max-w-40 truncate font-semibold @min-[900px]:max-w-56 text-foreground group-hover:text-brand-ink transition-colors" title={row.name}>{row.name}</span>
-                                        <span className="mono block truncate text-[12px] text-faint">{row.symbol}</span>
+                                    <span className="flex min-w-0 flex-col">
+                                        <span dir="auto" className="block max-w-40 truncate font-semibold @max-[560px]:order-2 @max-[560px]:text-xs @max-[560px]:font-normal @max-[560px]:text-faint @min-[900px]:max-w-56 text-foreground group-hover:text-brand-ink transition-colors" title={row.name}>{row.name}</span>
+                                        <span className="mono block truncate text-[12px] text-faint @max-[560px]:order-1 @max-[560px]:text-sm @max-[560px]:font-semibold @max-[560px]:text-foreground">{row.symbol}</span>
                                     </span>
                                 </Link>
                                 {/* R21: only on the starred list, where the note is stored */}
@@ -165,14 +166,12 @@ export default function WatchlistTable(props: { initialRows: Row[]; dividends?: 
                                 ) : (
                                 <div className="flex items-center justify-end gap-1">
                                     <AddToListMenu symbol={row.symbol} company={row.name} lists={lists} />
-                                    {hasFinnhubQuotes(row.symbol) ? (
+                                    {alertsEnabled && hasFinnhubQuotes(row.symbol) && (
                                         <CreateAlertModal symbol={row.symbol} currentPrice={row.price} currency={row.currency}>
                                             <button type="button" className="icon-btn" title={t('setAlertLabel', { symbol: row.symbol })} aria-label={t('setAlertLabel', { symbol: row.symbol })}>
                                                 <Bell />
                                             </button>
                                         </CreateAlertModal>
-                                    ) : (
-                                        <span className="icon-btn opacity-40" title={t('alertsUnavailable')}><Bell /></span>
                                     )}
                                     <WatchlistButton
                                         symbol={row.symbol}

@@ -4,7 +4,7 @@ import { addDays } from '@/lib/nyse-calendar';
 export const ranges = ['1y', '3y', 'held'] as const;
 export type Period = typeof ranges[number];
 export type Holding = {
-    symbol: string; fund: boolean; weight: number | null; target: number | null;
+    symbol: string; fund: boolean; weight: number | null; target: number | null; basketWeight?: number | null; firstBuy?: string;
     series: Record<Period, ReturnType<typeof curve>>;
 };
 
@@ -28,5 +28,5 @@ export function curve(points: ChartPoint[], firstBuy: string, period: Period) {
 }
 
 export function watchHref(symbol: string, period: Period) {
-    return `/market?s=${encodeURIComponent(symbol)}&mode=single&range=${period === 'held' ? 'all' : period}&iv=day&line=post`;
+    return `/market?s=${encodeURIComponent(symbol)}&mode=single&range=${period}&iv=day&line=post`;
 }

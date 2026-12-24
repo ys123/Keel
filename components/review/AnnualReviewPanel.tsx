@@ -15,7 +15,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
     const label = (s: Scope) => (s === 'all' ? t('scopes.all') : review?.names?.[s] ?? s);
     const years = review?.years ?? [];
     return (
-        <Panel title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText><TipText>{t('yearReinvestedHelp')}</TipText></>} guide="xirr">
+        <Panel id="annual-review-panel" title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText><TipText>{t('yearReinvestedHelp')}</TipText></>} guide="xirr">
             {years.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('yearNone')}</p> : (
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[960px] text-[13px] tabular-nums" data-annual-review>

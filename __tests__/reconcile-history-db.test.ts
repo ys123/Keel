@@ -45,8 +45,8 @@ describe('three syncs, three reconciliations (B137) and the period-end price che
         ]);
         expect(v.reconcile?.ok).toBe(false);
         expect(v.markGaps.map((g) => [g.symbol, g.mark, g.close, +g.diffPct.toFixed(4)])).toEqual([['VOO', 501.002, 500, 0.2004]]);
-        // imports were written just now, so this month counts as reconciled
-        expect(v.reconciledThisMonth).toBe(true);
+        // Import success is not reconciliation: a mismatching statement never counts.
+        expect(v.reconciledThisMonth).toBe(false);
     });
 
     it('nothing imported and no statement: "not reconciled this month"', async () => {

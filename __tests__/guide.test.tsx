@@ -92,15 +92,16 @@ describe('B185 layout', () => {
         expect(html).toContain(zh.Guide.title);
         const h2 = headingsOf(withoutTitle(DOC)).filter((h) => h.level === 2);
         expect(h2.length).toBe(11);
-        expect(html.match(/data-section-head/g)?.length).toBe(h2.length);
-        for (const h of h2) expect(html).toContain(`id="${h.id}"`);
+        expect(html.match(/data-section-head/g)?.length).toBe(h2.length - 1);
+        for (const h of h2.filter(h => h.id !== "dev")) expect(html).toContain(`id="${h.id}"`);
+        expect(html).not.toContain('id="dev"');
         expect(html).toMatch(/class="data-table guide-table"/);
         expect(html).toContain('data-flow-list');
         expect(html).toContain('data-callout="note"');
         expect(html.match(/data-icon-card/g)?.length).toBe(9);
         expect(html).toContain('data-guide-toc');
         // every h2 and h3 is in the contents and linkable
-        for (const h of headingsOf(withoutTitle(DOC)).filter((x) => x.level <= 3)) expect(html).toContain(`href="#${h.id}"`);
+        for (const h of headingsOf(withoutTitle(DOC)).filter((x) => x.level <= 3 && !/^dev(?:-|$)/.test(x.id))) expect(html).toContain(`href="#${h.id}"`);
         // no raw HTML from the file, and no bold that Markdown failed to parse (CJK next to a link or punctuation)
         expect(html).not.toContain('<!--');
         expect(html.replace(/<[^>]+>/g, '')).not.toContain('**');

@@ -5,7 +5,7 @@ import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { quoteState, type Snapshot } from '@/lib/chart/live';
 import type { WatchFeed } from '@/hooks/useWatchMarket';
 import type { WatchData } from '@/lib/chart/store';
-import { windowStart, type WatchRange } from '@/lib/chart/spec';
+import { watchWindowStart, type WatchRange } from '@/lib/chart/spec';
 import InfoTip from '@/components/ui/info-tip';
 
 // Timestamps are local to the viewer. Session dates and candle keys remain in New York.
@@ -24,7 +24,8 @@ function panelTime(local: Intl.DateTimeFormat, at: number) {
     return local.formatToParts(at).filter(p => ['hour', 'minute', 'second'].includes(p.type)).map(p => p.value).join(':') + ' ET';
 }
 
-const dollars = (x: number) => '$' + x.toFixed(2);
+import { chartPrice } from '@/lib/chart/display-value';
+const dollars = (x: number) => '$' + chartPrice(x);
 const pct = (p: number) => (p > 0 ? '+' : '') + (p * 100).toFixed(2) + '%';
 
 export function QuoteBadge({ feed, symbol, date, blocked }: { feed: WatchFeed; symbol: string; date: string; blocked?: boolean }) {
@@ -78,7 +79,7 @@ export default function WatchQuote({ series, feed, range, intraday, candles, pan
             const q = current[d.symbol];
             const latest = q?.day === clock.day && d.lastDate < clock.day ? q : null;
             const extendedQuote: Snapshot | undefined = extended[d.symbol];
-            const from = windowStart(range, last.date, null);
+            const from = watchWindowStart(range, last.date, d.firstBuy);
             const base = from ? d.points.find(p => p.date >= from) : d.points[0];
             const projected = last.date > d.lastDate;
             const blocked = !!latest && !projected;

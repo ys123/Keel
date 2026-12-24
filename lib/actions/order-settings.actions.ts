@@ -18,7 +18,7 @@ import { buyWeekEnd } from '@/lib/calendar/month';
 import { addDays, currentCycle, cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
 import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type OrderSettings, type Prefill } from '@/lib/order-settings';
 import { portfolioByRole } from '@/lib/portfolio';
-import { legacyImportFilter } from '@/lib/portfolio-rules';
+import { legacyImportFilter, type PortfolioSource } from '@/lib/portfolio-rules';
 
 /** The stored settings, or null when this user has none yet (the browser then migrates its old copy). */
 export async function getOrderSettings(): Promise<OrderSettings | null> {
@@ -56,6 +56,9 @@ export type OrderGuide = {
     placed: boolean;          // step 2: the user said the order is placed
     filled: boolean;          // step 3: a fill of the card's symbol in the ledger that week
     // R39: what the card's two guards need
+    account?: string;
+    source?: PortfolioSource;
+    lastImportAt?: string | null;
     lastImport: string | null; // the last Schwab CSV import, New York date
     importState: ImportState;
     cashCents: number | null; // the ETF Portfolio's cash in the ledger; null with nothing in it
@@ -136,7 +139,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const placed = filled || activity.placed.some(m => m.date === buyDate);
         const lastImport = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
         const imports = etf.source === 'schwab_csv' || (etf.source === 'ibkr_flex' && reinvestmentMode(etf.reinvestmentMode) !== 'cash') ? importState(lastImport, today) : { state: 'ok' as const, days: null };
-        return { cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode), activity, next: cyc?.next };
+        return { account, source: etf.source, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode), activity, next: cyc?.next };
     } catch {
         return { ...empty, failed: true };
     }

@@ -19,6 +19,7 @@ import { getDailyBarsResult } from '@/lib/market/daily-bars';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
 import { formatCents } from '@/lib/ledger/money';
+import { reconciliationCheck } from '@/lib/ledger/reconcile-history';
 import { getLedgerPrices } from '@/lib/ledger/prices';
 import { valueLedger } from '@/lib/ledger/value';
 import { getDividendSnapshots } from '@/lib/actions/dividends.actions';
@@ -36,8 +37,8 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
     const r = view.reconcile;
     return (
         <>
-            {!view.reconciledThisMonth && <p className="px-4 pt-3 text-[13px] font-semibold text-down" data-not-reconciled>{t('notReconciledThisMonth')}</p>}
-            {!r ? <p className="p-4 text-[13px] text-faint">{auto ? t('reconcileHelpIbkr') : t('reconcileHelp')}</p> : (
+            {!view.reconciledThisMonth && <p className="px-4 pt-3 text-[13px] font-medium text-warn" data-not-reconciled>{t('notReconciledThisMonth')}</p>}
+            {!r ? <p className="p-4 text-[13px] text-faint">{auto ? t('reconcileHelpIbkr') : t('reconcileHelp')} <a className="text-brand-ink underline" href={auto ? "/profile?tab=broker#ibkr" : `/profile?tab=broker#statement-${encodeURIComponent(view.account)}`}>{t('dataStatus.goProfile')}</a></p> : (
                 <div className="p-4 text-[13px] tabular-nums">
                     <p className={`mb-2 font-semibold ${r.ok ? 'text-up' : 'text-down'}`}>{r.ok ? t('reconcileOk') : t('reconcileBad')}</p>
                     <table className="w-full">
@@ -132,7 +133,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         const d = (dividends as Record<string, { nextExDate: string | null; nextEstimated: boolean }>)[s];
         return [s, d?.nextExDate ? { date: d.nextExDate, estimated: d.nextEstimated } : null];
     }));
-    const asOf = Object.values(prices.asOf).sort().at(-1) ?? null;
+    const asOf = Object.entries(prices.asOf).filter(([symbol]) => ledgers.some(v => (v.holdings.positions[symbol] ?? 0) !== 0)).map(([, date]) => date).sort()[0] ?? null;
     const localToday = displayDay(new Date(), timeZone);
     const when = (iso: string) => {
         const d = new Date(iso);
@@ -150,7 +151,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         if (v.portfolio.source === 'schwab_csv') return v.lastImport ? { kind: 'imported', at: v.lastImport.at } : { kind: 'neverImported' };
         return { kind: 'manual' };
     };
-    const checkOf = (v: LedgerView): CheckState => (!v.reconciledThisMonth ? 'notReconciled' : v.reconcile && !v.reconcile.ok ? 'reconcileBad' : 'reconciled');
+    const checkOf = (v: LedgerView): CheckState => reconciliationCheck(v.reconcile, v.reconciledThisMonth);
     const inputs: PortfolioInput[] = ledgers.map((v, index) => ({
         id: v.account, name: v.portfolio.name, source: v.portfolio.source, role: v.portfolio.role, index,
         entries: v.entries.map((e) => ({ ...e, type: e.kind === 'cash_flow' ? e.type : undefined })),
@@ -181,7 +182,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     const recordPanels = (v: LedgerView, audit: Awaited<ReturnType<typeof getEntryAudit>>, stockAudit: Awaited<ReturnType<typeof getEntryAudit>> | null) => (
         <>
             <Panel title={t('entriesTitle')} sub={t('entriesSub', { count: v.entries.length })}>
-                <EntryList entries={v.entries} marks={marks} />
+                <EntryList entries={v.entries} marks={marks} portfolioName={v.portfolio.name} />
             </Panel>
             <div className="grid items-start gap-3 xl:grid-cols-2">
                 <Panel title={t('audit.title')} info={<><TipText>{t('audit.sub')}</TipText><TipText>{t('audit.note')}</TipText></>} guide="entry-audit">
@@ -224,18 +225,18 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         <AccountCard key={id ?? 'all'} id={id} href={href}>
             <span className="flex items-start justify-between gap-3">
                 <span className="min-w-0"><b className="block truncate text-[15px]">{view.name}</b><span className="text-[12px] text-faint">{subTitle}</span></span>
-                <span className="num text-[22px] font-bold leading-none" data-card-value>{money(view.valueCents)}</span>
+                <span className="num text-[22px] font-bold leading-none whitespace-nowrap" data-card-value>{money(view.valueCents)}</span>
             </span>
-            <span className="grid grid-cols-[1.4fr_1fr_1fr_0.6fr] gap-2 border-t border-line pt-2.5 text-[12.5px]">
-                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.totalReturn')}</span><b className={tone(view.totalReturnCents)}>{signed(view.totalReturnCents)}</b>{view.totalReturnPct !== null && <small className={`ms-1 ${tone(view.totalReturnCents)}`}>{`${view.totalReturnPct > 0 ? '+' : view.totalReturnPct < 0 ? '−' : ''}${Math.abs(view.totalReturnPct).toFixed(1)}%`}</small>}</span>
-                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('totals.cash')}</span><b data-card-cash>{formatCents(view.cashCents)}</b></span>
-                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.thisMonth')}</span><b className={tone(view.monthCents)}>{signed(view.monthCents)}</b></span>
+            <span className="grid grid-cols-2 @min-[490px]:grid-cols-[1.4fr_1fr_1fr_0.6fr] gap-2 border-t border-line pt-2.5 text-[12.5px]">
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.totalReturn')}</span><b className={`whitespace-nowrap ${tone(view.totalReturnCents)}`}>{signed(view.totalReturnCents)}</b>{view.totalReturnPct !== null && <small className={`block whitespace-nowrap ${tone(view.totalReturnCents)}`}>{`${view.totalReturnPct > 0 ? '+' : view.totalReturnPct < 0 ? '−' : ''}${Math.abs(view.totalReturnPct).toFixed(2)}%`}</small>}</span>
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('totals.cash')}</span><b className="whitespace-nowrap" data-card-cash>{formatCents(view.cashCents)}</b></span>
+                <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.thisMonth')}</span><b className={`whitespace-nowrap ${tone(view.monthCents)}`}>{signed(view.monthCents)}</b></span>
                 <span className="min-w-0"><span className="block text-[11.5px] text-faint">{t('dash.holdingsCount')}</span><b>{t('dash.count', { count: view.holdingsCount })}</b></span>
             </span>
-            <span className="flex items-center justify-between gap-3">
+            <span className="flex flex-wrap items-center justify-between gap-2">
                 <span className={`flex min-w-0 items-center gap-1.5 text-[12px] ${status.ok ? 'text-faint' : 'text-warn'}`} data-card-status>
                     <i className="size-1.5 shrink-0 rounded-full" style={{ background: status.ok ? 'var(--up)' : 'var(--warn)' }} />
-                    <span className="truncate">{status.text}</span>
+                    <span className="break-words">{status.text}</span>
                 </span>
                 <Sparkline values={view.spark} color={index === null ? 'var(--brand)' : colorsOf(index)[0]} width={110} height={24} />
             </span>
@@ -247,6 +248,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         <AccountSwitchProvider initial={selected?.account ?? null} ids={ledgers.map((v) => v.account)}>
         <div className="flex flex-col gap-3">
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
+            {pendingChecks > 0 && <p className="text-sm text-warn" data-pending-checks>{t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks })}</p>}
             {!single && ledgers.length > 0 && (
                 <nav className="flex items-stretch gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">
                     {card('/ledger', null, allView, t('dash.allSub'), { text: pendingChecks ? t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks }) : t('dash.allStatusOk', { count: ledgers.length }), ok: pendingChecks === 0 }, null)}

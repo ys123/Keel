@@ -71,10 +71,15 @@ const TabBar = ({ onMenu }: { onMenu: () => void }) => {
     }, [tabs]);
 
     useLayoutEffect(() => {
-        const el = tabRefs.current.get(pathname);
-        if (!el) return setGlider(null);
-        setGlider({ x: el.offsetLeft - 11, w: el.offsetWidth + 22 });
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const show = () => {
+            const el = tabRefs.current.get(pathname);
+            if (!el) { setGlider(null); return; }
+            setGlider({ x: el.offsetLeft - 11, w: el.offsetWidth + 22 });
+            el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        };
+        show();
+        window.addEventListener('resize', show);
+        return () => window.removeEventListener('resize', show);
     }, [pathname, tabs]);
 
     const tabLabel = (path: string) => stockSymbol(path) ?? (PAGE_LABELS[path] ? t(`pages.${PAGE_LABELS[path]}`) : null);

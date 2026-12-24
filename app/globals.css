@@ -418,9 +418,7 @@
         min-width: 0;
         padding: var(--shell-pad);
         border-radius: calc(var(--inner-r) + var(--shell-pad));
-        background:
-            repeating-linear-gradient(-45deg, oklch(0.4 0.01 95 / 0.22) 0 1px, transparent 1px 5px),
-            var(--frame);
+        background: var(--frame);
         box-shadow: 0 0 0 1px oklch(1 0 0 / 0.035), 0 6px 18px oklch(0 0 0 / 0.22);
     }
 
@@ -439,7 +437,7 @@
         padding: 10px 12px 9px;
     }
     .section-title {
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 700;
         letter-spacing: -0.02em;
         color: var(--text);

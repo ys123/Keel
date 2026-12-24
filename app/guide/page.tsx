@@ -28,7 +28,14 @@ export default async function GuidePage() {
         readGuide(),
         getTiingoCredentials().catch(() => null),
     ]);
-    const markdown = withoutTitle(raw);
+    const body = withoutTitle(raw).replace(/^> 注意：这份文档[^\n]*\n/m, '');
+    // Keep the maintenance notes in the repository, not in the end-user guide.
+    const markdown = body.replace(/^## .*\{#dev\}[^\n]*\n[\s\S]*?(?=^## .*\{#decisions\})/m, '');
+    const historyStart = markdown.indexOf('## 第 9 部分');
+    const afterHistory = markdown.indexOf('## 第 10 部分');
+    const mainText = historyStart >= 0 && afterHistory > historyStart ? markdown.slice(0, historyStart) : markdown;
+    const history = historyStart >= 0 && afterHistory > historyStart ? markdown.slice(historyStart, afterHistory) : '';
+    const tail = history ? markdown.slice(afterHistory) : '';
     const headings = headingsOf(markdown);
     const updated = updatedOf(raw);
     const plan = tiingo?.key ? (tiingo.plan === 'power' ? 'Power' : 'Starter') : '—';
@@ -49,13 +56,19 @@ export default async function GuidePage() {
                 </PageHero>
                 {locale === 'en' && <p className="mt-4 text-[14px] text-faint" data-guide-en-note>{t('enNote')}</p>}
 
+                <nav aria-label={t('taskLinks')} className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {([['flow-first', 'firstTask'], ['flow-month', 'monthlyTask'], ['reconcile', 'reconcileTask'], ['total-return', 'reviewTask']] as const).map(([id, key]) =>
+                        <a key={id} href={`#${id}`} className="card border border-line p-3 text-sm text-brand-ink hover:border-brand">{t(key)}</a>)}
+                </nav>
                 <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_230px]">
                     <details className="card p-4 lg:hidden" data-guide-toc-mobile>
                         <summary className="cursor-pointer text-[14px] font-semibold">{t('toc')}</summary>
                         <div className="mt-3"><GuideToc headings={headings.filter((h) => h.level === 2)} label={t('toc')} /></div>
                     </details>
                     <article className="min-w-0 max-w-[820px]">
-                        <GuideMarkdown markdown={markdown} />
+                        <GuideMarkdown markdown={mainText} />
+                        {history && <details className="card my-4 p-4" ><summary className="cursor-pointer font-semibold">{t('historyDetails')}</summary><GuideMarkdown markdown={history} /></details>}
+                        {tail && <GuideMarkdown markdown={tail} />}
                     </article>
                     <aside className="hidden lg:block">
                         <div className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto pe-1">
