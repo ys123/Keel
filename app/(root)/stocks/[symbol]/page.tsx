@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { usSymbolExists } from "@/lib/actions/finnhub.actions";
 import { LineChart } from "lucide-react";
 import { getTranslations } from "next-intl/server";
@@ -27,7 +27,7 @@ import StockPlanPanel from '@/components/stocks/StockPlanPanel';
 import { getStockPanel } from '@/lib/actions/stock-plan.actions';
 import { getChartData, getPlanStatus, getStockLimit } from '@/lib/actions/chart.actions';
 import { readWatchData } from '@/lib/chart/store';
-import { requireUserIdForRead } from '@/lib/better-auth/auth';
+import { getAuthoritativeSession, requireUserIdForRead } from '@/lib/better-auth/auth';
 import { resolveView, type ChartView } from '@/lib/chart/view';
 import { getBaseRates } from '@/lib/market/base-rates';
 
@@ -199,6 +199,8 @@ export async function generateMetadata({ params }: { params: Promise<{ symbol: s
 // The stock page holds only what a buy decision needs: the header with the live price, the chart (decision view for a
 // symbol in the plan, watch view otherwise; R29), dividends, and the fund's holdings or the company's income statement. No technical indicators, sentiment or scored news.
 export default async function StockDetails({ params, searchParams }: StockDetailsPageProps) {
+    // Page and layout render concurrently. Authenticate before starting any provider lookup.
+    if (!(await getAuthoritativeSession())?.user) redirect('/sign-in');
     const { symbol: rawSymbol } = await params;
     const requested = (await searchParams)?.view;
     const symbol = decodeURIComponent(rawSymbol).toUpperCase();

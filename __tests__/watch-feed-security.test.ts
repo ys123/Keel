@@ -5,10 +5,10 @@ import { parseTiingoWsMessage } from '@/lib/tiingo-ws';
 import type { StreamPrice } from '@/lib/market/tiingo-stream';
 
 const stubs = vi.hoisted(() => ({
-    getSession: vi.fn(), getApiKey: vi.fn(), isRateLimited: vi.fn(), getLiveQuotes: vi.fn(),
+    getAuthoritativeSession: vi.fn(), getApiKey: vi.fn(), isRateLimited: vi.fn(), getLiveQuotes: vi.fn(),
     listenToTiingo: vi.fn(), stop: vi.fn(),
 }));
-vi.mock('@/lib/better-auth/auth', () => ({ getSession: stubs.getSession }));
+vi.mock('@/lib/better-auth/auth', () => ({ getAuthoritativeSession: stubs.getAuthoritativeSession }));
 vi.mock('@/lib/secrets/api-keys', () => ({ getApiKey: stubs.getApiKey }));
 vi.mock('@/lib/rate-limit', () => ({ isRateLimited: stubs.isRateLimited }));
 vi.mock('@/lib/actions/finnhub.actions', () => ({ getLiveQuotes: stubs.getLiveQuotes }));
@@ -20,7 +20,7 @@ const request = (symbols = 'QQQI', signal?: AbortSignal) =>
 describe('watch stream boundary', () => {
     beforeEach(() => {
         vi.useFakeTimers();
-        stubs.getSession.mockResolvedValue({ user: { id: 'viewer' } });
+        stubs.getAuthoritativeSession.mockResolvedValue({ user: { id: 'viewer' } });
         stubs.getApiKey.mockResolvedValue('test-only-sentinel');
         stubs.isRateLimited.mockResolvedValue(false);
         stubs.getLiveQuotes.mockResolvedValue({ QQQI: { pc: 50 } });
@@ -32,7 +32,7 @@ describe('watch stream boundary', () => {
         vi.resetAllMocks();
     });
     it('requires a user before reading credentials or prices', async () => {
-        stubs.getSession.mockResolvedValue(null);
+        stubs.getAuthoritativeSession.mockResolvedValue(null);
         expect((await GET(request())).status).toBe(401);
         expect(stubs.getApiKey).not.toHaveBeenCalled();
         expect(stubs.getLiveQuotes).not.toHaveBeenCalled();

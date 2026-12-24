@@ -12,7 +12,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
 // 2026-12-16 the user asked for the palette's original search back: a server action, as upstream had it (it had
 // moved to /api/background in #113 and broke with that route's origin check, test report BUG-03).
-import { searchStocksForPalette } from '@/lib/actions/finnhub.actions';
+import { searchStocksForPalette } from '@/lib/actions/search.actions';
 
 const OPEN_SEARCH_EVENT = 'open-search';
 

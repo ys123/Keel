@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/better-auth/auth";
+import { getAuthoritativeSession } from "@/lib/better-auth/auth";
 import { getWatchlistData } from "@/lib/actions/finnhub.actions";
 import { isRateLimited } from "@/lib/rate-limit";
 import { MAX_LIST_SYMBOLS } from "@/lib/watchlist-lists";
@@ -11,7 +11,7 @@ const SYMBOL_PATTERN = /^[A-Z0-9.:\-]{1,20}$/;
 // R65: quotes, names, logos and market caps for the watchlist rows on screen, asked for by the browser after the rows
 // (from the database) are already shown. Same shared Finnhub cache as the page used to wait for; signed-in only, capped.
 export async function GET(req: NextRequest) {
-    const session = await getSession();
+    const session = await getAuthoritativeSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const symbols = [...new Set(

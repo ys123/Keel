@@ -68,7 +68,7 @@ describe('BUG-03: search', () => {
     });
     it('the palette uses the original search server action and shows a failure apart from "no match"', () => {
         const src = readFileSync('components/SearchCommand.tsx', 'utf8');
-        expect(src).toContain("import { searchStocksForPalette } from '@/lib/actions/finnhub.actions'");
+        expect(src).toContain("import { searchStocksForPalette } from '@/lib/actions/search.actions'");
         expect(src).toContain('data-search-failed');
     });
 });

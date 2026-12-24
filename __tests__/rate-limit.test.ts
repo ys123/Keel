@@ -1,36 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db';
 
-type Counter = { count: number; expiresAt: Date };
-
-// The two counter queries isRateLimited makes, over a Map instead of MongoDB
-const counters = new Map<string, Counter>();
-const collection = {
-    createIndex: async () => 'expiresAt_1',
-    findOneAndUpdate: async (
-        filter: { _id: string; expiresAt: { $gt: Date } },
-        update: { $inc: { count: number } },
-    ) => {
-        const counter = counters.get(filter._id);
-        if (!counter || counter.expiresAt <= filter.expiresAt.$gt) return null;
-        counter.count += update.$inc.count;
-        return { _id: filter._id, ...counter };
-    },
-    updateOne: async (filter: { _id: string }, update: { $set: Counter }) => {
-        counters.set(filter._id, { ...update.$set });
-    },
-};
-
-vi.mock('@/database/mongoose', () => ({
-    connectToDatabase: async () => ({ connection: { db: { collection: () => collection } } }),
-    isWorkersRuntime: () => false,
-}));
+vi.mock('@/database/mongoose', async () => (await import('./helpers/memory-db')).mongooseModuleMock());
+beforeAll(startMemoryDb, 120_000);
+afterAll(stopMemoryDb);
 
 let requestHeaders = new Headers();
 vi.mock('next/headers', () => ({
     headers: async () => requestHeaders,
 }));
 
-import { NO_IP_BUDGET_FACTOR, clientIp, isClientRateLimited, signUpLimitPerIp } from '@/lib/rate-limit';
+import { NO_IP_BUDGET_FACTOR, clientIp, isRateLimited, isClientRateLimited, signUpLimitPerIp } from '@/lib/rate-limit';
 
 const attempts = async (n: number) => {
     const results: boolean[] = [];
@@ -39,9 +19,32 @@ const attempts = async (n: number) => {
 };
 
 describe('rate-limit', () => {
-    beforeEach(() => {
-        counters.clear();
+    beforeEach(async () => {
+        vi.stubEnv('KEEL_TRUST_PROXY', 'true');
+        vi.stubEnv('VERCEL', '');
+        await clearMemoryDb();
         requestHeaders = new Headers();
+    });
+
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('ignores forwarding headers on direct self-hosted deployments', async () => {
+        vi.stubEnv('KEEL_TRUST_PROXY', '');
+        requestHeaders = new Headers({ 'x-forwarded-for': '203.0.113.10', 'x-real-ip': '198.51.100.7' });
+        expect(await clientIp()).toBeNull();
+        vi.stubEnv('VERCEL', '1');
+        expect(await clientIp()).toBe('203.0.113.10');
+    });
+
+    it('counts concurrent first attempts atomically and resets an expired window', async () => {
+        const hit = () => isRateLimited('audit:shared', 10, 600);
+        const results = await Promise.all(Array.from({ length: 16 }, hit));
+        expect(results.filter(Boolean)).toHaveLength(6);
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(Date.now() + 601_000);
+            expect(await hit()).toBe(false);
+        } finally { vi.useRealTimers(); }
     });
 
     it('reports no client address when no header names one', async () => {
@@ -61,7 +64,7 @@ describe('rate-limit', () => {
         requestHeaders = new Headers({ 'x-forwarded-for': '203.0.113.10:51234' });
         expect(await clientIp()).toBeNull();
         requestHeaders = new Headers({ 'x-forwarded-for': 'junk', 'x-real-ip': '198.51.100.7' });
-        expect(await clientIp()).toBe('198.51.100.7');
+        expect(await clientIp()).toBeNull();
     });
 
     it('does not give junk addresses a fresh budget each', async () => {
@@ -78,7 +81,6 @@ describe('rate-limit', () => {
         expect(signUpLimitPerIp()).toBe(5);
         vi.stubEnv('VERCEL', '');
         expect(signUpLimitPerIp()).toBe(30);
-        vi.unstubAllEnvs();
     });
 
     it('limits a known client after its own budget', async () => {

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getSession } from "@/lib/better-auth/auth";
+import { getAuthoritativeSession } from "@/lib/better-auth/auth";
 import { BACKGROUND, isBackgroundName } from "@/lib/background/registry";
 import { fromWire, toWire } from "@/lib/background/wire";
 import { isSameOrigin } from "@/lib/http/same-origin";
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
         console.warn(`[background] refused cross-origin call from ${req.headers.get("origin")} (host ${req.headers.get("host")})`);
         return fail(403, "cross_origin");
     }
-    const session = await getSession();
+    const session = await getAuthoritativeSession();
     if (!session?.user) return fail(401, "signed_out");
     const text = await req.text();
     if (text.length > MAX_BODY) return fail(413, "too_large");

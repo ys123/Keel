@@ -1,5 +1,6 @@
 'use server';
 
+import { isAPIError } from 'better-auth/api';
 import { auth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
 import { isClientRateLimited, isRateLimited, signUpLimitPerIp } from "@/lib/rate-limit";
@@ -28,9 +29,8 @@ export const signUpWithEmail = async ({ email, password, fullName }: SignUpFormD
 
 export const signInWithEmail = async ({ email, password }: SignInFormData) => {
     const t = await getTranslations('Errors');
-    // Per IP against credential stuffing, per account against guessing one password from many IPs
-    if (await isClientRateLimited('sign-in', 20, 10 * 60)
-        || await isRateLimited(`sign-in:email:${String(email).trim().toLowerCase()}`, 10, 10 * 60)) {
+    // The per-account and instance limits live in Better Auth's shared sign-in hook.
+    if (await isClientRateLimited('sign-in', 20, 10 * 60)) {
         return { success: false, error: t('tooManyAttempts') };
     }
     try {
@@ -58,7 +58,9 @@ export const signInWithEmail = async ({ email, password }: SignInFormData) => {
         // Not the response: it carries the session token, which belongs only in the httpOnly cookie
         return { success: true }
     } catch (e) {
-        console.log('Sign in failed', e)
+        if (isAPIError(e) && e.statusCode === 429) {
+            return { success: false, error: t('tooManyAttempts') };
+        }
         return { success: false, error: t('signInFailed') }
     }
 }

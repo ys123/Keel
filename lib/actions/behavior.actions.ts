@@ -34,7 +34,7 @@ function isRepeat(userId: string, path: string, now = Date.now()): boolean {
 // One server-side row per signed-in page load, sent by the app shell on each navigation. Nothing leaves the server.
 export async function recordPageView(path: string): Promise<void> {
     try {
-        const userId = await requireUserIdForRead();
+        const userId = await requireUserId();
         const clean = String(path ?? '').split('?')[0];
         if (!PATH.test(clean)) return;
         if (isRepeat(userId, clean)) return;
