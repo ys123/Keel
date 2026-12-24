@@ -51,7 +51,7 @@ async function Alerts() {
     const [alerts, t] = await Promise.all([getUserAlerts(), getTranslations('WatchlistPage')]);
     const activeAlerts = alerts.filter((a: { triggered?: boolean }) => !a.triggered).length;
     return (
-        <Panel title={t('alertsTitle')} sub={alertsEnabled ? t('alertsSubActive', { count: activeAlerts }) : t('alertsSubPaused')} className="self-start">
+        <Panel id="alerts" title={t('alertsTitle')} sub={alertsEnabled ? t('alertsSubActive', { count: activeAlerts }) : t('alertsSubPaused')} className="self-start">
             <AlertsPanel alerts={alerts} />
         </Panel>
     );
@@ -98,6 +98,7 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
                 <SearchButton className="btn btn-primary"><Plus /> {t('addSymbol')}</SearchButton>
             </header>
 
+            {!alertsEnabled && <a className="text-[13px] text-faint underline xl:hidden" href="#alerts">{t('alertsSubPaused')}</a>}
             {/* R52: the list switch is the header of the symbol table (one block), then alerts */}
             <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
                 <div className="flex min-w-0 flex-col gap-3">
@@ -123,7 +124,7 @@ export default async function WatchlistPage({ searchParams }: { searchParams: Pr
                     </Panel>
                 </div>
 
-                <Suspense fallback={<Panel title={t('alertsTitle')} className="self-start"><RowsSkeleton rows={2} /></Panel>}>
+                <Suspense fallback={<Panel id="alerts" title={t('alertsTitle')} className="self-start"><RowsSkeleton rows={2} /></Panel>}>
                     <Alerts />
                 </Suspense>
             </div>

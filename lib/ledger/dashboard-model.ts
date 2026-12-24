@@ -63,6 +63,7 @@ export type DashboardView = {
     asOf: string | null;                // the close the value uses
     valueCents: number | null;
     cashCents: number;
+    boughtCents: number;               // cumulative buys including fees
     investedCents: number;              // net deposits
     totalReturnCents: number | null;
     totalReturnPct: number | null;
@@ -149,6 +150,7 @@ export function buildView(opts: {
         cashCents: list.reduce((s, p) => s + p.value.cashCents, 0),
         investedCents: list.reduce((s, p) => s + p.value.depositsCents, 0),
         totalReturnCents,
+        boughtCents: bought,
         totalReturnPct: totalReturnCents !== null && bought > 0 ? (totalReturnCents / bought) * 100 : null,
         monthCents,
         dividendsNetCents: list.reduce((s, p) => s + p.value.totals.distributionsNetCents, 0),

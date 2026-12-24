@@ -8,7 +8,7 @@ import { ColumnBars, CostValueBar, Donut, MonthCells, ReturnBar, Ring, Sparkline
 import ValueVsInvested from '@/components/ledger/ValueVsInvested';
 
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${formatCents(Math.abs(n))}`;
-const pct = (n: number | null, d = 1) => (n === null ? '' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(d)}%`);
+const pct = (n: number | null, d = 2) => (n === null ? '' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(d)}%`);
 const tone = (n: number | null) => (!n ? '' : n > 0 ? 'text-up' : 'text-down');
 const whole = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
 
@@ -59,11 +59,11 @@ export default async function LedgerDashboard({ view, profileHref }: { view: Das
                 <Panel title={t('dash.totalsTitle')} info={<><TipText>{t('dash.totalsInfo')}</TipText><TipText>{t('value.closeNote')}</TipText></>} guide="ledger" bodyClassName="h-full">
                     <div className="@container flex flex-col gap-5 p-4" data-totals><div className="flex flex-col gap-5 @min-[600px]:flex-row @min-[600px]:items-center">
                         <div className="min-w-0 flex-1">
-                            <p className="text-[12px] text-faint">{v.asOf ? t('dash.assetsAsOf', { date: v.asOf.slice(5) }) : t('dash.assets')}</p>
+                            <p className="text-[12px] text-faint">{v.asOf ? t('dash.assetsAsOf', { date: v.asOf }) : t('dash.assets')}</p>
                             <p className="num text-[32px] font-bold leading-tight tracking-tight" data-total-value>{v.valueCents === null ? '—' : formatCents(v.valueCents)}</p>
                             <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-[12px]">
                                 <div><dt className="text-faint">{t('dash.invested')}</dt><dd className="num text-[16px] font-semibold text-foreground">{formatCents(v.investedCents)}</dd></div>
-                                <div><dt className="text-faint">{t('dash.totalReturn')}</dt><dd className={`num text-[16px] font-semibold ${tone(v.totalReturnCents)}`}>{v.totalReturnCents === null ? '—' : `${signed(v.totalReturnCents)} · ${pct(v.totalReturnPct)}`}</dd></div>
+                                <div><dt className="text-faint">{t('dash.totalReturn')}</dt><dd className={`num text-[16px] font-semibold ${tone(v.totalReturnCents)}`}>{v.totalReturnCents === null ? '—' : `${signed(v.totalReturnCents)} · ${pct(v.totalReturnPct)}`}</dd><p className="text-xs text-faint">{t('dash.returnBasis', { bought: formatCents(v.boughtCents) })}</p></div>
                                 <div><dt className="text-faint">{t('dash.thisMonth')}</dt><dd className={`num text-[16px] font-semibold ${tone(v.monthCents)}`}>{v.monthCents === null ? '—' : signed(v.monthCents)}</dd></div>
                                 <div><dt className="text-faint">{t('dash.dividends')}</dt><dd className="num text-[16px] font-semibold text-foreground">{formatCents(v.dividendsNetCents)}</dd></div>
                             </dl>

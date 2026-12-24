@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { alertsEnabled } from "@/lib/market-data";
 import { Bell, CalendarClock, Gauge, Landmark, MoveVertical } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import WatchlistButton from "@/components/WatchlistButton";
@@ -91,9 +93,12 @@ export default async function StockHeader({ symbol }: { symbol: string }) {
 
                 <div className="flex flex-wrap items-center gap-2">
                     <WatchlistButton symbol={symbol} company={company} isInWatchlist={isInWatchlist} />
-                    <CreateAlertModal symbol={symbol} currentPrice={quote?.c} currency={currency}>
+                    {alertsEnabled ? <CreateAlertModal symbol={symbol} currentPrice={quote?.c} currency={currency}>
                         <button type="button" className="btn btn-primary"><Bell /> {t('setAlert')}</button>
-                    </CreateAlertModal>
+                    </CreateAlertModal> : <>
+                        <Link className="btn btn-primary" href={`/market?s=${encodeURIComponent(symbol)}&mode=single`}>{t('viewChart')}</Link>
+                        <Link href="/watchlist#alerts" className="text-xs text-faint underline">{t('alertsPaused')}</Link>
+                    </>}
                 </div>
             </div>
 

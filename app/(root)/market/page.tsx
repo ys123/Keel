@@ -8,6 +8,7 @@ import MarketSearch from "@/components/market/MarketSearch";
 import RecoveryPrompt from "@/components/market/RecoveryPrompt";
 import { getMarketState } from "@/lib/actions/behavior.actions";
 import { readWatchData, type WatchData } from "@/lib/chart/store";
+import { readHoldingStart } from '@/lib/chart/holding-start';
 import { requireUserIdForRead } from "@/lib/better-auth/auth";
 import { readLayerFundamentals, readLayerRefs, readWatchLayout, readWatchTemplates } from "@/lib/chart/watch-layout-store";
 import { readDrawings } from "@/lib/chart/drawings-store";
@@ -33,7 +34,11 @@ async function Workspace({ defaults, noData, query }: { defaults: string[]; noDa
     ]);
     const [main, ...peers] = series.length ? series : single ? [single] : [];
     const [drawings, templates, fundamentals] = main ? await Promise.all([readDrawings(userId, (single ?? main).symbol), readWatchTemplates(userId), readLayerFundamentals(layout, single ?? main)]) : [[], [], null];
-    return main ? <WatchWorkspace context="market" data={main} peers={peers} singleData={single} layout={layout} refs={refs} drawings={drawings} templates={templates} fundamentals={fundamentals} persist={!fromUrl} gridPage={page ?? undefined} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
+    const selected = single ?? series.find(d => d.symbol === layout.symbol) ?? main;
+    const selectedData = selected && layout.mode === 'single'
+        ? { ...selected, firstBuy: await readHoldingStart(userId, selected.symbol).catch(() => null) }
+        : single;
+    return main ? <WatchWorkspace context="market" data={main} peers={peers} singleData={selectedData} layout={layout} refs={refs} drawings={drawings} templates={templates} fundamentals={fundamentals} persist={!fromUrl} gridPage={page ?? undefined} /> : <p className="p-6 text-[13px] text-faint">{noData}</p>;
 }
 
 // R30/R68: the watch page. A symbol search (focused and empty: the last eight symbols opened, R80), and

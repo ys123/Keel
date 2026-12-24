@@ -14,7 +14,7 @@ export type DataWindowPoint = {
 };
 export type DataWindowControls = { quote: ReactNode; onClose: () => void };
 
-const n2 = (v: number | null) => v === null ? '—' : (v >= 1000 ? v.toFixed(0) : v.toFixed(2));
+import { chartPrice as n2 } from '@/lib/chart/display-value';
 
 // A container breakpoint also works with the app sidebar open or the chart in full screen.
 // Keep the chart mounted when the data window opens or closes.
@@ -48,6 +48,9 @@ export default function DataWindow({ time, point, outs, settings, lineLabel, per
                     <Minus className="size-4" aria-hidden />
                 </button>}
             </div>
+            {point && time && <p className="flex flex-wrap items-baseline gap-x-2 border-b border-line py-2 text-[12px] @min-[680px]:hidden" data-mobile-selected>
+                <span className="text-faint">{label} · {time.replace('T', ' ')}</span><b>{t(point.provisional ? 'latest' : 'close')} {n2(point.close)}</b>
+            </p>}
             {controls?.quote}
             {!time || !point ? <p className="pt-3 text-muted-foreground">{t('hint')}</p> : (
                 <>
@@ -61,7 +64,7 @@ export default function DataWindow({ time, point, outs, settings, lineLabel, per
                         <dt>{t('low')}</dt><dd data-dw="low">{n2(point.low)}</dd>
                         <dt>{point.provisional ? t('latest') : t('close')}</dt><dd data-dw="close">{n2(point.close)}</dd>
                         {typeof point.volume === 'number' && point.volume > 0 && <><dt>{t('volume')}</dt><dd data-dw="volume">{formatLayerValue(point.volume, 'vol')}</dd></>}
-                        {point.line !== null && <><dt className="truncate" title={lineLabel}>{t('line')}</dt><dd data-dw="line">{n2(point.line)}</dd></>}
+                        {point.line !== null && <><dt className="break-words" title={lineLabel}>{t('lineValue', { label: lineLabel })}</dt><dd data-dw="line">{n2(point.line)}</dd></>}
                     </dl>
                     {outs.map((o) => {
                         const s = byUid.get(o.uid);

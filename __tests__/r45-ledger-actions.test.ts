@@ -15,7 +15,9 @@ import {
     addManualCashFlow, addManualFill, deleteActionRule, deleteManualEntry, getLedger, getLedgerSummary, importSchwabCsv,
     saveStatement, setActionRule,
 } from '@/lib/actions/ledger.actions';
-import { writeImport } from '@/lib/ledger/store';
+import { readHoldingStart } from '@/lib/chart/holding-start';
+import { nowInNewYork, addDays } from '@/lib/nyse-calendar';
+import { writeImport, writeStatement } from '@/lib/ledger/store';
 import { parseSchwabCsv } from '@/lib/ledger/schwab-csv';
 
 const SAMPLE = readFileSync(`${__dirname}/fixtures/schwab-history-synthetic.csv`, 'utf8');
@@ -64,6 +66,13 @@ describe('Schwab CSV import', () => {
 });
 
 describe('manual entries', () => {
+    it('the holding range only reads a first buy belonging to the authenticated user', async () => {
+        const date = addDays(nowInNewYork().date, -2);
+        expect(await addManualFill({ date, symbol: 'VOO', qty: 2, price: 100, fees: '' })).toEqual({ ok: true });
+        expect(await readHoldingStart('user-a', 'VOO')).toBe(date);
+        expect(await readHoldingStart('user-b', 'VOO')).toBeNull();
+        expect(await readHoldingStart('user-a', 'QQQ')).toBeNull();
+    });
     it('a buy is booked as negative cash with fees; a sell needs a reason', async () => {
         expect(await addManualFill({ date: '2026-12-01', symbol: 'qqqi', qty: 2, price: 50, fees: '1.00' })).toEqual({ ok: true });
         expect(await addManualFill({ date: '2026-12-02', symbol: 'QQQI', qty: -1, price: 51, fees: '' })).toEqual({ ok: false, error: 'invalid' });
@@ -98,6 +107,7 @@ describe('manual entries', () => {
         await importSchwabCsv('history.csv', SAMPLE);
         const imported = (await getLedger('schwab')).entries.find((e) => e.source === 'schwab_csv')!;
         expect(await deleteManualEntry(imported.kind, imported.id)).toEqual({ ok: false, error: 'notFound' });
+        expect(await deleteManualEntry('invalid' as 'cash_flow', dist.id)).toEqual({ ok: false, error: 'notFound' });
         expect(await deleteManualEntry('cash_flow', 'not-an-id')).toEqual({ ok: false, error: 'notFound' });
         user = 'user-b';
         expect(await deleteManualEntry('cash_flow', dist.id)).toEqual({ ok: false, error: 'notFound' });
@@ -108,6 +118,23 @@ describe('manual entries', () => {
 });
 
 describe('statements and reconciliation', () => {
+    it('import alone and a failed, old or current matching statement are not interchangeable', async () => {
+        const today = nowInNewYork().date;
+        const account = (await getLedger('schwab')).account;
+        // synthetic statement with zero activity: no time-sensitive fixture requirements
+        await writeImport('user-a', { account, source: 'schwab_csv', fileName: 'empty.csv', text: '', rows: [], warnings: [] });
+        let view = await getLedger('schwab');
+        expect(view.reconciledThisMonth).toBe(false);
+        expect(view.reconcile).toBeNull();
+        await writeStatement('user-a', account, 'manual', { asOf: addDays(today.slice(0, 7) + '-01', -1), positions: {}, cashCents: 0 });
+        view = await getLedger('schwab');
+        expect(view.reconcile?.ok).toBe(true);
+        expect(view.reconciledThisMonth).toBe(false);
+        await writeStatement('user-a', account, 'manual', { asOf: today, positions: {}, cashCents: 100 });
+        expect((await getLedger('schwab')).reconciledThisMonth).toBe(false);
+        await writeStatement('user-a', account, 'manual', { asOf: today, positions: {}, cashCents: 0 });
+        expect((await getLedger('schwab')).reconciledThisMonth).toBe(true);
+    });
     it('a matching statement reconciles; a wrong one does not; the Profile summary follows the latest', async () => {
         await importSchwabCsv('history.csv', SAMPLE);
         expect(await saveStatement({ asOf: '2026-11-30', cash: '6.54', positions: [{ symbol: 'qqqi', qty: '11.77' }] })).toEqual({ ok: true });

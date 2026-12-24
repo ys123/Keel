@@ -39,6 +39,19 @@ export function ProfileTabBar({ tabs = PROFILE_TABS }: { tabs?: readonly Profile
     const t = useTranslations('ProfileTabs');
     const { tab, pending, select } = useSwitch();
     const refs = useRef<(HTMLAnchorElement | null)[]>([]);
+    useEffect(() => {
+        const show = () => {
+            const el = refs.current[tabs.indexOf(tab)];
+            const bar = el?.parentElement;
+            if (!el || !bar) return;
+            const r = el.getBoundingClientRect(), b = bar.getBoundingClientRect();
+            if (r.left < b.left) bar.scrollLeft += r.left - b.left;
+            else if (r.right > b.right) bar.scrollLeft += r.right - b.right;
+        };
+        show();
+        window.addEventListener('resize', show);
+        return () => window.removeEventListener('resize', show);
+    }, [tab, tabs]);
     const onKey = (e: React.KeyboardEvent, i: number) => {
         const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'Home' ? -i : e.key === 'End' ? tabs.length - 1 - i : 0;
         if (!step) return;

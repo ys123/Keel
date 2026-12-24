@@ -185,7 +185,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     };
     const main = mode === 'compare' ? data : single;
 
-    const range = layout.range;
+    const range = layout.range === 'held' && (mode !== 'single' || !single.firstBuy) ? '1y' : layout.range;
     const interval = layout.interval;
     const line = layout.line;
     const intraday = range === '1d' && mode === 'single';
@@ -218,7 +218,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     // R80: /market's address follows the view (history.replaceState: no history entries pile up, no server round trip)
     const [gridAt, setGridAt] = useState(gridPage ?? 0);
     const viewSymbols = mode === 'compare' ? [data, ...compare].map((d) => d.symbol) : [single.symbol];
-    const viewQuery = context === 'market' ? queryOf({ ...layout, mode }, { symbols: viewSymbols, page: gridAt }) : null;
+    const viewQuery = context === 'market' ? queryOf({ ...layout, mode, range }, { symbols: viewSymbols, page: gridAt }) : null;
     useEffect(() => {
         if (viewQuery === null || window.location.search === `?${viewQuery}`) return;
         window.history.replaceState(window.history.state, '', `${window.location.pathname}?${viewQuery}`);
@@ -226,6 +226,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
 
     // Keyboard: 1–4 modes, F full screen, ? the list (lib/chart/shortcuts.ts); never while typing in a field
     const [sheet, setSheet] = useState(false);
+    const [moreTools, setMoreTools] = useState(false);
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             const a = shortcutFor(e);
@@ -304,7 +305,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
             <div className="ms-auto flex flex-wrap items-center gap-x-2 gap-y-1">
                 {(mode === 'single' || mode === 'compare') && (
                     <>
-                        <Group label={t('rangeLabel')} items={WATCH_RANGE_KEYS} value={range} onChange={setRange} text={(r) => t(`ranges.${r}`)}
+                        <Group label={t('rangeLabel')} items={WATCH_RANGE_KEYS.filter(r => r !== 'held' || (mode === 'single' && !!single.firstBuy))} value={range} onChange={setRange} text={(r) => t(`ranges.${r}`)}
                             disabled={(r) => r === '1d' && mode !== 'single'} />
                         <Group label={t('intervalLabel')} items={INTERVALS} value={intraday ? null : interval} onChange={(i: Interval) => update({ interval: i })} text={(i) => t(`intervals.${i}`)} disabled={intraday} />
                     </>
@@ -316,7 +317,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                         className={cn('btn h-7 px-2', layout.ratio && compare.length === 1 ? 'btn-primary' : 'btn-ghost')}>{tw('ratio.button')}</button>
                 )}
                 {mode === 'grid' && <Group label={t('lineLabel')} items={['post', 'pre', 'price'] as const} value={line} onChange={(b) => update({ line: b })} text={lineText} />}
-                {inPanel && <QuoteControls feed={feed} />}
+                {inPanel && <span className={cn("items-center", moreTools ? "flex" : "hidden sm:flex")}><QuoteControls feed={feed} /></span>}
                 {mode === 'single' && (
                     <button type="button" onClick={() => update({ dataWindow: !layout.dataWindow })} aria-pressed={layout.dataWindow} data-data-window-button
                         className={cn('btn h-7 gap-1 border border-line px-2', layout.dataWindow ? 'btn-primary' : 'btn-ghost')} title={`${tw('dataWindow.button')} (D)`}>
@@ -336,7 +337,8 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                     <Icon className="size-3.5" aria-hidden />
                     {fs.full && <span>{tw('exitFullscreen')}</span>}
                 </button>
-                <ShortcutSheet open={sheet} onOpenChange={setSheet} />
+                <button type="button" className="btn btn-ghost h-7 sm:hidden" aria-expanded={moreTools} onClick={() => setMoreTools(v => !v)}>{tw('moreTools')}</button>
+                <span className={cn(moreTools ? 'inline-flex' : 'hidden sm:inline-flex')}><ShortcutSheet open={sheet} onOpenChange={setSheet} /></span>
             </div>
         </div>
     );
@@ -369,7 +371,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
             className={cn('flex flex-col gap-2 bg-card p-3', fs.full && 'overflow-auto', fs.overlay && 'fixed inset-0 z-50')}>
             <WatchSessionBeacon path={context === 'market' ? '/market' : `/stocks/${data.symbol}`} mode={mode} fullscreen={fs.full} />
             {(holdings || ownership) && !fs.full && (
-                <div className="flex gap-1 text-[12px]" role="tablist">
+                <div className="flex flex-wrap gap-1 text-[12px]" role="tablist">
                     {(['chart', ...(holdings ? ['holdings'] as const : []), ...(ownership ? ['ownership'] as const : [])] as const).map((k) => (
                         <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-tab-button={k}
                             className={cn('btn h-7 px-2', tab === k ? 'btn-primary' : 'btn-ghost')}>{k === 'chart' ? t('tabChart') : k === 'holdings' ? t('tabHoldings') : t('tabOwnership')}</button>
@@ -380,6 +382,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 : tab === 'ownership' && ownership && !fs.full ? <div data-tab="ownership">{ownership}</div> : (
                 <>
                     {toolbar}
+                    {layout.range === 'held' && range !== 'held' && mode === 'single' && <p className="text-[12px] text-warn">{tw('heldUnavailable')}</p>}
                     {!inPanel && quote}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
                     {mode !== 'grid' && !intraday && (
@@ -482,7 +485,7 @@ function SingleView({ data, feed, range, intraday, interval, line, candles, heig
     const tw = useTranslations('Watch');
     const labels = useWatchLabels(postLabel);
     const spec = useMemo(() => watchSpec(data, { range, interval, line, candles, labels, markers }), [data, range, interval, line, candles, labels, markers]);
-    const stats = useMemo(() => compareWindows([data], range)
+    const stats = useMemo(() => compareWindows([data], range, data.firstBuy)
         .map(({ symbol, window }) => periodStats(symbol, window, data.dividends, data.withholding, data.splits))
         .filter((s): s is PeriodStats => s !== null), [data, range]);
     // R69: every layer worked out here in the browser from the bars already on the page (B262)

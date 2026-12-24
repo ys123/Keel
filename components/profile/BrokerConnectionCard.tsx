@@ -21,9 +21,9 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { led
 
     return (
         <ul className="row-list">
-            <li id="ibkr" className="flex items-start gap-3 px-3.5 py-3">
+            <li id="ibkr" className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-start sm:gap-3">
                 <span className="bento-ico"><Building2 /></span>
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 flex-1">
                     <p className="mb-2 flex items-center gap-1 font-semibold">{t('ibkr')}<InfoTip label={t('ibkr')} guide="ibkr">{t('ibkrHow')}</InfoTip></p>
                     <IbkrConnectionForm status={ibkr} />
                 </div>
@@ -31,9 +31,9 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { led
                     <span className={`pill ${ibkr.lastSyncOk ? 'is-up' : 'is-down'}`}>{ibkr.lastSyncOk ? t('ibkrOk') : t('ibkrFailed')}</span>
                 )}
             </li>
-            <li className="flex items-start gap-3 px-3.5 py-3">
+            <li className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-start sm:gap-3">
                 <span className="bento-ico"><Building2 /></span>
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 flex-1">
                     <p className="flex items-center gap-1 font-semibold">{t('schwab')}<InfoTip label={t('schwab')} guide="schwab-import">{t('schwabHow')}</InfoTip></p>
                     <p className="text-[12px] text-faint">{t('schwabTraits')}</p>
                     <p className="text-[12px] text-faint">{ledger.lastImportAt ? t('lastImported', { time: when(ledger.lastImportAt) }) : t('neverImported')}</p>

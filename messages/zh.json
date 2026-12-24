@@ -153,7 +153,7 @@
     "reconcileNone": "还没有填对账单",
     "reconcileOk": "一致：股数相同，现金差在 $0.01 以内",
     "reconcileBad": "不一致",
-    "reconcileHelp": "在右侧填入券商显示的数字，用来核对账本。",
+    "reconcileHelp": "在个人资料录入券商报表余额后核对。",
     "symbol": "代码",
     "ledger": "账本",
     "statement": "Schwab",
@@ -268,7 +268,7 @@
     },
     "ibkrPullTitle": "自动拉取",
     "ibkrNotConnected": "未连接：在个人资料 → 券商与记账 填入 Flex 令牌和 Query ID",
-    "notReconciledThisMonth": "本月还没对账：这个月还没有导入，也没有填报表数字。",
+    "notReconciledThisMonth": "本月暂无核对一致的券商报表。",
     "reconcileAsOf": "账本按报表日期截止（生效日在报表日期当天及以前的记录）计算。",
     "markGapTitle": "报表期末价与日线收盘价相差超过 0.1%：",
     "markGapRow": "{symbol}：报表 ${mark}，日线收盘 ${close}，相差 {diff}%",
@@ -306,7 +306,7 @@
       "allSub": "所有 Portfolio 相加",
       "allStatusOk": "{count} 个 Portfolio · 都已核对",
       "allStatusPending": "{count} 个 Portfolio · {pending} 个待处理",
-      "totalReturn": "总回报（税后）",
+      "totalReturn": "累计税后盈亏",
       "thisMonth": "本月",
       "holdingsCount": "持仓",
       "count": "{count} 只",
@@ -384,9 +384,14 @@
       "recentWithdrawal": "出金",
       "recentDistribution": "分红 {symbol}",
       "detailsTitle": "明细：对账、持仓表、记录和买点体检",
-      "recentReinvestment": "复投 {symbol} · {qty} 股"
+      "recentReinvestment": "复投 {symbol} · {qty} 股",
+      "returnBasis": "盈亏率以累计买入成本 {bought} 为分母"
     },
-    "reinvestment": "分红复投成交"
+    "reinvestment": "分红复投成交",
+    "deleteConfirmTitle": "删除手工记录？",
+    "deleteConfirmHelp": "删除后将重新计算现金及持仓，且不可撤销。此处不能删除导入记录。",
+    "deleteCancel": "取消",
+    "deleteConfirm": "确认删除"
   },
   "Calculator": {
     "metaTitle": "本周下单",
@@ -513,7 +518,7 @@
     "notesTitle": "说明",
     "noCopy": "现金不足：不提供复制",
     "importStale": "账本超过 35 天没更新（距上次导入 {days} 天），先导入嘉信 CSV，再看限价和股数。",
-    "importStaleLink": "去 /ledger 导入",
+    "importStaleLink": "去个人资料导入成交",
     "importNever": "还没导入过嘉信 CSV：现金和成交没法核对，金额按上面手动填的算。",
     "cashShort": "冻结 {reserved} 超过账户现金 {cash}",
     "rulesLine": "规则：{symbols} · {orderType} · {shares} · 额外休市 {closed} 天。",
@@ -543,7 +548,10 @@
     "stepPlacedDoneNoDate": "本周的单已下",
     "dividendCredit": "本期分红可补充预算：{amount}（已到账，扣除独立复投及其他现金扣款）",
     "reinvestmentConflict": "账本含有旧版错分的复投流水，暂停生成订单。请先备份并核对券商原始账单。",
-    "dividendReserve": "本期待券商复投预留：{amount}"
+    "dividendReserve": "本期待券商复投预留：{amount}",
+    "lastImportAt": "最近导入：{date}",
+    "checkFills": "检查账本交易记录",
+    "updateBroker": "导入／同步券商数据"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -769,7 +777,7 @@
     "basis": "投入 {amount} · 税前 {gross}",
     "priceGain": "价格",
     "net": "分配净额",
-    "gain": "税后累计赚到",
+    "gain": "累计税后盈亏",
     "assets": "总资产",
     "goPlan": "去本周下单",
     "reviewLink": "{symbol} 比均价低 30%，有一张复盘卡（不是卖出提示）· 在本周下单页查看 →",
@@ -788,7 +796,18 @@
     "ibkrTokenExpired": "IBKR Flex 令牌已过期，每天的自动拉取已停止。请在个人资料保存新令牌。",
     "statusLabel": "需要处理",
     "statusIbkrNotConnected": "IBKR 没有连接：到个人资料 → 券商与记账填入 Flex 令牌和 Query ID",
-    "statusPendingEvents": "{count, plural, other {# 条事件}}等你确认：去账本处理"
+    "statusPendingEvents": "{count, plural, other {# 条事件}}等你确认：去账本处理",
+    "weekRecords": "本周记录",
+    "recordedBuys": "已入账买入 {count} 笔",
+    "nextPlan": "下次计划",
+    "planUnknown": "订单笔数以本周下单页为准",
+    "recordedDates": "本期日期 · ✓ 有买入记录",
+    "portfolioWeight": "全部持仓占比",
+    "basketWeight": "定投篮子实际占比",
+    "outsidePlan": "不在定投篮子内",
+    "returnBasis": "盈亏率以累计买入成本 {bought} 为分母 · 持仓最早估值日 {date}",
+    "checkOpenOrders": "已有买入记录不代表全部成交，请在券商核实未撤挂单。",
+    "reviewRecords": "核对本周记录"
   },
   "DataFreshness": {
     "live": "实时 · 15 秒",
@@ -959,7 +978,9 @@
     "prevClose": "昨收",
     "prevCloseHint": "上一个交易日",
     "marketCap": "市值",
-    "noQuote": "这个交易所没有实时报价"
+    "noQuote": "这个交易所没有实时报价",
+    "viewChart": "看盘",
+    "alertsPaused": "价格提醒已暂停"
   },
   "WatchlistButton": {
     "added": "{symbol} 已加入自选",
@@ -1060,7 +1081,9 @@
     "createdAndAdded": "已创建“{list}”并添加 {symbol}",
     "retryHint": "“{list}”已创建，再按一次按钮重试添加 {symbol}。",
     "retryAdd": "重试添加",
-    "createAndAdd": "创建并添加"
+    "createAndAdd": "创建并添加",
+    "selectList": "自选分组",
+    "manageLists": "管理分组"
   },
   "Performance": {
     "title": "复盘",
@@ -1295,7 +1318,8 @@
     "watchNoteView": "打开当时的视图 ↗",
     "yearReinvested": "已标记复投",
     "yearReinvestmentCount": "{n} 笔",
-    "yearReinvestedHelp": "仅统计明确标记为股息复投的真实成交（含费用）；混合本金和分红的普通定投不推断为复投。复投不属于新增入金，XIRR 仍按外部现金流计算。"
+    "yearReinvestedHelp": "仅统计明确标记为股息复投的真实成交（含费用）；混合本金和分红的普通定投不推断为复投。复投不属于新增入金，XIRR 仍按外部现金流计算。",
+    "criterionDetails": "判定标准与计算说明"
   },
   "FocusMode": {
     "label": "专注模式",
@@ -1619,7 +1643,7 @@
       "1d": "1 天",
       "held": "持有以来",
       "1y": "1 年",
-      "3y": "3 年",
+      "3y": "3年",
       "5y": "5 年",
       "all": "全部",
       "1m": "1 月",
@@ -1789,7 +1813,13 @@
     "plan": "Tiingo {plan}",
     "toc": "目录",
     "enNote": "本说明目前只有中文版。",
-    "back": "回到总览"
+    "back": "回到总览",
+    "taskLinks": "常用操作",
+    "firstTask": "首次导入",
+    "monthlyTask": "生成本周计划",
+    "reconcileTask": "核对差异",
+    "reviewTask": "理解收益",
+    "historyDetails": "版本记录"
   },
   "CronLastRun": {
     "usual": "定时任务：通常每天{time}，由主机 crontab 触发",
@@ -2054,10 +2084,10 @@
     "dataWindow": {
       "button": "数据窗口",
       "title": "数据窗口",
-      "open": "开盘",
-      "high": "最高",
-      "low": "最低",
-      "close": "收盘",
+      "open": "开盘价（USD）",
+      "high": "最高价（USD）",
+      "low": "最低价（USD）",
+      "close": "收盘价（USD）",
       "volume": "成交量",
       "line": "主线",
       "hint": "把光标移到图上",
@@ -2065,8 +2095,9 @@
       "selectedDay": "选中日",
       "selectedTime": "选中时段",
       "selectedPeriod": "选中周期",
-      "latest": "最新",
-      "collapse": "收起数据窗口"
+      "latest": "最新价（USD）",
+      "collapse": "收起数据窗口",
+      "lineValue": "{label}数值"
     },
     "templates": {
       "title": "模板",
@@ -2242,7 +2273,9 @@
       "priceInfo": "价格：Tiingo 日线收盘价（拆股已调整），不含分配。",
       "ratioInfo": "两边税后总回报之比，只用两边都交易的日子，可见区间第一天 = 1.00；往上 = 前一个跑赢。只是相对强弱的读数，不进复盘统计。",
       "where": "预扣率在个人资料里改；有账本记录的分配按实际到账算。"
-    }
+    },
+    "moreTools": "更多工具",
+    "heldUnavailable": "当前视图未取得该标的的首次买入日，显示一年区间。可从总览重新打开持有以来。"
   },
   "WatchLayers": {
     "sma": {

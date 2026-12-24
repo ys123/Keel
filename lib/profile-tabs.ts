@@ -35,3 +35,9 @@ export function profileHref(anchor: string, extra?: Record<string, string>): str
     const q = new URLSearchParams({ tab, ...(extra ?? {}) });
     return `/profile?${q.toString()}#${anchor}`;
 }
+
+/** IBKR sync lives in the broker connection, not in the manual/CSV entry panels. */
+export function brokerImportHref(account?: string, source?: string): string {
+    if (source === 'ibkr_flex') return '/profile?tab=broker#ibkr';
+    return account ? `/profile?tab=broker#data-in-${encodeURIComponent(account)}` : '/profile?tab=broker';
+}

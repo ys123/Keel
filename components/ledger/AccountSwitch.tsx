@@ -53,7 +53,7 @@ export function AccountCard({ id, href, children }: { id: string | null; href: s
                 select(id);
             }}
             // inset ring: the row scrolls sideways (overflow-x-auto), which clipped an outer ring
-            className={cn('card flex min-w-[240px] flex-1 flex-col gap-3 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover', on && 'bg-brand-soft/40 ring-1 ring-inset ring-brand')}
+            className={cn('card @container flex min-w-[260px] flex-1 flex-col gap-3 p-3.5 text-[13px] tabular-nums transition-colors hover:bg-hover', on && 'bg-brand-soft/40 ring-1 ring-inset ring-brand')}
         >
             {children}
         </a>

@@ -74,11 +74,11 @@ describe('single chart data window', () => {
         expect(get('[data-watch-quote] .text-down').textContent).toBe('-1.23%');
         expect(get('[data-watch-quote] .text-up').textContent).toBe('+2.18%');
         expect(get('[data-dw="open"]').textContent).toBe('49.81');
-        expect(get('[data-dw="close"]').previousElementSibling?.textContent).toBe('最新');
+        expect(get('[data-dw="close"]').previousElementSibling?.textContent).toBe('最新价（USD）');
         await hover(clock.previous);
         expect(get('[data-dw-time]').textContent).toBe(clock.previous);
         expect(get('[data-dw="close"]').textContent).toBe('50.27');
-        expect(get('[data-dw="close"]').previousElementSibling?.textContent).toBe('收盘');
+        expect(get('[data-dw="close"]').previousElementSibling?.textContent).toBe('收盘价（USD）');
         feed = { ...feed, current: { QQQI: { ...snapshot, price: 49.72 } } };
         await render(workspace());
         expect(price()).toContain('$49.72');

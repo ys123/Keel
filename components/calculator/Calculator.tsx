@@ -17,6 +17,7 @@ import type { ExposureView } from '@/lib/market/exposure';
 import { capOf, ladderFor, legPercent, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
 import { currentCycle, dayOfWeek, fundingDayFor, holidayOn, isTradingDay, nowInNewYork, ymd, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 import { orderBudget } from '@/lib/order-budget';
+import { brokerImportHref } from '@/lib/profile-tabs';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
@@ -418,7 +419,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const staleImport = (
         <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" data-guard="import_stale">
             <p>{t('importStale', { days: guide?.importState.days ?? 0 })}</p>
-            <Link href="/ledger" className="self-start underline">{t('importStaleLink')}</Link>
+            <Link href={brokerImportHref(guide?.account, guide?.source)} className="self-start underline">{t('importStaleLink')}</Link>
         </div>
     );
     const cashShortLine = (g: CardGate) => g?.kind === 'cash_short'
@@ -570,10 +571,17 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             </> : <p>{t('budgetFixed')}</p>}
                             {budget.carry > 0 && <p>{t('budgetCarry', { amount: usd(budget.carry) })}</p>}
                             {((budget.missing && budget.rolling) || budget.pending) && (
-                                <label className="flex items-start gap-2 text-ink">
-                                    <input type="checkbox" className="mt-1" checked={verified} onChange={e => setChecked(e.target.checked ? checkKey : '')} />
-                                    {t('budgetVerified')}
-                                </label>
+                                <div className="space-y-2">
+                                    <p>{t('lastImportAt', { date: guide?.lastImportAt ? new Date(guide.lastImportAt).toLocaleString(locale, { timeZone }) : guide?.lastImport ?? '—' })}</p>
+                                    <div className="flex flex-wrap gap-3">
+                                        <Link className="underline" href={`/ledger${guide?.account ? '?account=' + encodeURIComponent(guide.account) : ''}#records`}>{t('checkFills')}</Link>
+                                        <Link className="underline" href={brokerImportHref(guide?.account, guide?.source)}>{t('updateBroker')}</Link>
+                                    </div>
+                                    <label className="flex items-start gap-2 text-ink">
+                                        <input type="checkbox" className="mt-1" checked={verified} onChange={e => setChecked(e.target.checked ? checkKey : '')} />
+                                        {t('budgetVerified')}
+                                    </label>
+                                </div>
                             )}
                         </div>
                     )}

@@ -42,7 +42,7 @@ export default function Holdings({ cards, initial }: { cards: Holding[]; initial
         <header className="mb-3 flex flex-wrap items-center gap-3">
             <h2 className="mr-auto font-semibold">{t('holdings')}</h2>
             <div className="card flex p-0.5">{ranges.map(r => <button key={r} aria-pressed={range === r}
-                className="rounded-md px-2.5 py-1 text-xs text-faint aria-pressed:bg-hover aria-pressed:text-foreground"
+                className="rounded-md px-2.5 py-1 text-[12px] text-faint aria-pressed:bg-hover aria-pressed:text-foreground"
                 onClick={() => { setRange(r); void saveOverviewRange(r); }}>{t(r)}</button>)}</div>
             <Link prefetch={false} className="text-sm text-brand-ink" href={watchHref(cards[0].symbol, range)}>{t('deeper')}</Link>
         </header>
@@ -50,7 +50,7 @@ export default function Holdings({ cards, initial }: { cards: Holding[]; initial
             {cards.map(c => {
                 const d = c.series[range];
                 return <Link key={c.symbol} data-holding={c.symbol} href={watchHref(c.symbol, range)} prefetch={false}
-                    className="card flex min-w-0 flex-col gap-1 p-4 text-xs text-faint hover:border-brand">
+                    className="card flex min-w-0 flex-col gap-1 p-4 text-[13px] text-faint hover:border-brand">
                     <div className="flex flex-wrap items-center gap-2">
                         <b className="text-base text-foreground">{c.symbol}</b>{c.fund ? 'ETF' : t('stock')}
                         {d && <b className={`num ml-auto text-xl ${d.gain < 0 ? 'text-down' : 'text-up'}`}>{d.gain > 0 && '+'}{pct(d.gain)}</b>}
@@ -60,13 +60,15 @@ export default function Holdings({ cards, initial }: { cards: Holding[]; initial
                         {d && <span className={d.drawdown < -.1 ? 'text-down' : ''}>{t('below')} {pct(d.drawdown)}</span>}
                     </div>
                     {d ? <MiniChart data={d} /> : <div className="py-12 text-center">{t('noBars')}</div>}
-                    <div className="mt-auto flex items-center gap-2 pt-3">
-                        {t('weight')} {pct(c.weight)}
-                        <div className="relative h-1.5 grow rounded bg-hover">
-                            <div className="h-full rounded bg-brand" style={{ width: pct(c.weight ?? 0) }} />
-                            {c.target !== null && <i className="absolute -top-1 h-3.5 w-px bg-foreground" style={{ left: pct(c.target) }} />}
-                        </div>
-                        {c.target === null ? t('none') : t('target') + ' ' + pct(c.target)}
+                    <div className="mt-auto space-y-2 pt-3">
+                        <div className="flex justify-between gap-2"><span>{t('portfolioWeight')}</span><b>{pct(c.weight)}</b></div>
+                        {c.target === null ? <p>{t('outsidePlan')}</p> : <div>
+                            <div className="flex flex-wrap justify-between gap-1"><span>{t('basketWeight')} {pct(c.basketWeight ?? null)}</span><span>{t('target')} {pct(c.target)}</span></div>
+                            {c.basketWeight != null && <div className="relative my-2 h-1.5 rounded bg-hover">
+                                <div className="h-full rounded bg-brand" style={{ width: pct(c.basketWeight) }} />
+                                <i className="absolute -top-1 h-3.5 w-px bg-foreground" style={{ left: pct(c.target) }} />
+                            </div>}
+                        </div>}
                     </div>
                 </Link>;
             })}

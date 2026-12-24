@@ -84,11 +84,9 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
     const { db, fills, flows } = await loadEntries(userId, account);
     // Imports saved before R10 carry no account: they were all Schwab CSV files (the migrated ETF Portfolio's)
     const importFilter = { userId, ...legacyImportFilter(account) };
-    const monthStart = new Date(`${nowInNewYork().date.slice(0, 7)}-01T00:00:00Z`);
-    const [lastImport, statements, importsThisMonth, rules] = await Promise.all([
+    const [lastImport, statements, rules] = await Promise.all([
         ledgerImportModel(db).findOne(importFilter).sort({ createdAt: -1 }).lean(),
         ledgerStatementModel(db).find({ userId, account }).sort({ asOf: -1, createdAt: -1 }).limit(HISTORY_ROWS).lean(),
-        ledgerImportModel(db).countDocuments({ ...importFilter, createdAt: { $gte: monthStart } }),
         actionRuleModel(db).find({ userId, action: portfolio.source === 'ibkr_flex' ? /^ibkr:/ : { $not: /^ibkr:/ } }).sort({ action: 1 }).lean(),
     ]);
     const entries: LedgerEntry[] = [
@@ -122,6 +120,7 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
             if (bar?.close) closes[symbol] = bar.close;
         }));
     }
+    const reconcile = stmt ? reconcileAt(entries, stmt) : null;
     return {
         account,
         portfolio,
@@ -132,10 +131,10 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
             added: lastImport.added, skipped: lastImport.skipped, warnings: lastImport.warnings,
         },
         statement: stmt,
-        reconcile: stmt ? reconcileAt(entries, stmt) : null,
+        reconcile,
         history: reconcileHistory(records, entries),
         markGaps: latest ? markGaps(latest.marks, (sym) => closes[sym] ?? null) : [],
-        reconciledThisMonth: importsThisMonth > 0 || reconciledThisMonth(records.flatMap((r) => [r.asOf, r.createdAt.slice(0, 10)]), nowInNewYork().date),
+        reconciledThisMonth: !!(reconcile?.ok && stmt && stmt.asOf <= nowInNewYork().date && reconciledThisMonth([stmt.asOf], nowInNewYork().date)),
         rules: rules.map((r) => ({ action: r.action, type: r.type })),
     };
 }
@@ -270,7 +269,7 @@ export async function addManualCashFlow(input: ManualCashFlowInput): Promise<{ o
 // Only manual rows can be deleted: imported ones come back from the broker's file anyway.
 export async function deleteManualEntry(kind: 'fill' | 'cash_flow', id: string): Promise<{ ok: true } | { ok: false; error: LedgerError }> {
     const userId = await requireUserId();
-    if (!/^[a-f\d]{24}$/i.test(String(id))) return { ok: false, error: 'notFound' };
+    if ((kind !== 'fill' && kind !== 'cash_flow') || typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) return { ok: false, error: 'notFound' };
     const db = await connectToDatabase();
     const m = kind === 'fill' ? fillModel(db) : cashFlowModel(db);
     const res = await (m as ReturnType<typeof fillModel>).deleteOne({ _id: id, userId, source: 'manual' });

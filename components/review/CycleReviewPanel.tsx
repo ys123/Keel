@@ -37,10 +37,10 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
     const groups = groupsOf(rows, review?.idle ?? []);
     const idleTotals = review?.idleTotals ?? { cycles: 0, avgIdleCents: null, waitDays: null, opportunityUsd: 0 };
     return (
-        <Panel title={t('cycleTitle')} info={<><TipText>{t('cycleSub')}</TipText><TipText>{t('cycleInfo')}</TipText><TipText>{t('cycleHow')}</TipText><TipText>{t('cycleIdleHow', { basket: review?.basket.length ? review.basket.join(' / ') : '—' })}</TipText></>} guide="cycle-review">
+        <Panel id="cycle-review-panel" title={t('cycleTitle')} info={<><TipText>{t('cycleSub')}</TipText><TipText>{t('cycleInfo')}</TipText><TipText>{t('cycleHow')}</TipText><TipText>{t('cycleIdleHow', { basket: review?.basket.length ? review.basket.join(' / ') : '—' })}</TipText></>} guide="cycle-review">
             {groups.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('cycleNone')}</p> : (
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[980px] text-[13px] tabular-nums" data-cycle-review>
+                    <table className="w-full min-w-[980px] text-[13px] tabular-nums [&_tr>th:first-child]:sticky [&_tr>th:first-child]:left-0 [&_tr>th:first-child]:bg-card [&_tr>td:first-child:not([colspan])]:sticky [&_tr>td:first-child:not([colspan])]:left-0 [&_tr>td:first-child:not([colspan])]:bg-card" data-cycle-review>
                         <thead className="whitespace-nowrap text-[12px] text-faint">
                             <tr>
                                 <th className="px-3.5 py-2 text-start font-medium">{t('cycle')}</th>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
@@ -18,6 +19,17 @@ export default async function ProtocolPanel({ view }: { view: ProtocolView | nul
     const params = { gap: +(WITHHOLDING_GAP * 100).toFixed(2), days: IDLE_DAYS_LIMIT, regret: REGRET_MAX, blocks: FOCUS_MIN_BLOCKS };
     return (
         <Panel title={t('protocolTitle', { date: view.reviewDate })} sub={t('protocolSub', { version: view.version })} info={<><TipText>{t('protocolInfo', { date: view.reviewDate })}</TipText><TipText>{t('protocolHow', { factor: MDE_FACTOR, min: MIN_N, precision: PRECISION_PCT })}</TipText></>} guide="review-protocol">
+            <div className="space-y-3 p-3.5 text-sm">
+                <div className="flex flex-wrap gap-2" data-protocol-summary>
+                    {(['insufficient', 'running', 'met'] as const).map(status => <span key={status} className="pill">{t(`protocolStatus.${status}`)} · {view.questions.filter(q => q.status === status).length}</span>)}
+                </div>
+                <nav className="flex flex-wrap gap-3 text-brand-ink">
+                    <Link href="#cycle-review-panel">{t('cycleTitle')}</Link>
+                    <Link href="#annual-review-panel">{t('yearTitle')}</Link>
+                    <Link href="#behavior">{t('groups.behavior')}</Link>
+                    <Link href="#rules">{t('groups.rules')}</Link>
+                </nav>
+            </div>
             <div className="overflow-x-auto">
                 <table className="stack-sm w-full min-w-[760px] text-[13px] tabular-nums" data-protocol>
                     <thead className="whitespace-nowrap text-[12px] text-faint">
@@ -35,7 +47,7 @@ export default async function ProtocolPanel({ view }: { view: ProtocolView | nul
                             <tr key={q.id} className="border-t border-line align-top" data-question={q.id} data-status={q.status}>
                                 <td className="px-3.5 py-2.5">
                                     <b>{i + 1}. {t(`protocolQ.${q.id}`)}</b>
-                                    <div className="text-[12px] text-faint">{t(`protocolCriterion.${q.id}`, params)}</div>
+                                    <details className="mt-1 text-[12px] text-faint"><summary className="cursor-pointer">{t('criterionDetails')}</summary>{t(`protocolCriterion.${q.id}`, params)}</details>
                                     {(q.id === 'timing' || q.id === 'splitVsLump') && q.sample.sd !== null && q.projectedMde !== null && (
                                         <div className="text-[12px] text-faint">{t('protocolProjection', { date: view.reviewDate, n: q.projectedN, mde: q.projectedMde.toFixed(2) })}</div>
                                     )}

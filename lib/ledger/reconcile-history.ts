@@ -4,7 +4,7 @@
 //     reconciliation: the ledger as of the statement's date against it. The card lists the last HISTORY_ROWS.
 //   - A statement's period-end price (IBKR markPrice) more than MARK_GAP from the stored close of that day (or the last
 //     session before it) is flagged: either the statement or the stored bars are off.
-//   - "Not reconciled this month": no statement and no import recorded in the current month.
+//   - "Not reconciled this month": no matching statement dated in the current month.
 
 import { deriveHoldings, reconcile, type ReconcileResult } from '@/lib/ledger/derive';
 
@@ -54,8 +54,13 @@ export function markGaps(marks: Readonly<Record<string, number>>, close: (symbol
     return out;
 }
 
-/** True when a statement or an import was recorded in `today`'s month (YYYY-MM-DD, New York). */
+/** True when an as-of date falls in `today`'s month (YYYY-MM-DD, New York). */
 export function reconciledThisMonth(recorded: readonly string[], today: string): boolean {
     const month = today.slice(0, 7);
     return recorded.some((d) => d.slice(0, 7) === month);
+}
+
+/** A matched current-month statement is the only positive reconciliation state. */
+export function reconciliationCheck(reconcile: { ok: boolean } | null, currentMonth: boolean): 'reconciled' | 'reconcileBad' | 'notReconciled' {
+    return reconcile && !reconcile.ok ? 'reconcileBad' : reconcile?.ok && currentMonth ? 'reconciled' : 'notReconciled';
 }

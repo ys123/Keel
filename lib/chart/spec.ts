@@ -146,16 +146,20 @@ export function heldSince(points: readonly ChartPoint[], firstFill: string | nul
     return { from: a.date, price: b.price / a.price - 1, trPost: b.trPost / a.trPost - 1 };
 }
 
-export type WatchRange = '3y' | '1m' | '6m' | '1y' | '5y' | '10y' | 'all';
-export const WATCH_RANGES: WatchRange[] = ['1m', '6m', '1y', '5y', '10y', 'all'];
+export type WatchRange = 'held' | '3y' | '1m' | '6m' | '1y' | '5y' | '10y' | 'all';
+export const WATCH_RANGES: WatchRange[] = ['1m', '6m', '1y', '3y', '5y', '10y', 'all', 'held'];
+/** Unlike the decision chart, the watch holding range starts at the first recorded buy. */
+export function watchWindowStart(range: WatchRange, lastDate: string, firstBuy?: string | null): string | null {
+    return range === 'held' ? firstBuy ?? windowStart('1y', lastDate, null) : windowStart(range, lastDate, null);
+}
 export const INTERVALS: Interval[] = ['day', 'week', 'month'];
 
-export type WatchInput = Pick<DecisionInput, 'points' | 'dividends' | 'splits' | 'events' | 'earnings'>;
+export type WatchInput = Pick<DecisionInput, 'points' | 'dividends' | 'splits' | 'events' | 'earnings'> & { firstBuy?: string | null };
 export type WatchLabels = Pick<DecisionLabels, 'trPost' | 'trPre' | 'price' | 'dividend' | 'split' | 'event' | 'earnings'> & { high52?: string; low52?: string };
 
 /** The interval a range opens on: daily up to a year, weekly to ten years, monthly beyond. */
 export const defaultInterval = (range: WatchRange): Interval =>
-    range === '1m' || range === '6m' || range === '1y' ? 'day' : range === 'all' ? 'month' : 'week';
+    range === 'held' || range === '1m' || range === '6m' || range === '1y' ? 'day' : range === 'all' ? 'month' : 'week';
 
 /**
  * The watch chart (R29/R30): one symbol over a long span, as after-tax total return, before-tax total return or the
@@ -164,7 +168,7 @@ export const defaultInterval = (range: WatchRange): Interval =>
  */
 export function watchSpec(input: WatchInput, opts: { range: WatchRange; interval: Interval; line: Basis; candles: boolean; labels: WatchLabels; markers?: Readonly<Record<string, boolean>> }): ChartSpec {
     const last = input.points[input.points.length - 1]?.date ?? '';
-    const daily = rebase(input.points, windowStart(opts.range, last, null));
+    const daily = rebase(input.points, watchWindowStart(opts.range, last, input.firstBuy));
     const pts = resample(daily, opts.interval);
     const L = opts.labels;
     const candles = opts.line === 'price' && opts.candles;
@@ -208,11 +212,11 @@ export const MAX_COMPARE = 4;
 export type CompareSeries = { symbol: string; points: ChartPoint[] };
 
 /** The daily windows of several symbols over `range`, cut to a common first date so every line starts together. */
-export function compareWindows(series: readonly CompareSeries[], range: WatchRange): { symbol: string; window: ChartPoint[] }[] {
+export function compareWindows(series: readonly CompareSeries[], range: WatchRange, firstBuy?: string | null): { symbol: string; window: ChartPoint[] }[] {
     const usable = series.filter((s) => s.points.length > 1);
     if (!usable.length) return [];
     const last = usable.map((s) => s.points[s.points.length - 1].date).reduce((a, b) => (a > b ? a : b));
-    let start = windowStart(range, last, null) ?? '';
+    let start = watchWindowStart(range, last, firstBuy) ?? '';
     for (const s of usable) if (s.points[0].date > start) start = s.points[0].date;
     return usable.map((s) => ({ symbol: s.symbol, window: rebase(s.points, start) })).filter((s) => s.window.length > 0);
 }

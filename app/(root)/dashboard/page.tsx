@@ -67,8 +67,10 @@ export default async function Dashboard() {
     const fresh = Object.entries(latest).map(([symbol, row]) => ({ symbol, ...assessFreshness(row?.date ?? null) }));
     const staleList = fresh.filter((f) => f.stale);
 
-    const allocation = allocationVsTargets(policy.etfTargets, Object.fromEntries(
-        valueLedger(etfView?.entries ?? [], prices).positions.map(p => [p.symbol, p.marketValueCents ?? 0])));
+    const etfPositions = valueLedger(etfView?.entries ?? [], prices).positions;
+    const allocation = allocationVsTargets(policy.etfTargets, Object.fromEntries(etfPositions.map(p => [p.symbol, p.marketValueCents ?? 0])));
+    const basketMissing = etfPositions.some(p => basket.includes(p.symbol) && p.qty > 0 && p.marketValueCents === null);
+    const holdingAllocation = basketMissing ? allocation.map(row => ({ ...row, currentWeight: null, gap: null })) : allocation;
     const symbol = defaultSymbol(policy, allocation);
     // Use the same cards as /plan without fetching quotes or base rates for a count.
     const [guide, cards] = await Promise.all([getOrderGuide(symbol), readStockCards(userId, new Date(), false).catch(() => [])]);
@@ -79,16 +81,17 @@ export default async function Dashboard() {
     const thisWeek = week && guide.buyDate ? { ...week, next: guide.buyDate } : cycle;
     const etf = guide.noPortfolio ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref, guide);
     const completed = cycle?.dates.filter((d, i) => etfView?.entries.some(e =>
-        e.kind === 'fill' && e.qty > 0 && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
+        e.kind === 'fill' && e.qty > 0 && !e.reinvestment && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
         && (!cycle.dates[i + 1] || e.effectiveDate < cycle.dates[i + 1]))) ?? [];
 
+    const weekly = views.flatMap(v => v.entries.filter(e => e.kind === 'fill' && e.qty > 0 && !e.reinvestment && e.effectiveDate <= today && weekKey(e.effectiveDate) === weekKey(today)));
     const prefs = await userPrefModel(await connectToDatabase()).findOne({ userId }).lean();
     const values = new Map<string, number | null>();
     for (const account of perAccount) for (const p of account.positions) {
-        if (p.qty > 0) values.set(p.symbol, p.marketValueCents === null ? null : (values.get(p.symbol) ?? 0) + p.marketValueCents);
+        if (p.qty > 0) values.set(p.symbol, p.marketValueCents === null || values.get(p.symbol) === null ? null : (values.get(p.symbol) ?? 0) + p.marketValueCents);
     }
     const hidden = market.hidden || !!(prefs?.focusMode && prefs.focusHidesMarket);
-    const holdings = hidden ? [] : await holdingCards(userId, views.flatMap(v => v.entries), values, allocation, bars, prefs?.withholdingRate ?? DEFAULT_WITHHOLDING);
+    const holdings = hidden ? [] : await holdingCards(userId, views.flatMap(v => v.entries), values, holdingAllocation, bars, prefs?.withholdingRate ?? DEFAULT_WITHHOLDING);
 
     // R52 ① the status bar: merges the old broker reminder and the data-freshness panel (the per-symbol list is in
     // Profile → data sources)
@@ -102,8 +105,8 @@ export default async function Dashboard() {
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4" data-overview>
             <div className="grid gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_330px]">
                 <NextStep cycle={cycle} today={today} status={status} etf={etf} stocks={cards.filter(c => c.status.kind === 'order').length}
-                    completed={completed} placed={guide.placed} filled={guide.filled} />
-                <Account totals={totals} names={perAccount.map(a => a.name)} points={points} />
+                    completed={completed} placed={guide.placed} filled={guide.filled} recorded={weekly.length} symbols={[...new Set(weekly.map(e => e.symbol))]} needsReview={weekly.length > 0 && (guide.placed || !guide.filled || guide.buyDate !== cycle?.next)} planKnown={!!cycle && guide.buyDate === cycle.next && !guide.failed && !guide.noPortfolio} />
+                <Account totals={totals} names={perAccount.map(a => a.name)} points={points} asOf={Object.entries(bars).filter(([sym]) => values.has(sym)).map(([, rows]) => rows.at(-1)?.date).filter((d): d is string => !!d).sort()[0] ?? null} />
             </div>
             {values.size || hidden ? (
                 <HoldingGate today={today} hidden={hidden} defer={cycle?.next === today && !guide.placed}>
