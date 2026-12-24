@@ -1,9 +1,11 @@
-'use server';
+// Provider helpers must never become browser-callable Server Actions.
+import 'server-only';
 
 import { POPULAR_STOCKS } from '@/lib/constants';
 import { cache } from 'react';
 import { hasFinnhubCompanyData, hasFinnhubQuotes } from '@/lib/markets';
-import { getSession } from '@/lib/better-auth/auth';
+import { isRateLimited } from '@/lib/rate-limit';
+import { getAuthoritativeSession } from '@/lib/better-auth/auth';
 import { getTiingoQuotes } from '@/lib/market/tiingo';
 import { FAILURE_TTL_MS, FINNHUB_BASE_URL, LIVE_QUOTE_TTL, fetchJSON, hasFinnhubKey, logFailure, request } from '@/lib/market/finnhub-client';
 
@@ -224,16 +226,22 @@ export async function getWatchlistData(symbols: string[]) {
 }
 
 class SearchUnavailable extends Error {
-    constructor(readonly reason: 'no_key' | 'signed_out') { super(reason); }
+    constructor(readonly reason: 'no_key' | 'signed_out' | 'failed') { super(reason); }
 }
 
 // The search itself; throws when Finnhub can't be asked (no key, signed out, request failed), so the palette can
 // tell "search failed" from "nothing matches" (test report BUG-03).
 async function findStocks(query?: string): Promise<StockWithWatchlistStatus[]> {
     {
+        if (query !== undefined && (typeof query !== 'string' || query.length > 64)) throw new Error('Invalid search');
+        const trimmed = query?.trim() ?? '';
+        if (trimmed) {
+            const userId = (await getAuthoritativeSession())?.user?.id;
+            if (!userId) throw new SearchUnavailable('signed_out');
+            if (await isRateLimited(`search:user:${userId}`, 60, 60)
+                || await isRateLimited('search:instance', 300, 60)) throw new SearchUnavailable('failed');
+        }
         if (!(await hasFinnhubKey())) throw new SearchUnavailable('no_key');
-
-        const trimmed = typeof query === 'string' ? query.trim() : '';
 
         let results: SearchStockCandidate[] = [];
 
@@ -247,8 +255,6 @@ async function findStocks(query?: string): Promise<StockWithWatchlistStatus[]> {
                 __exchange: exchange,
             }));
         } else {
-            // A public server action: only signed-in users may spend Finnhub quota on searches
-            if (!(await getSession())?.user) throw new SearchUnavailable('signed_out');
             const url = `${FINNHUB_BASE_URL}/search?q=${encodeURIComponent(trimmed)}`;
             const data = await fetchJSON<FinnhubSearchResponse>(url, 1800);
             results = Array.isArray(data?.result) ? data.result : [];
@@ -289,12 +295,13 @@ export type StockSearchResult = { ok: true; stocks: StockWithWatchlistStatus[] }
 
 /** The search palette's server action (2026-12-16: the user asked for the palette's original search back, a server
  *  action as upstream had it). Unlike searchStocks it says when the search failed. */
-export async function searchStocksForPalette(query: string): Promise<StockSearchResult> {
+export async function paletteResults(query: string): Promise<StockSearchResult> {
     try {
-        return { ok: true, stocks: await findStocks(String(query ?? '').slice(0, 64)) };
+        if (typeof query !== 'string' || !query.trim() || query.length > 64) return { ok: false, reason: 'failed' };
+        return { ok: true, stocks: await findStocks(query) };
     } catch (err) {
         const reason = err instanceof SearchUnavailable ? err.reason : 'failed';
-        if (reason === 'failed') console.error('Error in stock search:', err);
+        if (!(err instanceof SearchUnavailable)) console.error('Error in stock search:', err);
         return { ok: false, reason };
     }
 }

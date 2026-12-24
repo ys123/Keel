@@ -14,7 +14,7 @@ vi.mock('react', () => ({
     useEffect: (effect: () => void | (() => void)) => { hook.effect = effect; },
 }));
 vi.mock('@/lib/market-data', () => ({ isRealtime: true }));
-vi.mock('@/lib/better-auth/auth', () => ({ getSession: async () => ({ user: { id: 'user-1' } }) }));
+vi.mock('@/lib/better-auth/auth', () => ({ getAuthoritativeSession: async () => ({ user: { id: 'user-1' } }) }));
 vi.mock('@/lib/rate-limit', () => ({ isRateLimited: async () => false }));
 vi.mock('@/lib/actions/finnhub.actions', () => ({
     getLiveQuotes: async (list: string[]) => Object.fromEntries(list.map((symbol) => [symbol, { c: Number(symbol.slice(1)) + 1 }])),

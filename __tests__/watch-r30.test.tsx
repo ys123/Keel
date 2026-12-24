@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-chart-canvas /> }));
 vi.mock('@/lib/actions/chart.actions', () => ({ getWatchData: vi.fn(async () => null), getIntraday: vi.fn(async () => null) }));
-vi.mock('@/lib/better-auth/auth', () => ({ getSession: vi.fn(async () => h.session), requireUserIdForRead: vi.fn(async () => h.session?.user.id ?? '') }));
+vi.mock('@/lib/better-auth/auth', () => ({ getAuthoritativeSession: vi.fn(async () => h.session), requireUserIdForRead: vi.fn(async () => h.session?.user.id ?? '') }));
 vi.mock('@/lib/chart/store', () => ({ readWatchData: vi.fn(async () => null) }));
 vi.mock('@/database/mongoose', () => ({ connectToDatabase: vi.fn(async () => ({})) }));
 vi.mock('@/database/models/behavior-event.model', () => ({ behaviorEventModel: () => ({ create: vi.fn(async (doc: unknown) => { h.created.push(doc); }) }) }));

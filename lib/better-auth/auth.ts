@@ -1,4 +1,6 @@
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { isRateLimited, trustedClientIpHeaders } from "@/lib/rate-limit";
 import {mongodbAdapter} from "better-auth/adapters/mongodb";
 import {connectToDatabase, isWorkersRuntime} from "@/database/mongoose";
 import {nextCookies} from "better-auth/next-js";
@@ -30,6 +32,21 @@ const createAuth = (database: MongoDb, secret: string | undefined = resolveAuthS
         database: mongodbAdapter(database),
         secret,
         baseURL: process.env.BETTER_AUTH_URL,
+        // Both the HTTP route and auth.api.signInEmail run this hook. Count once per attempt,
+        // independently of the reported IP, before spending work on password verification.
+        hooks: {
+            before: createAuthMiddleware(async (ctx) => {
+                if (ctx.path !== '/sign-in/email') return;
+                const email = ctx.body?.email;
+                if (typeof email !== 'string' || !email.trim() || email.length > 320) {
+                    throw new APIError('BAD_REQUEST', { message: 'Invalid sign-in request' });
+                }
+                if (await isRateLimited('sign-in:instance', 200, 600)
+                    || await isRateLimited(`sign-in:email:${email.trim().toLowerCase()}`, 10, 600)) {
+                    throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many attempts' });
+                }
+            }),
+        },
         emailAndPassword: {
             enabled: true,
             // A private instance closes sign-up once its owner has an account: DISABLE_SIGNUP=true
@@ -81,11 +98,10 @@ const createAuth = (database: MongoDb, secret: string | undefined = resolveAuthS
                 disableSignUp: signUpDisabled(),
             },
         },
-        // Only Cloudflare overwrites cf-connecting-ip; anywhere else a client can send its own and dodge the
-        // rate limiter. On Workers x-forwarded-for keeps whatever the client sent first, so it is not trusted there.
+        // Apply the same proxy trust policy to Better Auth and the UI.
         advanced: {
             ipAddress: {
-                ipAddressHeaders: isWorkersRuntime() ? ["cf-connecting-ip"] : ["x-forwarded-for"],
+                ipAddressHeaders: trustedClientIpHeaders(),
             },
             // Without a handler Better Auth awaits the reset email, so a request for a known address would answer
             // only after SMTP while an unknown one answers at once: the delay would tell who has an account.
@@ -141,7 +157,7 @@ export const getSession = cache(async () => auth.api.getSession({ headers: await
 
 // Re-reads the session from MongoDB, skipping the cookie cache. A revoked session gets null here, and Better Auth
 // clears its cookies, so the device is signed out on its next write. Costs one session lookup per action.
-const getAuthoritativeSession = cache(async () =>
+export const getAuthoritativeSession = cache(async () =>
     auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } })
 );
 

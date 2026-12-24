@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "@/lib/better-auth/auth";
+import { getAuthoritativeSession } from "@/lib/better-auth/auth";
 import { getLiveQuotes } from "@/lib/actions/finnhub.actions";
 import { isRateLimited } from "@/lib/rate-limit";
 import { MAX_LIST_SYMBOLS } from "@/lib/watchlist-lists";
@@ -10,7 +10,7 @@ const SYMBOL_PATTERN = /^[A-Z0-9.:\-]{1,20}$/;
 
 // Polled by on-screen prices. Signed-in only and capped, so nobody can burn the shared Finnhub quota.
 export async function GET(req: NextRequest) {
-    const session = await getSession();
+    const session = await getAuthoritativeSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const symbols = [...new Set(

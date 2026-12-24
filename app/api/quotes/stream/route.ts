@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { getSession } from "@/lib/better-auth/auth";
+import { getAuthoritativeSession } from "@/lib/better-auth/auth";
 import { getLiveQuotes } from "@/lib/actions/finnhub.actions";
 import { isRateLimited } from "@/lib/rate-limit";
 import { hasFinnhubCompanyData } from "@/lib/markets";
@@ -22,7 +22,7 @@ type StreamQuote = { c: number; d?: number; dp?: number; pc?: number; t: number 
 // usual quotes and lays these over them. 204 (no key, nothing streamable) tells EventSource not to reconnect,
 // so the page just keeps polling.
 export async function GET(req: NextRequest) {
-    const session = await getSession();
+    const session = await getAuthoritativeSession();
     if (!session?.user) return new Response("Unauthorized", { status: 401 });
 
     const symbols = [...new Set(
