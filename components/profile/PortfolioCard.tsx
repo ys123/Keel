@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { Archive, ArchiveRestore, Lock, Plus, Trash2 } from 'lucide-react';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { archivePortfolio, createPortfolio, deletePortfolio, exportPortfolioCsv, updatePortfolio, type PortfolioRow } from '@/lib/actions/portfolio.actions';
+import { REINVESTMENT_MODES, reinvestmentMode, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import { NAME_MAX, PORTFOLIO_ROLES, PORTFOLIO_SOURCES, type PortfolioError, type PortfolioRole, type PortfolioSource } from '@/lib/portfolio-rules';
 import { formatCents } from '@/lib/ledger/money';
 import { cn } from '@/lib/utils';
@@ -21,7 +22,7 @@ const Label = ({ htmlFor, text, tip }: { htmlFor: string; text: string; tip?: Re
         {tip && <InfoTip label={text} className="-mt-1.5 size-4">{tip}</InfoTip>}
     </span>
 );
-type Draft = { name: string; source: PortfolioSource; role: PortfolioRole };
+type Draft = { name: string; source: PortfolioSource; role: PortfolioRole; reinvestmentMode: ReinvestmentMode };
 const NEW = '__new__';
 
 // R60: Profile → Portfolio (效果图 5). Left: the Portfolios in use (name, role · source, value, cash), "Add
@@ -74,12 +75,12 @@ export default function PortfolioCard({ portfolios, open }: { portfolios: Portfo
 
 function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDone: (id: string) => void; onGone?: () => void }) {
     const t = useTranslations('Portfolio');
-    const [draft, setDraft] = useState<Draft>({ name: portfolio?.name ?? '', source: portfolio?.source ?? 'manual', role: portfolio?.role ?? 'record' });
+    const [draft, setDraft] = useState<Draft>({ name: portfolio?.name ?? '', source: portfolio?.source ?? 'manual', role: portfolio?.role ?? 'record', reinvestmentMode: reinvestmentMode(portfolio?.reinvestmentMode) });
     const [pending, start] = useTransition();
     const [deleting, setDeleting] = useState(false);
     const [confirm, setConfirm] = useState('');
     const fail = (e: PortfolioError | 'failed'): void => { toast.error(t(`errors.${e}`)); };
-    const changed = !portfolio || draft.name !== portfolio.name || draft.source !== portfolio.source || draft.role !== portfolio.role;
+    const changed = !portfolio || draft.name !== portfolio.name || draft.source !== portfolio.source || draft.role !== portfolio.role || draft.reinvestmentMode !== reinvestmentMode(portfolio.reinvestmentMode);
     const locked = !!portfolio && portfolio.records > 0;
     const idp = `portfolio-${portfolio?.id ?? 'new'}`;
 
@@ -134,7 +135,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                 </div>
                 <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                     <Label htmlFor={`${idp}-role`} text={t('role')} tip={<TipText>{t('roleHelp')}</TipText>} />
-                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole })} data-testid="portfolio-role">
+                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole, reinvestmentMode: e.target.value !== 'etf' && draft.reinvestmentMode === 'dca' ? 'cash' : draft.reinvestmentMode })} data-testid="portfolio-role">
                         {PORTFOLIO_ROLES.map((r) => <option key={r} value={r}>{t(`roles.${r}`)}</option>)}
                     </select>
                 </div>
@@ -142,9 +143,15 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                     <Label htmlFor={`${idp}-currency`} text={t('currency')} tip={<TipText>{t('currencyFixed')}</TipText>} />
                     <select id={`${idp}-currency`} className={cn(field, 'w-fit')} value="USD" disabled><option value="USD">USD</option></select>
                 </div>
+                <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                    <Label htmlFor={`${idp}-reinvestment`} text={t('reinvestment')} tip={<TipText>{t('reinvestmentHelp')}</TipText>} />
+                    <select id={`${idp}-reinvestment`} className={cn(field, 'w-fit max-w-full')} value={draft.reinvestmentMode} onChange={e => setDraft({ ...draft, reinvestmentMode: e.target.value as ReinvestmentMode })} data-testid="portfolio-reinvestment">
+                        {REINVESTMENT_MODES.filter(mode => mode !== 'dca' || draft.role === 'etf').map(mode => <option key={mode} value={mode}>{t(`reinvestmentModes.${mode}`)}</option>)}
+                    </select>
+                </div>
                 <div className="flex gap-2 sm:ms-[7.5rem]">
                     <button type="submit" className="btn btn-primary h-8" disabled={pending || !changed || !draft.name.trim()}>{t('save')}</button>
-                    {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft({ name: portfolio.name, source: portfolio.source, role: portfolio.role })}>{t('cancel')}</button>}
+                    {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft({ name: portfolio.name, source: portfolio.source, role: portfolio.role, reinvestmentMode: reinvestmentMode(portfolio.reinvestmentMode) })}>{t('cancel')}</button>}
                 </div>
             </form>
 
@@ -152,6 +159,10 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                 <>
                     <div className="grid gap-1 border-t border-border pt-3 tabular-nums" data-testid="cash-position">
                         <p className="flex items-baseline gap-2"><b className="inline-flex items-start gap-0.5">{t('cashPosition')}<InfoTip label={t('cashPosition')} className="-mt-1 size-4"><TipText>{t('cashHow')}</TipText></InfoTip></b><span className="num text-[16px] font-bold">{formatCents(portfolio.cashCents)}</span></p>
+                        {portfolio.dividendsNetCents !== undefined && <dl className="grid grid-cols-2 gap-2 text-[12px]" data-testid="portfolio-dividends">
+                            <div><dt className="text-faint">{t('netDividends')}</dt><dd className="num font-semibold">{formatCents(portfolio.dividendsNetCents)}</dd></div>
+                            <div><dt className="text-faint">{t('recordedReinvestments')}</dt><dd className="num font-semibold">{formatCents(portfolio.reinvestedCents ?? 0)} <span className="text-faint">{t('reinvestmentCount', { n: portfolio.reinvestmentCount ?? 0 })}</span></dd></div>
+                        </dl>}
                         <p className="text-[12px]">
                             {portfolio.statementCashCents === null ? <span className="text-faint">{t('noStatement')}</span> : (
                                 <>

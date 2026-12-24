@@ -187,7 +187,8 @@
       "notFound": "这条记录已经不存在。",
       "failed": "出错了，请重试。",
       "noPortfolio": "没有可以写入的 Portfolio：先在个人资料 → Portfolio 建一个。",
-      "choosePortfolio": "有几个嘉信 CSV 的 Portfolio，请先选导入到哪一个。"
+      "choosePortfolio": "有几个嘉信 CSV 的 Portfolio，请先选导入到哪一个。",
+      "reinvestmentConflict": "旧账本存在错分的复投流水。为避免重复持仓或现金扣款，已停止导入。请备份并核对原券商账单后修正旧记录。"
     },
     "statementHelp": "来自 Positions 页面或月度对账单。股数要精确，现金按美元填。",
     "asOf": "日期",
@@ -382,8 +383,10 @@
       "recentDeposit": "入金",
       "recentWithdrawal": "出金",
       "recentDistribution": "分红 {symbol}",
-      "detailsTitle": "明细：对账、持仓表、记录和买点体检"
-    }
+      "detailsTitle": "明细：对账、持仓表、记录和买点体检",
+      "recentReinvestment": "复投 {symbol} · {qty} 股"
+    },
+    "reinvestment": "分红复投成交"
   },
   "Calculator": {
     "metaTitle": "本周下单",
@@ -537,7 +540,10 @@
     "manualFar": "手填的收盘价 {price} 和参考价 {ref} 相差 {pct}%（超过 ±10%），先不出下单卡。确认没填错再继续。",
     "manualFarConfirm": "没填错，用这个价格",
     "stepPlacedNoDate": "在 Schwab 下本周的单",
-    "stepPlacedDoneNoDate": "本周的单已下"
+    "stepPlacedDoneNoDate": "本周的单已下",
+    "dividendCredit": "本期分红可补充预算：{amount}（已到账，扣除独立复投及其他现金扣款）",
+    "reinvestmentConflict": "账本含有旧版错分的复投流水，暂停生成订单。请先备份并核对券商原始账单。",
+    "dividendReserve": "本期待券商复投预留：{amount}"
   },
   "BrokerConnectionCard": {
     "schwab": "Schwab",
@@ -1286,7 +1292,10 @@
     },
     "watchNotes": "看盘备注",
     "watchNotesNone": "还没有看盘备注。在看盘页用“文字”工具在图上写一句，就会列在这里。",
-    "watchNoteView": "打开当时的视图 ↗"
+    "watchNoteView": "打开当时的视图 ↗",
+    "yearReinvested": "已标记复投",
+    "yearReinvestmentCount": "{n} 笔",
+    "yearReinvestedHelp": "仅统计明确标记为股息复投的真实成交（含费用）；混合本金和分红的普通定投不推断为复投。复投不属于新增入金，XIRR 仍按外部现金流计算。"
   },
   "FocusMode": {
     "label": "专注模式",
@@ -1440,6 +1449,8 @@
       "unreadable": "已保存的令牌无法读取，请重新保存",
       "notFlex": "这不是 Activity Flex Query 的 XML",
       "unknownTypes": "有未知的 Cash Transactions 类型，本次什么都没导入",
+      "badReinvestment": "股息复投成交不完整，本次未导入。请核对 Flex 报表中的成交数量、价格和净扣款。",
+      "reinvestmentConflict": "历史复投记录与本次导入冲突。请先备份并核对原始券商报表，再纠正旧账。",
       "unauthorized": "请重新登录",
       "wrong-password": "密码错误",
       "no-master-key": "服务器没有设置 SECRETS_ENCRYPTION_KEY",
@@ -1891,7 +1902,17 @@
       "confirm": "名称不对，没有删除",
       "rateLimited": "操作太频繁，请稍后再试",
       "failed": "出错了，请重试"
-    }
+    },
+    "reinvestment": "分红处理",
+    "reinvestmentModes": {
+      "cash": "留存现金",
+      "drip": "券商自动复投（DRIP）",
+      "dca": "随定投复投"
+    },
+    "reinvestmentHelp": "仅设置 Keel 的记账与定投预算口径，不会在券商启用自动复投。真实复投成交始终单独统计；随定投复投仅适用于 ETF 组合，按当期已到账税后分红计入剩余计划，扣除已复投及其他扣款。 券商 DRIP 模式还会预留当期尚未复投的分红；历史余额不自动结转。",
+    "netDividends": "累计税后分红",
+    "recordedReinvestments": "已标记复投",
+    "reinvestmentCount": "({n} 笔)"
   },
   "BackgroundError": {
     "failed": "后台数据加载失败（{status}），页面上的部分数字可能不完整。请刷新；还不行就看容器日志里的 [background]。",

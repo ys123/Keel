@@ -54,7 +54,7 @@ export type HoldingRow = {
     nextEx: { date: string; estimated: boolean } | null;
 };
 
-export type RecentRow = { id: string; date: string; kind: 'buy' | 'sell' | 'deposit' | 'withdrawal' | 'distribution' | 'other'; symbol: string | null; qty: number | null; action: string; portfolio: string; amountCents: number };
+export type RecentRow = { id: string; date: string; kind: 'buy' | 'reinvestment' | 'sell' | 'deposit' | 'withdrawal' | 'distribution' | 'other'; symbol: string | null; qty: number | null; action: string; portfolio: string; amountCents: number };
 
 export type DashboardView = {
     key: string | null;                 // null: "All"
@@ -91,7 +91,7 @@ const lastDays = <T extends { date: string }>(list: readonly T[], today: string,
 
 function recentOf(p: PortfolioInput, e: PortfolioInput['entries'][number]): RecentRow {
     const kind: RecentRow['kind'] = e.kind === 'fill'
-        ? ((e.qty ?? 0) < 0 ? 'sell' : 'buy')
+        ? ((e.qty ?? 0) < 0 ? 'sell' : e.reinvestment ? 'reinvestment' : 'buy')
         : e.type === 'deposit' ? (e.amountCents < 0 ? 'withdrawal' : 'deposit') : e.type === 'distribution' ? 'distribution' : 'other';
     return { id: e.id, date: e.effectiveDate, kind, symbol: e.symbol ? e.symbol.toUpperCase() : null, qty: e.qty ?? null, action: e.action, portfolio: p.name, amountCents: e.amountCents };
 }

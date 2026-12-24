@@ -6,7 +6,7 @@ export { planBuyDates } from '@/lib/plan-dates';
 export const BLOCK_DAYS = 28;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PlanFill = { id: string; date: string; symbol: string; qty: number };
+export type PlanFill = { id: string; date: string; symbol: string; qty: number; reinvestment?: boolean };
 
 /**
  * Off plan: a sell (the plan only buys), a symbol that is not one of the plan's ETFs, or a trade date outside every
@@ -14,6 +14,7 @@ export type PlanFill = { id: string; date: string; symbol: string; qty: number }
  * policy version in force on the fill's date (R7), so a later change of basket never rewrites an old verdict.
  */
 export function isOffPlanFill(fill: PlanFill, dates: string[], basket: readonly string[]): boolean {
+    if (fill.qty > 0 && fill.reinvestment) return false;
     if (fill.qty < 0) return true;
     if (!basket.includes(fill.symbol)) return true;
     for (let k = 0; k + 1 < dates.length; k++) if (fill.date >= dates[k] && fill.date < dates[k + 1]) return false;

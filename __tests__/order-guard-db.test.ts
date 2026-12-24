@@ -117,3 +117,29 @@ describe('cycle ledger boundaries and order markers', () => {
         expect((await getOrderGuide('QQQI')).activity?.placed[0].carry).toBe(4995);
     });
 });
+
+describe('dividend credits are actual posted ETF cash in this user’s portfolio', () => {
+    it('filters prior/future posting, other portfolios and other users; does not mark a DRIP as filled', async () => {
+        await getOrderGuide('QQQI');
+        await col('portfolios').updateOne({ userId: 'user-a', id: 'schwab' }, { $set: { reinvestmentMode: 'dca' } });
+        await col('ledger_imports').insertOne({ userId: 'user-a', account: 'schwab', source: 'schwab_csv', fileName: 'a.csv', fileSha256: 'x', added: 1, skipped: 0, warnings: [], createdAt: NOW });
+        const base = { userId: 'user-a', account: 'schwab', type: 'distribution', amountCents: 10000, postedDate: '2026-12-14', effectiveDate: '2026-12-14', action: 'Reinvest Dividend', symbol: 'QQQI', source: 'schwab_csv' };
+        await col('ledger_cash_flows').insertMany([
+            { ...base, sourceRef: 'd1' },
+            { ...base, sourceRef: 'future', postedDate: '2026-12-17' },
+            { ...base, sourceRef: 'tax', type: 'other', amountCents: -3000, action: 'NRA Tax Adj' },
+            { ...base, sourceRef: 'other-user', userId: 'user-b' },
+            { ...base, sourceRef: 'other-portfolio', account: 'ibkr' },
+        ]);
+        await col('ledger_fills').insertOne(fill('2026-12-14', { amountCents: -7000, reinvestment: true }));
+        const g = await getOrderGuide('QQQI');
+        expect(g).toMatchObject({ reinvestmentMode: 'dca', filled: false, placed: false, importState: { state: 'ok', days: 0 } });
+        expect(g.activity?.buys).toEqual([]);
+        expect(g.activity?.reinvestments).toEqual([{ date: '2026-12-14', spent: 7000 }]);
+        expect(g.activity?.dividendCredits?.map(c => c.amount).sort((a,b) => a-b)).toEqual([-3000, 10000]);
+    });
+    it('blocks the entire guide on a legacy booking conflict', async () => {
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account: 'schwab', type: 'other', action: 'Reinvest Shares', amountCents: -7000, sourceRef: 'legacy' });
+        expect(await getOrderGuide('QQQI')).toMatchObject({ failed: true, reinvestmentConflict: true });
+    });
+});

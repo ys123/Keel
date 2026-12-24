@@ -15,6 +15,7 @@ export type ValueEntry = {
     action: string;
     symbol?: string;
     qty?: number;
+    reinvestment?: boolean;
     type?: string; // cash_flow only: deposit | distribution | other
 };
 

@@ -3,13 +3,14 @@ import 'server-only';
 // unique (userId, id) index makes a second, concurrent creation a no-op). Everything that used to pick the 'schwab' or
 // 'ibkr' account by name asks here by role instead: portfolioByRole(userId, 'etf' | 'stock').
 
+import { reinvestmentMode } from '@/lib/ledger/reinvestment';
 import { cache } from 'react';
 import { connectToDatabase } from '@/database/mongoose';
 import { portfolioMigrationModel, portfolioModel, type IPortfolio } from '@/database/models/portfolio.model';
 import { byOrder, DEFAULT_PORTFOLIOS, NONE_ID, type Portfolio, type PortfolioRole } from '@/lib/portfolio-rules';
 
-const toPortfolio = (r: Pick<IPortfolio, 'id' | 'name' | 'source' | 'role' | 'currency' | 'order' | 'archivedAt'>): Portfolio => ({
-    id: r.id, name: r.name, source: r.source, role: r.role, currency: 'USD', order: r.order ?? 0,
+const toPortfolio = (r: Pick<IPortfolio, 'id' | 'name' | 'source' | 'role' | 'currency' | 'reinvestmentMode' | 'order' | 'archivedAt'>): Portfolio => ({
+    id: r.id, name: r.name, source: r.source, role: r.role, currency: 'USD', reinvestmentMode: reinvestmentMode(r.reinvestmentMode), order: r.order ?? 0,
     archivedAt: r.archivedAt ? new Date(r.archivedAt).toISOString() : null,
 });
 
@@ -53,7 +54,7 @@ async function ensureOnce(userId: string): Promise<void> {
 async function readPortfolios(userId: string): Promise<Portfolio[]> {
     await ensurePortfolios(userId);
     const db = await connectToDatabase();
-    const rows = await portfolioModel(db).find({ userId }, { _id: 0, id: 1, name: 1, source: 1, role: 1, currency: 1, order: 1, archivedAt: 1 }).lean();
+    const rows = await portfolioModel(db).find({ userId }, { _id: 0, id: 1, name: 1, source: 1, role: 1, currency: 1, reinvestmentMode: 1, order: 1, archivedAt: 1 }).lean();
     return rows.map(toPortfolio).sort(byOrder);
 }
 

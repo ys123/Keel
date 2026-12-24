@@ -23,6 +23,7 @@ export type FillRow = {
     qty: number;          // negative for a sell
     price: number;
     feesCents: number;
+    reinvestment?: boolean; // explicitly dividend-funded; absent on ordinary/legacy fills
     amountCents: number;  // the cash effect, as the broker states it (negative for a buy)
     action: string;
     description: string;

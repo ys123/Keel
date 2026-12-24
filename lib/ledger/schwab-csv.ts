@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { parseCsv } from '@/lib/ledger/csv';
 import { parseCents, parsePrice, parseQty } from '@/lib/ledger/money';
+import { SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES } from '@/lib/ledger/reinvestment';
 import type { CashFlowType, LedgerRow } from '@/lib/ledger/types';
 
 export const SCHWAB_COLUMNS = ['Date', 'Action', 'Symbol', 'Description', 'Quantity', 'Price', 'Fees & Comm', 'Amount'] as const;
@@ -16,6 +17,8 @@ export const KNOWN_ACTIONS: Record<string, 'buy' | 'sell' | CashFlowType> = {
     'MoneyLink Transfer': 'deposit',
     'Wire Received': 'deposit',
     'Non-Qualified Div': 'distribution',
+    [SCHWAB_REINVEST_DIVIDEND]: 'distribution',
+    [SCHWAB_REINVEST_SHARES]: 'buy',
     'NRA Tax Adj': 'other',
 };
 
@@ -73,7 +76,7 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
             return;
         }
         const amountCents = parseCents(col(r, 'Amount'));
-        if (amountCents === null) { problems.push({ line, problem: `Amount "${col(r, 'Amount')}"` }); return; }
+        if (amountCents === null || !Number.isSafeInteger(amountCents)) { problems.push({ line, problem: `Amount "${col(r, 'Amount')}"` }); return; }
 
         // The same row twice in one file (two identical buys on one day) must stay two entries, and the same file
         // imported again must give the same refs: hash of the row plus how many times it has appeared so far.
@@ -88,7 +91,8 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
             const price = parsePrice(col(r, 'Price'));
             const feesCents = parseCents(col(r, 'Fees & Comm')) ?? 0;
             const symbol = col(r, 'Symbol').toUpperCase();
-            if (!symbol || qty === null || qty <= 0 || price === null) {
+            const reinvestment = action === SCHWAB_REINVEST_SHARES;
+            if (!symbol || qty === null || !Number.isFinite(qty) || qty <= 0 || price === null || !Number.isFinite(price) || (reinvestment && (price <= 0 || amountCents >= 0))) {
                 problems.push({ line, problem: `${action} needs a symbol, a quantity and a price` });
                 return;
             }
@@ -97,8 +101,9 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
             if (Math.abs(expected - amountCents) > 1) {
                 warnings.push(`Line ${line}: ${qty} × ${price} does not match Amount ${col(r, 'Amount')}; Amount is used for cash`);
             }
-            rows.push({ kind: 'fill', ...base, symbol, qty: signed, price, feesCents: Math.abs(feesCents), amountCents });
+            rows.push({ kind: 'fill', ...base, symbol, qty: signed, price, feesCents: Math.abs(feesCents), amountCents, ...(reinvestment ? { reinvestment: true } : {}) });
         } else {
+            if (action === SCHWAB_REINVEST_DIVIDEND && !col(r, 'Symbol')) { problems.push({ line, problem: `${action} needs a symbol` }); return; }
             rows.push({ kind: 'cash_flow', ...base, type: kind, symbol: col(r, 'Symbol').toUpperCase(), amountCents });
         }
     });

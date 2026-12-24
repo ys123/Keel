@@ -14,13 +14,14 @@ import { markGaps, reconcileAt, reconcileHistory, reconciledThisMonth, HISTORY_R
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { isCashFlowType, isLedgerAccount, type CashFlowType, type FillRow, type CashFlowRow, type LedgerAccount } from '@/lib/ledger/types';
 import { parseCents } from '@/lib/ledger/money';
-import { writeImport } from '@/lib/ledger/store';
+import { SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES } from '@/lib/ledger/reinvestment';
+import { ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
 import { legacyImportFilter, type Portfolio } from '@/lib/portfolio-rules';
 
 // Errors are codes; the page shows them in the viewer's language (LedgerPage.errors.*).
 export type LedgerError =
-    | 'tooLarge' | 'noHeader' | 'badRows' | 'invalid' | 'notFound' | 'failed' | 'noPortfolio' | 'choosePortfolio';
+    | 'tooLarge' | 'reinvestmentConflict' | 'noHeader' | 'badRows' | 'invalid' | 'notFound' | 'failed' | 'noPortfolio' | 'choosePortfolio';
 
 export type LedgerEntry =
     | (Omit<FillRow, 'account'> & { id: string })
@@ -94,7 +95,7 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
         ...fills.map((f) => ({
             id: String(f._id), kind: 'fill' as const, postedDate: f.postedDate, effectiveDate: f.effectiveDate, symbol: f.symbol,
             qty: f.qty, price: f.price, feesCents: f.feesCents, amountCents: f.amountCents, action: f.action,
-            description: f.description, sourceRef: f.sourceRef, source: f.source,
+            description: f.description, sourceRef: f.sourceRef, source: f.source, reinvestment: f.reinvestment,
         })),
         ...flows.map((c) => ({
             id: String(c._id), kind: 'cash_flow' as const, postedDate: c.postedDate, effectiveDate: c.effectiveDate, type: c.type,
@@ -194,6 +195,7 @@ export async function importSchwabCsv(fileName: string, text: string, portfolioI
         revalidate();
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {
+        if (e instanceof ReinvestmentImportConflict) return { ok: false, error: 'reinvestmentConflict' };
         console.error('Ledger import failed:', e instanceof Error ? e.message : e);
         return { ok: false, error: 'failed' };
     }
@@ -202,7 +204,7 @@ export async function importSchwabCsv(fileName: string, text: string, portfolioI
 export async function setActionRule(action: string, type: string): Promise<{ ok: true } | { ok: false; error: LedgerError }> {
     const userId = await requireUserId();
     const clean = String(action ?? '').trim().slice(0, 80);
-    if (!clean || !isCashFlowType(type) || ['Buy', 'Sell'].includes(clean)) return { ok: false, error: 'invalid' };
+    if (!clean || !isCashFlowType(type) || ['Buy', 'Sell', SCHWAB_REINVEST_SHARES, SCHWAB_REINVEST_DIVIDEND].includes(clean)) return { ok: false, error: 'invalid' };
     const db = await connectToDatabase();
     await actionRuleModel(db).updateOne({ userId, action: clean }, { $set: { type } }, { upsert: true });
     revalidate();
@@ -216,7 +218,7 @@ export async function deleteActionRule(action: string): Promise<{ ok: true }> {
     return { ok: true };
 }
 
-export type ManualFillInput = { date: string; symbol: string; qty: number; price: number; fees: string; note?: string; account?: string };
+export type ManualFillInput = { date: string; symbol: string; qty: number; price: number; fees: string; note?: string; account?: string; reinvestment?: boolean };
 export type ManualCashFlowInput = { date: string; type: string; amount: string; symbol?: string; note?: string; account?: string };
 
 const manualRef = () => `manual:${createHash('sha256').update(`${Date.now()}:${Math.random()}`).digest('hex').slice(0, 24)}`;
@@ -230,15 +232,16 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
     const feesCents = input?.fees ? parseCents(input.fees) : 0;
     const note = String(input?.note ?? '').trim().slice(0, 500);
     if (!DATE.test(input?.date ?? '') || !SYMBOL.test(symbol) || !Number.isFinite(qty) || qty === 0
-        || !Number.isFinite(price) || price <= 0 || feesCents === null || (qty < 0 && !note)) {
+        || !Number.isFinite(price) || price <= 0 || feesCents === null || (qty < 0 && !note) || (input.reinvestment !== undefined && typeof input.reinvestment !== 'boolean') || (input.reinvestment && qty <= 0)) {
         return { ok: false, error: 'invalid' };
     }
     const amountCents = -Math.round(qty * price * 100) - Math.abs(feesCents);
+    if (!Number.isSafeInteger(amountCents) || (input.reinvestment && amountCents >= 0)) return { ok: false, error: 'invalid' };
     const target = await writeTarget(userId, input?.account);
     if (!target) return { ok: false, error: 'noPortfolio' };
     await fillModel(await connectToDatabase()).create({
         userId, account: target.id, postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
-        feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '',
+        feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '', ...(input.reinvestment ? { reinvestment: true } : {}),
         sourceRef: manualRef(), source: 'manual', note: note || undefined,
     });
     revalidate();

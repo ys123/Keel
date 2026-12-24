@@ -15,7 +15,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
     const label = (s: Scope) => (s === 'all' ? t('scopes.all') : review?.names?.[s] ?? s);
     const years = review?.years ?? [];
     return (
-        <Panel title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText></>} guide="xirr">
+        <Panel title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText><TipText>{t('yearReinvestedHelp')}</TipText></>} guide="xirr">
             {years.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('yearNone')}</p> : (
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[960px] text-[13px] tabular-nums" data-annual-review>
@@ -29,12 +29,13 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
                                 <th className="px-3.5 py-2 text-end font-medium">{t('yearWithheld')}</th>
                                 <th className="px-3.5 py-2 text-end font-medium">{t('yearWithheldRate')}</th>
                                 <th className="px-3.5 py-2 text-end font-medium">{t('yearDistributions')}</th>
+                                <th className="px-3.5 py-2 text-end font-medium">{t('yearReinvested')}</th>
                                 <th className="px-3.5 py-2 text-start font-medium">{t('yearSells')}</th>
                             </tr>
                             <tr className="border-t border-line font-semibold" data-since-open>
                                 <td className="px-3.5 py-2">{t('sinceOpen')}</td>
                                 {scopes.map((s) => <td key={s} className="px-3.5 py-2 text-end">{pct(review?.sinceOpen[s]?.xirr)}</td>)}
-                                <td className="px-3.5 py-2" colSpan={7} />
+                                <td className="px-3.5 py-2" colSpan={8} />
                             </tr>
                         </thead>
                         <tbody>
@@ -48,6 +49,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
                                     <td className="px-3.5 py-2 text-end" data-withheld>{money(y.withheldCents)}</td>
                                     <td className="px-3.5 py-2 text-end" data-withheld-rate>{y.withheldRate === null ? '—' : `${(y.withheldRate * 100).toFixed(1)}%`}</td>
                                     <td className="px-3.5 py-2 text-end">{money(y.distributionsNetCents)}</td>
+                                    <td className="px-3.5 py-2 text-end" data-reinvested>{money(y.reinvestedCents ?? null)}{y.reinvestmentCount ? <span className="block text-faint text-[11px]">{t('yearReinvestmentCount', { n: y.reinvestmentCount })}</span> : null}</td>
                                     <td className="px-3.5 py-2">
                                         {y.sells.length === 0 ? <span className="text-faint">0</span> : (
                                             <>

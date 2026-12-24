@@ -15,6 +15,7 @@ export default function ManualEntryForm({ portfolios = [], initial }: { portfoli
     const router = useRouter();
     const [kind, setKind] = useState<'fill' | 'cash_flow'>('fill');
     const [f, setF] = useState({ date: new Date().toISOString().slice(0, 10), symbol: '', qty: '', price: '', fees: '', type: 'deposit', amount: '', note: '' });
+    const [reinvestment, setReinvestment] = useState(false);
     const [busy, setBusy] = useState(false);
     const [account, setAccount] = useState(initial ?? portfolios[0]?.id ?? '');
     const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -23,12 +24,13 @@ export default function ManualEntryForm({ portfolios = [], initial }: { portfoli
         event.preventDefault();
         setBusy(true);
         const r = kind === 'fill'
-            ? await addManualFill({ date: f.date, symbol: f.symbol, qty: Number(f.qty), price: Number(f.price), fees: f.fees, note: f.note, account })
+            ? await addManualFill({ date: f.date, symbol: f.symbol, qty: Number(f.qty), price: Number(f.price), fees: f.fees, note: f.note, account, reinvestment })
             : await addManualCashFlow({ date: f.date, type: f.type, amount: f.amount, symbol: f.symbol, note: f.note, account });
         setBusy(false);
         if (!r.ok) return toast.error(t(`errors.${r.error}`));
         toast.success(t('entryAdded'));
         setF({ ...f, qty: '', price: '', fees: '', amount: '', note: '' });
+        setReinvestment(false);
         router.refresh();
     };
 
@@ -54,6 +56,7 @@ export default function ManualEntryForm({ portfolios = [], initial }: { portfoli
                         <Input inputMode="decimal" placeholder={t('sharesSigned')} value={f.qty} onChange={set('qty')} required />
                         <Input inputMode="decimal" placeholder={t('price')} value={f.price} onChange={set('price')} required />
                         <Input inputMode="decimal" placeholder={t('fees')} value={f.fees} onChange={set('fees')} />
+                        <label className="flex items-center gap-2"><input type="checkbox" checked={reinvestment} onChange={e => setReinvestment(e.target.checked)} />{t('reinvestment')}</label>
                     </>
                 ) : (
                     <>

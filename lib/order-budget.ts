@@ -5,12 +5,15 @@ import { boundaryOf, isMerged, withMerges, type BoundaryChoices } from '@/lib/bo
 import { buyWeekEnd } from '@/lib/calendar/month';
 import { amountFromCash, monthlyPlan } from '@/lib/order-calc';
 import type { Cycle, FundingSchedule } from '@/lib/nyse-calendar';
+import type { ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import type { ImportState } from '@/lib/order-guard';
 
 export type BudgetActivity = {
     asOf: string;
     from: string;
     buys: { date: string; symbol: string; spent: number }[];
+    reinvestments?: { date: string; spent: number }[];
+    dividendCredits?: { date: string; amount: number }[];
     placed: { date: string; symbol: string; carry: number; ladder: boolean }[];
 };
 
@@ -18,6 +21,7 @@ export type BudgetLedger = {
     cashCents: number | null;
     importState: ImportState;
     activity?: BudgetActivity;
+    reinvestmentMode?: ReinvestmentMode;
 };
 
 type Inputs = {
@@ -33,6 +37,17 @@ type Inputs = {
     verified?: boolean;
 };
 
+// Only credit actual cash in the same funding cycle (future or unposted dividends are not spendable).
+// DRIP uses its own cash and never consumes a planned buy or principal slot. Cash withdrawals/unknown debits
+// are included as negative credits by the server. Prior-cycle dividend balances need explicit allocation.
+export function dividendCredit(activity: BudgetActivity, from: string, through: string) {
+    const inCycle = (date: string) => date >= from && date <= through && date <= activity.asOf;
+    const credits = (activity.dividendCredits ?? []).filter(c => inCycle(c.date)).reduce((sum, c) => sum + c.amount, 0);
+    const spent = (activity.reinvestments ?? []).filter(c => inCycle(c.date)).reduce((sum, c) => sum + c.spent, 0);
+    const net = credits - spent;
+    return Number.isSafeInteger(net) ? Math.max(0, net) : 0;
+}
+
 // A missing fill is not evidence that the money is free. Only release that budget when
 // the user has reconciled the broker's open orders and fills on this card.
 function allocate(key: string, dates: string[], target: string, input: Inputs) {
@@ -42,7 +57,7 @@ function allocate(key: string, dates: string[], target: string, input: Inputs) {
     const slots = Object.values(plan);
     const remaining = slots.filter(b => b.date >= target);
     const activity = ledger?.activity;
-    const empty = { plan, spent: 0, held: 0, available: monthly, remaining: remaining.length,
+    const empty = { plan, spent: 0, dividendCredit: 0, dividendReserve: 0, held: 0, available: monthly, remaining: remaining.length,
         rolling: false, pending: false, done: false, missing: false };
     if (!activity || !monthly || !remaining.length || dates[0] < activity.from) return empty;
 
@@ -73,10 +88,13 @@ function allocate(key: string, dates: string[], target: string, input: Inputs) {
     const rolling = ledger.cashCents !== null && ledger.importState.state === 'ok';
     const missing = held > 0;
     if (verified || !rolling) held = 0;
-    const principal = monthly - spent;
+    const netDividends = rolling ? dividendCredit(activity, dates[0], target) : 0;
+    const credit = ledger.reinvestmentMode === 'dca' ? netDividends : 0;
+    const dividendReserve = ledger.reinvestmentMode === 'drip' ? Math.max(0, netDividends - Math.max(0, spent - monthly)) : 0;
+    const principal = monthly + credit - spent;
     // A missing debit can affect both the cycle and the account. Reserve it once against
     // the smaller pool. Otherwise an incomplete ledger could use the same cash twice.
-    const available = Math.max(0, (rolling ? Math.min(principal, ledger.cashCents!) : principal) - held);
+    const available = Math.max(0, (rolling ? Math.min(principal, ledger.cashCents! - dividendReserve) : principal) - held);
     // Unknown cash keeps the old, fixed schedule. Never increase the plan from an absent import.
     if (rolling) {
         const share = amountFromCash(available, remaining.length);
@@ -86,7 +104,7 @@ function allocate(key: string, dates: string[], target: string, input: Inputs) {
     } else if (plan[target]) {
         plan[target].amount = Math.min(plan[target].amount, available);
     }
-    return { plan, spent, held, available, remaining: remaining.length, rolling, pending, done, missing };
+    return { plan, spent, dividendCredit: credit, dividendReserve, held, available, remaining: remaining.length, rolling, pending, done, missing };
 }
 
 /** Same projection for /plan, its calendar and the dashboard. The last buy of a merged cycle

@@ -3,7 +3,13 @@ import { createHash } from 'node:crypto';
 import { connectToDatabase } from '@/database/mongoose';
 import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
 import { newRows } from '@/lib/ledger/derive';
+import { SCHWAB_REINVEST_DIVIDEND } from '@/lib/ledger/reinvestment';
 import type { CashFlowRow, FillRow, LedgerAccount } from '@/lib/ledger/types';
+
+// Do not silently duplicate or delete a row booked as the wrong kind by an old importer.
+export class ReinvestmentImportConflict extends Error {
+    constructor() { super('Historical reinvestment row conflicts with a previously imported record; reconcile and correct it before importing.'); }
+}
 
 // Writes one import (Schwab CSV, IBKR Flex pull or uploaded IBKR XML) into the ledger. Rows already there (same
 // sourceRef: Schwab's row hash, IBKR's tradeID / transactionID) are skipped, so importing twice adds nothing.
@@ -16,16 +22,34 @@ export async function writeImport(userId: string, input: {
     const CashFlow = cashFlowModel(db);
     await Promise.all([Fill.init(), CashFlow.init()]); // unique indexes exist before the first write
     const refs = input.rows.map((r) => r.sourceRef);
-    const existing = new Set([
-        ...(await Fill.find({ userId, sourceRef: { $in: refs } }, { sourceRef: 1 }).lean()).map((r) => r.sourceRef),
-        ...(await CashFlow.find({ userId, sourceRef: { $in: refs } }, { sourceRef: 1 }).lean()).map((r) => r.sourceRef),
+    const [storedFills, storedFlows] = await Promise.all([
+        Fill.find({ userId, sourceRef: { $in: refs } }, { sourceRef: 1, account: 1, reinvestment: 1, symbol: 1, qty: 1, price: 1, amountCents: 1, effectiveDate: 1 }).lean(),
+        CashFlow.find({ userId, sourceRef: { $in: refs } }, { sourceRef: 1, account: 1, type: 1 }).lean(),
     ]);
+    const existing = new Set([...storedFills, ...storedFlows].map(r => r.sourceRef));
+    const oldFills = new Map(storedFills.map(r => [r.sourceRef, r]));
+    const oldFlows = new Map(storedFlows.map(r => [r.sourceRef, r]));
+    const tags: string[] = [];
+    for (const row of input.rows) {
+        if (row.kind === 'fill' && row.reinvestment) {
+            if (oldFlows.has(row.sourceRef)) throw new ReinvestmentImportConflict();
+            const old = oldFills.get(row.sourceRef);
+            if (old && old.account === input.account && !old.reinvestment) {
+                if (old.symbol !== row.symbol || old.qty !== row.qty || old.price !== row.price || old.amountCents !== row.amountCents || old.effectiveDate !== row.effectiveDate) throw new ReinvestmentImportConflict();
+                tags.push(row.sourceRef);
+            }
+        } else if (row.kind === 'cash_flow' && row.action === SCHWAB_REINVEST_DIVIDEND && row.type === 'distribution') {
+            const old = oldFlows.get(row.sourceRef);
+            if ((old && old.account === input.account && old.type !== 'distribution') || oldFills.has(row.sourceRef)) throw new ReinvestmentImportConflict();
+        }
+    }
+    if (tags.length) await Fill.updateMany({ userId, account: input.account, sourceRef: { $in: tags }, reinvestment: { $ne: true } }, { $set: { reinvestment: true } });
     const fresh = newRows(existing, input.rows);
     const skipped = input.rows.length - fresh.length;
     const record = await ledgerImportModel(db).create({
         userId, account: input.account, source: input.source, fileName: String(input.fileName ?? '').slice(0, 200),
         fileSha256: createHash('sha256').update(input.text).digest('hex'),
-        added: fresh.length, skipped, warnings: input.warnings.slice(0, 50),
+        added: fresh.length, skipped, warnings: [...(tags.length ? [`Identified ${tags.length} existing dividend reinvestment trade(s); amounts and holdings unchanged.`] : []), ...input.warnings].slice(0, 50),
     });
     const importId = String(record._id);
     const strip = <T extends { kind: string }>(row: T) => { const { kind, ...rest } = row; void kind; return rest; };

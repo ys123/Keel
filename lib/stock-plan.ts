@@ -66,7 +66,7 @@ export function buyDayOfWeek(monday: string, closed: ReadonlySet<string> = new S
     return null;
 }
 
-export type PlanFill = { date: string; qty: number; amountCents: number }; // amountCents < 0 for a buy
+export type PlanFill = { date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
 export type HoldingEvent = { type: EventType; date: string; quote: string; url: string };
 
 export type StockStatus =
@@ -123,7 +123,7 @@ export function stockStatus(input: {
     const missing = [...(plan ? [] : ['plan' as const]), ...(hasReason ? [] : ['reason' as const])];
     if (!plan || missing.length) return { kind: 'needsSetup', missing };
     const start = weekStart(plan.startWeek);
-    const buys = fills.filter((f) => f.qty > 0 && f.date >= start);
+    const buys = fills.filter((f) => f.qty > 0 && !f.reinvestment && f.date >= start);
     if (buys.length >= plan.totalBuys) return { kind: 'done', count: buys.length };
     const invested = investedCost(fills);
     const capCents = positionCapCents(plan);

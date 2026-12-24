@@ -46,7 +46,7 @@ export default function EntryList({ entries, marks = {} }: { entries: LedgerEntr
                                 {e.effectiveDate !== e.postedDate && <span className="block text-[11px] text-faint">{t('asOfDate', { date: e.effectiveDate })}</span>}
                             </td>
                             <td className="px-2 py-2">
-                                {e.kind === 'fill' ? (e.qty > 0 ? t('buy') : t('sell')) : t(`types.${e.type}`)}
+                                {e.kind === 'fill' ? (e.reinvestment ? t('reinvestment') : e.qty > 0 ? t('buy') : t('sell')) : t(`types.${e.type}`)}
                                 {e.source === 'manual' && <span className="pill ms-1.5">{t('manual')}</span>}
                             </td>
                             <td className="px-2 py-2 font-semibold">{e.symbol}</td>
