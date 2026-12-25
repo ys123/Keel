@@ -21,7 +21,7 @@ export default function AddToListButton({
             type="button"
             className={className}
             title={t('addStockTo', { list: listName })}
-            onClick={() => openSearchForList(listId, listName)}
+            onClick={e => openSearchForList(listId, listName, e.currentTarget)}
         >
             <Plus /> {t('addStock')}
         </button>

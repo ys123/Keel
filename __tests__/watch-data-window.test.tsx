@@ -68,6 +68,10 @@ describe('single chart data window', () => {
         await render(workspace());
         expect(host.querySelectorAll('[data-watch-quotes]')).toHaveLength(1);
         expect(get('[data-data-window] [data-feed-state="live"]')).toBeTruthy();
+        expect(get('[data-mobile-quote]').textContent).toContain('$49.65');
+        expect(get('[data-mobile-quote]').textContent).toContain('-1.23%');
+        expect(get('[data-mobile-quote] time').textContent).toBe('22:46:26 GMT+8');
+        expect(get('[data-mobile-quote] time').title).toContain('12月22日');
         expect(price()).toContain('$49.65');
         expect(price()).toContain('22:46:26');
         expect(price()).toContain('Tiingo 推送');
@@ -81,6 +85,7 @@ describe('single chart data window', () => {
         expect(get('[data-dw="close"]').previousElementSibling?.textContent).toBe('收盘价（USD）');
         feed = { ...feed, current: { QQQI: { ...snapshot, price: 49.72 } } };
         await render(workspace());
+        expect(get('[data-mobile-quote]').textContent).toContain('$49.72');
         expect(price()).toContain('$49.72');
         expect(get('[data-dw="close"]').textContent).toBe('50.27');
         await hover(null);
@@ -94,6 +99,7 @@ describe('single chart data window', () => {
         expect(host.querySelectorAll(pace)).toHaveLength(1);
         await act(() => { get('[data-dw-collapse]').click(); });
         expect(get('[data-data-window]')).toBeNull();
+        expect(get('[data-mobile-quote]')).toBeNull();
         expect(price()).toContain('$49.65');
         expect(host.querySelectorAll(pace)).toHaveLength(1);
         await act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' })); });

@@ -1,14 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { CommandDialog, CommandEmpty, CommandInput, CommandList } from "@/components/ui/command"
+import { useEffect, useRef, useState } from "react"
+import { CommandDialog, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { ArrowUpRight, Loader2, Plus } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
 import { addSymbolToList } from "@/lib/actions/watchlist-lists.actions";
-import { useDebounce } from "@/hooks/useDebounce";
 import { cn } from "@/lib/utils";
 // 2026-12-16 the user asked for the palette's original search back: a server action, as upstream had it (it had
 // moved to /api/background in #113 and broke with that route's origin check, test report BUG-03).
@@ -23,13 +21,14 @@ let requestedList: ListTarget | null = null;
 let requestedWatch = false;
 
 // Any button can open the one palette mounted in the app shell.
-export const openSearch = () => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+export const openSearch = (e?: React.MouseEvent<HTMLButtonElement>) =>
+    window.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT, { detail: e?.currentTarget }));
 
 // Opens the same palette in "add to this list" mode: each result gets an Add button and nothing is
 // added to the starred watchlist.
-export const openSearchForList = (id: string, name: string) => {
+export const openSearchForList = (id: string, name: string, trigger?: HTMLElement) => {
     requestedList = { id, name };
-    window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
+    window.dispatchEvent(new CustomEvent(OPEN_SEARCH_EVENT, { detail: trigger }));
 };
 
 // R30: the palette opened from /market: results open the stock page's watch view (?view=watch).
@@ -59,7 +58,9 @@ export function mergeResults(local: StockWithWatchlistStatus[], remote: StockWit
     return [...local, ...remote.filter((s) => !seen.has(s.symbol))];
 }
 
-export default function SearchCommand({ initialStocks, watchlist = [] }: { initialStocks: StockWithWatchlistStatus[]; watchlist?: Pinned[] }) {
+const emptyWatchlist: Pinned[] = [];
+
+export default function SearchCommand({ initialStocks, watchlist = emptyWatchlist }: { initialStocks: StockWithWatchlistStatus[]; watchlist?: Pinned[] }) {
     const router = useRouter();
     const t = useTranslations('SearchCommand');
     const [open, setOpen] = useState(false)
@@ -77,20 +78,24 @@ export default function SearchCommand({ initialStocks, watchlist = [] }: { initi
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
 
+    const trigger = useRef<HTMLElement | null>(null);
     const isSearchMode = !!searchTerm.trim();
-    const displayStocks = isSearchMode ? stocks : stocks?.slice(0, 10);
+    const displayStocks = isSearchMode ? stocks : initialStocks.slice(0, 10);
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
                 e.preventDefault()
+                if (!open && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement;
                 // The shortcut is always a plain search; it bypasses onOpenChange, so clear the target here.
                 setListTarget(null)
                 setWatchMode(false)
                 setOpen(v => !v)
             }
         }
-        const onOpen = () => {
+        const onOpen = (e: Event) => {
+            const button = (e as CustomEvent).detail ?? document.activeElement;
+            if (!open) trigger.current = button instanceof HTMLElement ? button : null;
             // Read once, then clear: a later plain open must not keep adding to the old list.
             setListTarget(requestedList);
             setWatchMode(requestedWatch && !requestedList);
@@ -104,32 +109,31 @@ export default function SearchCommand({ initialStocks, watchlist = [] }: { initi
             window.removeEventListener("keydown", onKeyDown)
             window.removeEventListener(OPEN_SEARCH_EVENT, onOpen)
         }
-    }, [])
-
-    const handleSearch = async () => {
-        if(!isSearchMode) return setStocks(initialStocks);
-
-        const query = searchTerm.trim();
-        const local = localMatches(query, watchlist);
-        setLoading(true)
-        setFailed(null)
-        try {
-            const res = await searchStocksForPalette(query);
-            if (res.ok) setStocks(mergeResults(local, res.stocks));
-            else { setStocks(local); setFailed(res.reason); }
-        } catch {
-            setStocks(local)
-            setFailed('failed')
-        } finally {
-            setLoading(false)
-        }
-    }
-
-    const debouncedSearch = useDebounce(handleSearch, 300);
+    }, [open])
 
     useEffect(() => {
-        debouncedSearch();
-    }, [debouncedSearch, searchTerm, retry]);
+        const query = searchTerm.trim();
+        setFailed(null);
+        setLoading(open && !!query);
+        if (!open) setSearchTerm("");
+        if (!open || !query) return;
+        // An older response must never replace the currently selectable options.
+        let cancelled = false;
+        const timer = window.setTimeout(async () => {
+            const local = localMatches(query, watchlist);
+            try {
+                const res = await searchStocksForPalette(query);
+                if (cancelled) return;
+                if (res.ok) setStocks(mergeResults(local, res.stocks));
+                else { setStocks(local); setFailed(res.reason); }
+            } catch {
+                if (!cancelled) { setStocks(local); setFailed('failed'); }
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        }, 300);
+        return () => { cancelled = true; window.clearTimeout(timer); };
+    }, [open, searchTerm, watchlist, retry]);
 
     const handleSelectStock = () => {
         setOpen(false);
@@ -169,6 +173,13 @@ export default function SearchCommand({ initialStocks, watchlist = [] }: { initi
     return (
         <CommandDialog
             open={open}
+            shouldFilter={false}
+            onCloseAutoFocus={event => {
+                if (trigger.current?.isConnected) {
+                    event.preventDefault();
+                    trigger.current.focus({ preventScroll: true });
+                }
+            }}
             onOpenChange={(next) => {
                 setOpen(next);
                 if (!next) { setListTarget(null); setWatchMode(false); }
@@ -202,42 +213,34 @@ export default function SearchCommand({ initialStocks, watchlist = [] }: { initi
                                 : isSearchMode ? t('results') : t('popular')}
                             <span className="num"> · {displayStocks?.length || 0}</span>
                         </li>
-                        {displayStocks?.map((stock) => (
-                            <li key={stock.symbol} className={cn('search-item', listTarget && 'flex items-center gap-1 pe-2')}>
-                                <Link
-                                    href={watchMode ? `/stocks/${stock.symbol}?view=watch` : `/stocks/${stock.symbol}`}
-                                    onClick={(e) => {
-                                        // In list mode the row files the stock instead of navigating:
-                                        // the prompt says "add", and the row is the biggest target.
-                                        // A modified click is still a request to open the stock.
-                                        if (listTarget) {
-                                            if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-                                            e.preventDefault();
-                                            addToList(stock);
-                                            return;
-                                        }
-                                        handleSelectStock();
-                                    }}
-                                    className={cn('search-item-link group', listTarget && 'min-w-0 flex-1')}
-                                >
-                                    <span className="mono w-20 shrink-0 text-[13px] font-semibold text-brand-ink truncate">{stock.symbol}</span>
-                                    <span className="search-item-name flex-1">{stock.name}</span>
-                                    <span className="hidden sm:block text-xs text-faint truncate max-w-40">{[stock.exchange, stock.type].filter(Boolean).join(' · ')}</span>
-                                    <ArrowUpRight className="size-4 text-faint opacity-0 group-hover:opacity-100 transition-opacity" />
-                                </Link>
-                                {listTarget && (
-                                    <button
-                                        type="button"
-                                        onClick={() => addToList(stock)}
-                                        disabled={adding !== null}
-                                        className="pill h-7 shrink-0"
-                                        title={t('addTitle', { symbol: stock.symbol, list: listTarget.name })}
-                                    >
-                                        <Plus className="size-3.5" /> {adding === stock.symbol ? t('adding') : t('add')}
-                                    </button>
-                                )}
-                            </li>
-                        ))}
+                        {displayStocks.map(stock => {
+                            const href = `/stocks/${encodeURIComponent(stock.symbol)}${watchMode ? '?view=watch' : ''}`;
+                            const highlight = 'cursor-pointer data-[selected=true]:bg-hover data-[selected=true]:ring-1 data-[selected=true]:ring-inset data-[selected=true]:ring-primary';
+                            return (
+                                <li role="presentation" key={stock.symbol} className={cn('search-item', listTarget && 'flex items-center gap-1 pe-2')}>
+                                    <CommandItem asChild value={`view:${stock.symbol}`} onSelect={() => { handleSelectStock(); router.push(href); }}
+                                        className={cn('search-item-link group', highlight, listTarget && 'min-w-0 flex-1')}>
+                                        <a href={href} tabIndex={-1} onClickCapture={event => {
+                                            // Leave modified clicks to the browser. cmdk handles a plain click or Enter.
+                                            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) event.stopPropagation();
+                                            else event.preventDefault();
+                                        }}>
+                                            <span className="mono w-20 shrink-0 truncate text-[13px] font-semibold text-brand-ink">{stock.symbol}</span>
+                                            <span className="search-item-name flex-1">{stock.name}</span>
+                                            <span className="hidden max-w-40 truncate text-xs text-faint sm:block">{[stock.exchange, stock.type].filter(Boolean).join(' · ')}</span>
+                                            {listTarget ? <span>{t('view')}</span> : <ArrowUpRight className="size-4 text-faint" />}
+                                        </a>
+                                    </CommandItem>
+                                    {listTarget && (
+                                        <CommandItem value={`add:${stock.symbol}`} onSelect={() => void addToList(stock)}
+                                            disabled={adding !== null} className={cn('h-11 shrink-0', highlight)}
+                                            aria-label={t('addTitle', { symbol: stock.symbol, list: listTarget.name })}>
+                                            <Plus className="size-3.5" /> {adding === stock.symbol ? t('adding') : t('add')}
+                                        </CommandItem>
+                                    )}
+                                </li>
+                            );
+                        })}
                     </ul>
                 )}
             </CommandList>

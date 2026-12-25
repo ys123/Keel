@@ -87,7 +87,7 @@ export default function IbkrConnectionForm({ status }: { status: IbkrStatus }) {
             ) : (
                 <p className="text-faint">{status.cannotSaveReason === 'no-master-key' ? t('noMasterKey') : t('needsPassword')}</p>
             )}
-            <details className="text-[12px] text-faint">
+            <details id="ibkr-setup" className="text-[12px] text-faint">
                 <summary className="cursor-pointer">{t('setupTitle')}</summary>
                 <ol className="mt-1 list-decimal ps-5">
                     <li>{t('setup1')}</li>

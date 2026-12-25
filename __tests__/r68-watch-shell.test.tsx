@@ -136,6 +136,11 @@ describe('B257 full screen', () => {
         const panel = document.querySelector('[data-chart="watch"]')!;
         expect(panel.getAttribute('data-fullscreen')).toBe('true');
         expect(panel.className).toContain('fixed');
+        await click(document.querySelector('[data-layers-button]'));
+        expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+        await key('Escape', document.activeElement ?? document.body);
+        expect(document.querySelector('[role="dialog"][data-state="open"]')).toBeNull();
+        expect(panel.getAttribute('data-fullscreen')).toBe('true');
         await key('Escape');
         expect(panel.getAttribute('data-fullscreen')).toBeNull();
         proto.requestFullscreen = saved;

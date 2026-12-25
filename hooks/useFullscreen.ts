@@ -18,11 +18,9 @@ export function useFullscreen(ref: RefObject<HTMLElement | null>) {
 
     useEffect(() => {
         if (!overlay) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOverlay(false); };
-        window.addEventListener('keydown', onKey);
         const prev = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+        return () => { document.body.style.overflow = prev; };
     }, [overlay]);
 
     const enter = useCallback(async () => {

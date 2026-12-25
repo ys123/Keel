@@ -51,7 +51,7 @@ async function record(userId: string, ok: boolean, patch: { error?: string; adde
     await Promise.all([
         providerEventModel(db).create({ provider: 'ibkr', userId, ok, request: false, at, ...(patch.error ? { error: patch.error } : {}), ...(typeof patch.added === 'number' ? { added: patch.added } : {}) }),
         ibkrConnectionModel(db).updateOne({ userId }, {
-            $set: { lastSyncAt: at, lastSyncOk: ok, lastError: patch.error ?? '', lastAdded: patch.added ?? 0, ...(patch.paused ? { paused: patch.paused } : {}), ...(patch.warnings ? { lastWarnings: patch.warnings.slice(0, 20) } : {}) },
+            $set: { lastSyncAt: at, lastSyncOk: ok, lastError: patch.error ?? '', lastAdded: patch.added ?? 0, ...(patch.paused ? { paused: patch.paused } : {}), ...(patch.warnings ? { lastWarningCount: patch.warnings.length, lastWarnings: patch.warnings.slice(0, 20) } : {}) },
         }),
     ]).catch((e) => console.warn('[ibkr] could not record the sync:', e instanceof Error ? e.message : e));
 }

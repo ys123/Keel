@@ -90,6 +90,22 @@ describe('R59 old anchors (B222)', () => {
         if (want === 'plan') expect(nav.push).not.toHaveBeenCalled();
         else expect(nav.push).toHaveBeenCalledWith(`/profile?tab=${want}#${id}`, { scroll: false });
     });
+    it.each(['statement-schwab', 'data-in-acct_2', 'manual-entry'])('scrolls the workspace after #%s mounts', async id => {
+        expect(profileHref(id)).toBe('/profile?tab=broker#' + id);
+        window.location.hash = '#' + id;
+        await render(<ProfileTabsProvider tab="broker"><main className="workspace"><ProfileHashRedirect hasTabParam tab="broker" /></main></ProfileTabsProvider>);
+        const workspace = host.querySelector('main')!;
+        const scroll = vi.spyOn(workspace, 'scrollTo').mockImplementation(() => {});
+        await new Promise(r => setTimeout(r, 12));
+        expect(scroll).not.toHaveBeenCalled();
+        const target = document.createElement('section');
+        target.id = id;
+        vi.spyOn(target, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+        vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 1087, 300, 400));
+        workspace.appendChild(target);
+        await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 1075 }));
+        expect(nav.push).not.toHaveBeenCalled();
+    });
     it('an explicit ?tab= is not overridden by the hash', async () => {
         window.location.hash = '#api-keys';
         await render(<ProfileTabsProvider tab="plan"><ProfileHashRedirect hasTabParam tab="plan" /></ProfileTabsProvider>);

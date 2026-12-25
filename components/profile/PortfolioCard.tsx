@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition, type ReactNode } from 'react';
+import { useRef, useState, useTransition, type ReactNode } from 'react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -77,8 +78,15 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
     const t = useTranslations('Portfolio');
     const [draft, setDraft] = useState<Draft>({ name: portfolio?.name ?? '', source: portfolio?.source ?? 'manual', role: portfolio?.role ?? 'record', reinvestmentMode: reinvestmentMode(portfolio?.reinvestmentMode) });
     const [pending, start] = useTransition();
-    const [deleting, setDeleting] = useState(false);
+    const [action, setAction] = useState<'archive' | 'delete' | null>(null);
     const [confirm, setConfirm] = useState('');
+    const trigger = useRef<HTMLButtonElement>(null);
+    const cancel = useRef<HTMLButtonElement>(null);
+    const ask = (button: HTMLButtonElement, kind: 'archive' | 'delete') => {
+        trigger.current = button;
+        setConfirm('');
+        setAction(kind);
+    };
     const fail = (e: PortfolioError | 'failed'): void => { toast.error(t(`errors.${e}`)); };
     const changed = !portfolio || draft.name !== portfolio.name || draft.source !== portfolio.source || draft.role !== portfolio.role || draft.reinvestmentMode !== reinvestmentMode(portfolio.reinvestmentMode);
     const locked = !!portfolio && portfolio.records > 0;
@@ -95,6 +103,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
         const res = await archivePortfolio(portfolio!.id, on).catch(() => null);
         if (!res) return fail('failed');
         if (!res.ok) return fail(res.error);
+        setAction(null);
         onDone(portfolio!.id);
     });
     const remove = () => start(async () => {
@@ -113,6 +122,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
         const res = await deletePortfolio(p.id, confirm).catch(() => null);
         if (!res) return fail('failed');
         if (!res.ok) return fail(res.error);
+        setAction(null);
         toast.success(t('deleted'));
         onGone?.();
     });
@@ -199,24 +209,34 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                         {portfolio.role !== 'record' && <p className="text-[12px] text-down">{t('deleteRoleWarn', { role: t(`roles.${portfolio.role}`) })}</p>}
                         {portfolio.connected && <p className="text-[12px] text-faint">{t('connectedNote')}</p>}
                         <div className="flex flex-wrap gap-2">
-                            <button type="button" className="btn btn-ghost h-8" disabled={pending} onClick={() => archive(!portfolio.archivedAt)} data-testid="portfolio-archive">
+                            <button type="button" className="btn btn-ghost h-8" disabled={pending} onClick={e => portfolio.archivedAt ? archive(false) : ask(e.currentTarget, 'archive')} data-testid="portfolio-archive">
                                 {portfolio.archivedAt ? <><ArchiveRestore />{t('unarchive')}</> : <><Archive />{t('archive')}</>}
                             </button>
-                            <button type="button" className="btn btn-ghost h-8 text-down" disabled={pending || portfolio.connected} onClick={() => setDeleting(!deleting)} data-testid="portfolio-delete"><Trash2 />{t('delete')}</button>
+                            <button type="button" className="btn btn-ghost h-8 text-down" disabled={pending || portfolio.connected} onClick={e => ask(e.currentTarget, 'delete')} data-testid="portfolio-delete"><Trash2 />{t('delete')}</button>
                         </div>
-                        {deleting && (
-                            <div className="flex flex-col gap-2 rounded-lg border border-border p-3" role="alertdialog" aria-label={t('delete')}>
-                                <p>{portfolio.records > 0 ? t('deleteWithRecords', { count: portfolio.records, name: portfolio.name }) : t('deleteEmpty')}</p>
-                                {portfolio.records > 0 && <input className={cn(field, 'max-w-xs')} value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label={t('name')} data-testid="portfolio-confirm" />}
-                                <div className="flex flex-wrap gap-2">
-                                    <button type="button" className="btn btn-primary h-8" disabled={pending || (portfolio.records > 0 && confirm.trim() !== portfolio.name)} onClick={remove}>
-                                        {portfolio.records > 0 ? t('deleteConfirm') : t('delete')}
-                                    </button>
-                                    {portfolio.records > 0 && !portfolio.archivedAt && <button type="button" className="btn btn-ghost h-8" onClick={() => archive(true)}>{t('archive')}</button>}
-                                    <button type="button" className="btn btn-ghost h-8" onClick={() => setDeleting(false)}>{t('cancel')}</button>
+                        <Dialog open={action !== null} onOpenChange={open => { if (!open && !pending) setAction(null); }}>
+                            <DialogContent role="alertdialog" showCloseButton={false} className="max-h-[85dvh] overflow-y-auto break-words p-4 text-sm sm:max-w-md"
+                                onOpenAutoFocus={e => { e.preventDefault(); cancel.current?.focus(); }}
+                                onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus(); }}>
+                                <DialogTitle>{action === 'archive' ? t('archiveTitle', { name: portfolio.name }) : t('delete')}</DialogTitle>
+                                <DialogDescription asChild>
+                                    <div className="space-y-2">
+                                        <p>{action === 'archive' ? t('archiveEffect') : portfolio.records > 0 ? t('deleteWithRecords', { count: portfolio.records, name: portfolio.name }) : t('deleteEmpty')}</p>
+                                        {portfolio.role !== 'record' && !portfolio.archivedAt && <p className="text-down">{t('deleteRoleWarn', { role: t(`roles.${portfolio.role}`) })}</p>}
+                                    </div>
+                                </DialogDescription>
+                                {action === 'delete' && portfolio.records > 0 && <input className={cn(field, 'w-full min-w-0')} value={confirm}
+                                    onChange={e => setConfirm(e.target.value)} aria-label={t('name')} data-testid="portfolio-confirm" />}
+                                <div className="flex flex-wrap justify-end gap-2">
+                                    <button ref={cancel} type="button" className="btn btn-ghost min-h-11" disabled={pending} onClick={() => setAction(null)}>{t('cancel')}</button>
+                                    {action === 'archive'
+                                        ? <button type="button" className="btn btn-primary min-h-11" disabled={pending} onClick={() => archive(true)}>{t('archive')}</button>
+                                        : <button type="button" className="btn btn-primary min-h-11" disabled={pending || action !== 'delete' || (portfolio.records > 0 && confirm.trim() !== portfolio.name)} onClick={remove}>
+                                            {portfolio.records > 0 ? t('deleteConfirm') : t('delete')}
+                                        </button>}
                                 </div>
-                            </div>
-                        )}
+                            </DialogContent>
+                        </Dialog>
                     </div>
                 </>
             )}

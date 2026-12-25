@@ -229,6 +229,10 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const [moreTools, setMoreTools] = useState(false);
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
+            // Radix dismisses only its top layer during capture. Do not also leave
+            // the workspace or process a held Esc while the layer is closing.
+            if (e.defaultPrevented || e.isComposing || (e.key === 'Escape' && e.repeat) ||
+                document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
             const a = shortcutFor(e);
             if (!a) return;
             if (a.startsWith('mode:')) { const m = a.slice(5) as WatchMode; if (modes.includes(m)) { e.preventDefault(); setMode(m); } }
@@ -296,7 +300,8 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
     const lineText = (b: Basis) => (b === 'post' ? t('basisPost') : b === 'pre' ? t('basisPre') : t('price'));
 
     const inPanel = mode === 'single' && layout.dataWindow;
-    const quote = <WatchQuote series={live} feed={feed} range={span} intraday={intraday} candles={layout.candles && line === 'price'} panel={inPanel} />;
+    const quoteProps = { series: live, feed, range: span, intraday, candles: layout.candles && line === 'price' };
+    const quote = <WatchQuote {...quoteProps} panel={inPanel} />;
     const Icon = fs.full ? Minimize2 : Maximize2;
     const toolbar = (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px]" data-watch-toolbar>
@@ -383,7 +388,7 @@ export default function WatchWorkspace({ context, data, peers = [], singleData, 
                 <>
                     {toolbar}
                     {layout.range === 'held' && range !== 'held' && mode === 'single' && <p className="text-[12px] text-warn">{tw('heldUnavailable')}</p>}
-                    {!inPanel && quote}
+                    {inPanel ? <div className="@container"><WatchQuote {...quoteProps} compact /></div> : quote}
                     <div ref={bodyRef} className="flex flex-col gap-2">{body}</div>
                     {mode !== 'grid' && !intraday && (
                         <ChartCaption kind={mode === 'compare' ? (layout.ratio && compare.length === 1 ? 'ratio' : 'compare') : 'line'} line={line} w={w}

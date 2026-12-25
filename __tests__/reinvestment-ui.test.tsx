@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '@/messages/en.json';
 import zh from '@/messages/zh.json';
-import type { PortfolioRow } from '@/lib/actions/portfolio.actions';
+import { archivePortfolio, deletePortfolio, type PortfolioRow } from '@/lib/actions/portfolio.actions';
 
 const spies = vi.hoisted(() => ({ update: vi.fn(async () => ({ ok: true })), add: vi.fn(async () => ({ ok: true })), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: spies.refresh }) }));
@@ -51,5 +51,29 @@ describe('reinvestment UI', () => {
         await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
         expect(spies.add).toHaveBeenCalledWith(expect.objectContaining({ account: 'schwab', reinvestment: true }));
         expect(checkbox.checked).toBe(false);
+    });
+});
+
+describe('portfolio confirmations', () => {
+    it.each(['archive', 'delete'])('requires separate consent for %s and restores focus on Escape', async action => {
+        await render('zh', <PortfolioCard portfolios={[portfolio]} />);
+        const trigger = host.querySelector<HTMLButtonElement>(`[data-testid="portfolio-${action}"]`)!;
+        await act(async () => { trigger.focus(); trigger.click(); });
+        const dialog = document.querySelector('[role="alertdialog"]')!;
+        expect(dialog.textContent).toContain('下单卡');
+        expect(document.activeElement?.textContent).toBe('取消');
+        const confirm = dialog.querySelectorAll('button')[1];
+        if (action === 'archive') {
+            expect(confirm.textContent).toBe('归档');
+            expect(dialog.querySelector('input')).toBeNull();
+        } else {
+            expect(confirm.textContent).toContain('删除');
+            expect(confirm.disabled).toBe(true);
+            expect(dialog.querySelector('input')).toBeTruthy();
+        }
+        await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+        await vi.waitFor(() => expect(document.activeElement === trigger).toBe(true));
+        expect(archivePortfolio).not.toHaveBeenCalled();
+        expect(deletePortfolio).not.toHaveBeenCalled();
     });
 });

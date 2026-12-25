@@ -886,7 +886,7 @@
   },
   "SearchCommand": {
     "dialogTitle": "Command Palette",
-    "dialogDescription": "Search for a command to run...",
+    "dialogDescription": "Search stocks. Use the arrow keys to choose, Enter to confirm and Esc to close.",
     "placeholder": "Search by company or symbol",
     "searching": "Searching",
     "noMatch": "Nothing matches “{query}”",
@@ -894,7 +894,8 @@
     "results": "Results",
     "popular": "Popular",
     "listPlaceholder": "Add a stock to “{list}”",
-    "addingTo": "Adding to <name>{list}</name>",
+    "view": "View",
+    "addingTo": "View a stock or add it to <name>{list}</name>",
     "addedToList": "{symbol} added to “{list}”",
     "addFailed": "Couldn’t add the symbol",
     "addTitle": "Add {symbol} to {list}",
@@ -1493,8 +1494,15 @@
       "ibkr": "IBKR answered error {code}; try again later.",
       "other": "Got {what}; check that the query's Format is XML."
     },
-    "unbooked": "The last pull has {count} records that were not booked (open to see them)",
-    "unbookedHelp": "For example cash in another currency, or a transfer with no amount. Look here first when reconciliation disagrees; add a manual row in the ledger if needed."
+    "pullPartial": "Pull succeeded · {count, plural, one {# unbooked item} other {# unbooked items}}",
+    "unbooked": "Previous successful pull · {count} unbooked",
+    "limited": "Only the first {count} items are shown. Check the full Flex report.",
+    "guidance": {
+      "query": "Add the missing sections to the IBKR Flex Query, then pull again.",
+      "currency": "Check these items against the broker statement. Do not enter non-USD amounts as USD or duplicate booked shares.",
+      "manual": "Check missing fields and confirm the item is absent from the ledger. Select the IBKR portfolio before entering a USD transaction.",
+      "review": "Compare these items with your Flex statement before making any changes."
+    }
   },
   "Calendar": {
     "filled": "Filled",
@@ -1917,7 +1925,9 @@
     "unarchive": "Unarchive",
     "delete": "Delete",
     "deleteEmpty": "This Portfolio has no records. Delete it?",
-    "deleteWithRecords": "This Portfolio has {count} records. Deleting removes them too; a CSV of them downloads first. Type its name \"{name}\" to confirm, or archive it instead.",
+    "archiveTitle": "Archive “{name}”?",
+    "archiveEffect": "This portfolio will move to the archived list. Its records will be kept and you can restore it later.",
+    "deleteWithRecords": "This Portfolio has {count} records. Deleting removes them too; a CSV of them downloads first. Type its name \"{name}\" to confirm.",
     "deleteRoleWarn": "Deleting or archiving stops the {role} order card.",
     "deleteConfirm": "Download CSV and delete",
     "deleted": "Deleted",
