@@ -27,7 +27,7 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { led
                     <p className="mb-2 flex items-center gap-1 font-semibold">{t('ibkr')}<InfoTip label={t('ibkr')} guide="ibkr">{t('ibkrHow')}</InfoTip></p>
                     <IbkrConnectionForm status={ibkr} />
                 </div>
-                {ibkr.connected && ibkr.lastSyncOk !== undefined && (
+                {ibkr.connected && ibkr.lastSyncOk !== undefined && !(ibkr.lastSyncOk && ibkr.lastWarnings?.length) && (
                     <span className={`pill ${ibkr.lastSyncOk ? 'is-up' : 'is-down'}`}>{ibkr.lastSyncOk ? t('ibkrOk') : t('ibkrFailed')}</span>
                 )}
             </li>

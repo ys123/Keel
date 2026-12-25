@@ -22,6 +22,7 @@ export interface IIbkrConnection {
     // Cash Transactions types the last pull didn't know: the batch waits until each is classified
     paused: { action: string; count: number; example: string }[];
     /** Records the last pull read but could not book (test report BUG-08): shown on /ledger, never dropped silently */
+    lastWarningCount?: number;
     lastWarnings?: string[];
     /** R60: the ibkr_flex Portfolio the pulls go to; missing = the migrated 'ibkr' one (connectionPortfolioId) */
     portfolioId?: string;
@@ -46,6 +47,7 @@ const IbkrConnectionSchema = new Schema<IIbkrConnection>(
         lastAdded: { type: Number },
         paused: { type: [{ _id: false, action: String, count: Number, example: String }], default: [] },
         portfolioId: { type: String },
+        lastWarningCount: { type: Number },
         lastWarnings: { type: [String], default: undefined },
     },
     { timestamps: true, collection: 'ibkr_connections' }

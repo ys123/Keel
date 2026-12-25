@@ -19,6 +19,19 @@ type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeo
 // it is listed here to classify, then the same pull or file runs again.
 const NOT_FLEX_KINDS = ['csv', 'html', 'empty', 'xml-no-statement', 'text'] as const;
 
+// Existing pulls store bounded, human-readable notes. Only offer manual entry
+// for known missing fields. Never infer an action from the broker description.
+export function warningAction(note: string) {
+    const separator = ' · not booked: ';
+    const at = note.lastIndexOf(separator);
+    if (at < 0) return 'review';
+    const reason = note.slice(at + separator.length);
+    if (reason.startsWith('not in the query,')) return 'query';
+    if (['only USD is booked', 'no USD bought or sold', 'shares booked, the cash in another currency is not'].includes(reason)) return 'currency';
+    if (['no tradeID or date', 'no quantity or price', 'no amount or date', 'no transactionID or date', 'no quantity', 'no amount'].includes(reason)) return 'manual';
+    return 'review';
+}
+
 export default function IbkrSyncControls({ status, upload = false }: { status: IbkrStatus; upload?: boolean }) {
     const t = useTranslations('Ibkr');
     const tl = useTranslations('LedgerPage');
@@ -31,10 +44,13 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
     const [paused, setPaused] = useState(status.paused);
     const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
 
+    const warnings = status.lastWarnings ?? [];
+    const count = status.lastWarningCount ?? warnings.length;
     const show = (r: Result) => {
         if (r.ok) {
             setPaused([]);
-            toast.success(t('pulled', { added: r.added, skipped: r.skipped }));
+            if (r.warnings.length) toast.warning(t('pullPartial', { count: r.warnings.length }));
+            else toast.success(t('pulled', { added: r.added, skipped: r.skipped }));
             router.refresh();
             return;
         }
@@ -92,13 +108,23 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
                 )}
             </div>
             {/* Test report BUG-08: what the last pull read but could not book is listed, never dropped silently */}
-            {status.lastWarnings && status.lastWarnings.length > 0 && (
-                <details className="text-down" data-ibkr-unbooked>
-                    <summary className="cursor-pointer">{t('unbooked', { count: status.lastWarnings.length })}</summary>
-                    <ul className="mt-1 flex flex-col gap-0.5 text-[12px] text-faint">
-                        {status.lastWarnings.map((w) => <li key={w} className="mono">{w}</li>)}
-                    </ul>
-                    <p className="mt-1 text-[12px] text-faint">{t('unbookedHelp')}</p>
+            {warnings.length > 0 && (
+                <details className="text-warn" data-ibkr-unbooked>
+                    <summary className="cursor-pointer font-semibold">{t(status.lastSyncOk ? 'pullPartial' : 'unbooked', { count })}</summary>
+                    {count > warnings.length && <p>{t('limited', { count: warnings.length })}</p>}
+                    {(['query', 'currency', 'manual', 'review'] as const).map(action => {
+                        const rows = warnings.filter(w => warningAction(w) === action);
+                        if (!rows.length) return null;
+                        return <div key={action} className="mt-2 break-words text-[12px] text-foreground">
+                            <p>{t(`guidance.${action}`)}</p>
+                            {action === 'manual' && <a href="#manual-entry" className="underline underline-offset-2">{tl('manualTitle')}</a>}
+                            {action === 'query' && <a href="#ibkr-setup" className="underline underline-offset-2"
+                                onClick={() => document.getElementById('ibkr-setup')?.setAttribute('open', '')}>{t('setupTitle')}</a>}
+                            <ul className="mt-1 flex flex-col gap-0.5 text-faint">
+                                {rows.map((w, i) => <li key={i} className="mono">{w}</li>)}
+                            </ul>
+                        </div>;
+                    })}
                 </details>
             )}
             {paused.length > 0 && (

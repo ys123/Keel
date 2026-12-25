@@ -32,6 +32,7 @@ export type IbkrStatus = {
     lastAdded?: number;
     paused: { action: string; count: number; example: string }[];
     /** Records the last successful pull could not book (non-USD, no amount, …) */
+    lastWarningCount?: number;
     lastWarnings?: string[];
     canSave: boolean;
     cannotSaveReason?: 'no-master-key' | 'no-password';
@@ -88,6 +89,7 @@ export async function getIbkrStatus(): Promise<IbkrStatus> {
             lastError: row.lastError || undefined,
             lastAdded: row.lastAdded,
             paused: (row.paused ?? []).map((p) => ({ action: p.action, count: p.count, example: p.example })),
+            lastWarningCount: row.lastWarningCount,
             lastWarnings: (row.lastWarnings ?? []).slice(0, 20),
         };
     } catch {

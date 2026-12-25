@@ -6,7 +6,7 @@ import { useSwitchNavigation } from '@/hooks/useSwitchNavigation';
 import { Briefcase, CalendarClock, Database, KeyRound, Landmark, Loader2, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { PROFILE_ANCHOR_TAB, PROFILE_TABS, type ProfileTab } from '@/lib/profile-tabs';
+import { profileTabForAnchor, PROFILE_TABS, type ProfileTab } from '@/lib/profile-tabs';
 
 // R59: the tab bar under the name card. Selection in ?tab=; a click selects the tab at once (useOptimistic) and shows
 // its skeleton until the server has rendered the new tab; arrow keys move between tabs (WAI-ARIA tabs pattern, automatic
@@ -127,21 +127,52 @@ export function ProfileHashRedirect({ hasTabParam, tab }: { hasTabParam: boolean
     const selectRef = useRef(select);
     selectRef.current = select;
     useEffect(() => {
+        let stop = () => {};
         const go = (explicitTab: boolean) => {
-            const id = decodeURIComponent(window.location.hash.slice(1));
-            const target = id ? PROFILE_ANCHOR_TAB[id] : undefined;
+            stop();
+            let id: string;
+            try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { return; }
+            const target = profileTabForAnchor(id);
             if (!target) return;
-            if (target === tab) document.getElementById(id)?.scrollIntoView({ block: 'start' });
-            else if (!explicitTab) selectRef.current(target, id);
+            if (target !== tab) {
+                if (!explicitTab) selectRef.current(target, id);
+                return;
+            }
+            // Suspense can stream the broker forms after the tab shell. Wait for the
+            // visible section, then scroll only the app workspace, below the tab bar.
+            const root = document.querySelector('main.workspace') ?? document.body;
+            let frame = 0;
+            const locate = () => {
+                const section = document.getElementById(id);
+                if (!section || !root.contains(section) || !section.getClientRects().length) return;
+                stop();
+                if (root === document.body) section.scrollIntoView({ block: 'start' });
+                else root.scrollTo({ top: root.scrollTop + section.getBoundingClientRect().top - root.getBoundingClientRect().top - 12 });
+            };
+            const schedule = () => {
+                window.cancelAnimationFrame(frame);
+                frame = window.requestAnimationFrame(locate);
+            };
+            const observer = new MutationObserver(schedule);
+            const limit = window.setTimeout(() => stop(), 15000);
+            stop = () => {
+                window.clearTimeout(limit);
+                window.cancelAnimationFrame(frame);
+                observer.disconnect();
+            };
+            observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+            schedule();
         };
-        // After the router's own mount effects (a parent's effect runs after this child's, and the App Router writes the
-        // history entry on mount, which could replace our push): found by scripts/e2e-batch10.ts, 1 in ~12 loads
+        let hash = window.location.hash;
         const first = window.setTimeout(() => go(hasTabParam), 0);
-        // a hash followed later is a request for that block, whatever ?tab= says
-        const atMount = window.location.hash;
-        const onHash = () => { if (window.location.hash !== atMount) go(false); };
+        const onHash = () => {
+            if (window.location.hash === hash) return;
+            hash = window.location.hash;
+            window.clearTimeout(first);
+            go(false);
+        };
         window.addEventListener('hashchange', onHash);
-        return () => { window.clearTimeout(first); window.removeEventListener('hashchange', onHash); };
+        return () => { stop(); window.clearTimeout(first); window.removeEventListener('hashchange', onHash); };
     }, [tab, hasTabParam]);
     return null;
 }
