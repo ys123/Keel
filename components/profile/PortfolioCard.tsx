@@ -85,7 +85,7 @@ export default function PortfolioCard({ portfolios, open }: { portfolios: Portfo
 function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDone: (id: string) => void; onGone?: () => void }) {
     const t = useTranslations('Portfolio');
     const [draft, setDraft] = useState<Draft>(() => draftOf(portfolio));
-    const reserve = draft.rolloverMode === 'off' ? 0 :
+    const reserve = draft.role !== 'stock' && draft.rolloverMode === 'off' ? 0 :
         /^\d{1,9}(?:\.\d{1,2})?$/.test(draft.reserve) ? parseCents(draft.reserve) : null;
     const [pending, start] = useTransition();
     const [action, setAction] = useState<'archive' | 'delete' | null>(null);
@@ -159,7 +159,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                 </div>
                 <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                     <Label htmlFor={`${idp}-role`} text={t('role')} tip={<TipText>{t('roleHelp')}</TipText>} />
-                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole, rolloverMode: e.target.value === 'etf' ? draft.rolloverMode : 'off', reinvestmentMode: e.target.value !== 'etf' && draft.reinvestmentMode === 'dca' ? 'cash' : draft.reinvestmentMode })} data-testid="portfolio-role">
+                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole, reserve: '0.00', rolloverMode: e.target.value === 'etf' ? draft.rolloverMode : 'off', reinvestmentMode: e.target.value !== 'etf' && draft.reinvestmentMode === 'dca' ? 'cash' : draft.reinvestmentMode })} data-testid="portfolio-role">
                         {PORTFOLIO_ROLES.map((r) => <option key={r} value={r}>{t(`roles.${r}`)}</option>)}
                     </select>
                 </div>
@@ -183,16 +183,16 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                         </select>
                     </div>
                     <p id={`${idp}-rollover-help`} className="text-[12px] text-faint sm:ms-[7.5rem]">{t(`rolloverHelp.${draft.rolloverMode}`)}</p>
-                    {draft.rolloverMode !== 'off' && <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                </>}
+                {(draft.role === 'stock' || draft.rolloverMode !== 'off') && <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                         <Label htmlFor={`${idp}-reserve`} text={t('reserve')} />
                         <input id={`${idp}-reserve`} className={cn(field, 'w-full max-w-36')} inputMode="decimal"
                             value={draft.reserve} onChange={e => setDraft({ ...draft, reserve: e.target.value })}
                             aria-invalid={reserve === null} data-testid="portfolio-reserve" />
                         <p className={cn('text-[12px] sm:col-start-2', reserve === null ? 'text-down' : 'text-faint')}>
-                            {t(reserve === null ? 'reserveInvalid' : 'reserveHelp')}
+                            {t(reserve === null ? 'reserveInvalid' : draft.role === 'stock' ? 'stockReserveHelp' : 'reserveHelp')}
                         </p>
-                    </div>}
-                </>}
+                </div>}
                 <div className="flex gap-2 sm:ms-[7.5rem]">
                     <button type="submit" className="btn btn-primary h-8" disabled={pending || !changed || !draft.name.trim() || reserve === null}>{t('save')}</button>
                     {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft(draftOf(portfolio))}>{t('cancel')}</button>}

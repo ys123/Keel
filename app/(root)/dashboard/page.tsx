@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
 import { getPolicyState } from '@/lib/actions/policy.actions';
-import { allocationVsTargets, basketOf, defaultSymbol, settingsInForce } from '@/lib/policy';
+import { allocationForPositions, basketOf, defaultSymbol, settingsInForce } from '@/lib/policy';
 import { getOrderGuide } from '@/lib/actions/order-settings.actions';
 import { readStockCards } from '@/lib/stock-store';
 import { countEtf } from '@/lib/overview/orders';
@@ -68,10 +68,8 @@ export default async function Dashboard() {
     const staleList = fresh.filter((f) => f.stale);
 
     const etfPositions = valueLedger(etfView?.entries ?? [], prices).positions;
-    const allocation = allocationVsTargets(policy.etfTargets, Object.fromEntries(etfPositions.map(p => [p.symbol, p.marketValueCents ?? 0])));
-    const basketMissing = etfPositions.some(p => basket.includes(p.symbol) && p.qty > 0 && p.marketValueCents === null);
-    const holdingAllocation = basketMissing ? allocation.map(row => ({ ...row, currentWeight: null, gap: null })) : allocation;
-    const symbol = defaultSymbol(policy, allocation);
+    const { rows: holdingAllocation, missing } = allocationForPositions(policy.etfTargets, etfPositions);
+    const symbol = defaultSymbol(policy, holdingAllocation);
     // Use the same cards as /plan without fetching quotes or base rates for a count.
     const [guide, cards] = await Promise.all([getOrderGuide(symbol), readStockCards(userId, new Date(), false).catch(() => [])]);
     const rows = bars[symbol] ?? [];
@@ -79,7 +77,7 @@ export default async function Dashboard() {
     // After the buy day, cycle.next may already be in another week or funding cycle.
     const week = guide.buyDate && cycleOfDate(guide.buyDate, new Set(orderSettings?.closed), funding.schedule);
     const thisWeek = week && guide.buyDate ? { ...week, next: guide.buyDate } : cycle;
-    const etf = guide.noPortfolio ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref, guide);
+    const etf = guide.noPortfolio || (basket.length > 1 && missing.length > 0) ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref, guide);
     const completed = cycle?.dates.filter((d, i) => etfView?.entries.some(e =>
         e.kind === 'fill' && e.qty > 0 && !e.reinvestment && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
         && (!cycle.dates[i + 1] || e.effectiveDate < cycle.dates[i + 1]))) ?? [];
@@ -104,7 +102,7 @@ export default async function Dashboard() {
     return (
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4" data-overview>
             <div className="grid gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_330px]">
-                <NextStep cycle={cycle} today={today} status={status} etf={etf} stocks={cards.filter(c => c.status.kind === 'order').length}
+                <NextStep cycle={cycle} today={today} status={status} etf={etf} stocks={cards.filter(c => c.status.kind === 'order' && c.funding?.blocked === null).length}
                     completed={completed} placed={guide.placed} filled={guide.filled} recorded={weekly.length} symbols={[...new Set(weekly.map(e => e.symbol))]} needsReview={weekly.length > 0 && (guide.placed || !guide.filled || guide.buyDate !== cycle?.next)} planKnown={!!cycle && guide.buyDate === cycle.next && !guide.failed && !guide.noPortfolio} />
                 <Account totals={totals} names={perAccount.map(a => a.name)} points={points} asOf={Object.entries(bars).filter(([sym]) => values.has(sym)).map(([, rows]) => rows.at(-1)?.date).filter((d): d is string => !!d).sort()[0] ?? null} />
             </div>

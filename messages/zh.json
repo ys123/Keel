@@ -158,6 +158,8 @@
     "ledger": "账本",
     "statement": "Schwab",
     "diff": "差额",
+    "pendingEntries": "尚未生效或入账的记录",
+    "pendingEntriesHelp": "保留原始记录，暂不计入当前现金和持仓。",
     "entriesTitle": "成交和资金流水",
     "entriesSub": "共 {count, plural, other {# 条}}，最新的在前",
     "importTitle": "导入嘉信 CSV",
@@ -543,6 +545,9 @@
     "policyFailedRules": "无法读取投资策略，请刷新。读到之前不显示规则，也不出下单卡。",
     "noEtfPortfolio": "还没有 ETF 定投 Portfolio，去个人资料 → Portfolio 设置。",
     "noEtfPortfolioLink": "去个人资料 → Portfolio →",
+    "missingQuotes": "持仓缺少报价（{symbols}），暂不计算权重偏差或自动选股。",
+    "allocationUnknown": "暂时无法核对组合权重，已暂停自动选股。",
+    "pickManually": "请在下方手动选择代码，或更新行情后刷新页面。",
     "policyFailed": "无法读取投资策略，所以这里不出下单卡（不会用默认规则代替）。请刷新；还不行就看容器日志。",
     "money": {
       "tooLarge": "小数点前最多九位数字。",
@@ -1540,6 +1545,10 @@
     "saveFailed": "备注没存上，请重试"
   },
   "StockOrders": {
+    "short": "截至本计划周合计需 {required}，可用 {available}，还差 {gap}。已暂停本周订单。",
+    "unknownCash": "无法核对个股组合现金，请检查组合用途及最新流水。",
+    "checkCash": "查看账本",
+    "funding": "扣除预留 {reserve} 后可用 {available}，截至本计划周合计需 {required}。",
     "title": "股票",
     "sub": "按亏损预算和理由卡分批买入",
     "planLine": "亏损预算 {budget} · 上限 {cap}（成本）· 共 {buys} 笔",
@@ -1969,6 +1978,7 @@
       "all": "计入历史现金结余，包括税后分红和卖出所得。排除本月提前入金和待券商复投的分红。"
     },
     "reserve": "预留现金（$）",
+    "stockReserveHelp": "填入未成交挂单占用及其他需预留的现金总额。Keel 不会实时读取券商挂单，成交入账后请更新。",
     "reserveHelp": "结转开启时，始终留出这笔现金。无需预留请填 0。仅影响 Keel 预算，不向券商下单。",
     "reserveInvalid": "请输入非负金额，整数最多 9 位，小数最多 2 位。",
     "reinvestmentHelp": "仅设置 Keel 的记账与定投预算口径，不会在券商启用自动复投。真实复投成交始终单独统计；随定投复投仅适用于 ETF 组合，按当期已到账税后分红计入剩余计划，扣除已复投及其他扣款。 券商 DRIP 模式还会预留当期尚未复投的分红；历史余额按跨期结转设置处理。",

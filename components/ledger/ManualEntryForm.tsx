@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { addManualCashFlow, addManualFill } from '@/lib/actions/ledger.actions';
+import { nowInNewYork } from '@/lib/nyse-calendar';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
 
 // For what the CSV doesn't have yet. A negative quantity is a manual sell and needs a reason.
@@ -14,7 +15,7 @@ export default function ManualEntryForm({ portfolios = [], initial }: { portfoli
     const t = useTranslations('LedgerPage');
     const router = useRouter();
     const [kind, setKind] = useState<'fill' | 'cash_flow'>('fill');
-    const [f, setF] = useState({ date: new Date().toISOString().slice(0, 10), symbol: '', qty: '', price: '', fees: '', type: 'deposit', amount: '', note: '' });
+    const [f, setF] = useState({ date: nowInNewYork().date, symbol: '', qty: '', price: '', fees: '', type: 'deposit', amount: '', note: '' });
     const [reinvestment, setReinvestment] = useState(false);
     const [busy, setBusy] = useState(false);
     const [account, setAccount] = useState(initial ?? portfolios[0]?.id ?? '');
@@ -49,7 +50,7 @@ export default function ManualEntryForm({ portfolios = [], initial }: { portfoli
                 <button type="button" className={`btn btn-ghost h-8 ${kind === 'cash_flow' ? 'is-on' : ''}`} onClick={() => setKind('cash_flow')}>{t('kindCashFlow')}</button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-                <Input type="date" value={f.date} onChange={set('date')} required />
+                <Input type="date" max={nowInNewYork().date} value={f.date} onChange={set('date')} required />
                 <Input placeholder={t('symbol')} value={f.symbol} onChange={(e) => setF({ ...f, symbol: e.target.value.toUpperCase() })} required={kind === 'fill'} />
                 {kind === 'fill' ? (
                     <>

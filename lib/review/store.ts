@@ -58,7 +58,7 @@ export async function readStoredBars(symbols: readonly string[], from: string): 
 
 export async function readReviewFills(userId: string): Promise<CycleFill[]> {
     const db = await connectToDatabase();
-    const rows = await fillModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, feesCents: 1, reinvestment: 1 }).lean();
+    const rows = await fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, feesCents: 1, reinvestment: 1 }).lean();
     return rows.map((f) => ({ account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, amountCents: f.amountCents, feesCents: f.feesCents ?? 0, reinvestment: f.reinvestment }));
 }
 
@@ -138,8 +138,8 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
 export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEntry[]> => {
     const db = await connectToDatabase();
     const [fills, flows] = await Promise.all([
-        fillModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1, reinvestment: 1 }).lean(),
-        cashFlowModel(db).find({ userId }, { account: 1, symbol: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
+        fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1, reinvestment: 1 }).lean(),
+        cashFlowModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
     ]);
     return [
         ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, note: f.note, reinvestment: f.reinvestment })),
@@ -247,7 +247,7 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const userId = await requireUserIdForRead();
     const db = await connectToDatabase();
     const [raw, schedule, settings, versions, creds] = await Promise.all([
-        fillModel(db).find({ userId, qty: { $gt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
+        fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
         readPlanSchedule(userId),
         readOrderSettings(userId),
         readPolicyVersions(userId).catch(() => []),

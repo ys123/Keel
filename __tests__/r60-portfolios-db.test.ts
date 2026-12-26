@@ -14,10 +14,13 @@ vi.mock('@/lib/rate-limit', () => ({ isRateLimited: async () => false }));
 
 import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db';
 import { ensurePortfolios, getPortfolios, portfolioNames, roleAccount } from '@/lib/portfolio';
-import { addManualCashFlow, addManualFill, getLedger, getLedgers } from '@/lib/actions/ledger.actions';
+import { importSchwabCsv, addManualCashFlow, addManualFill, getLedger, getLedgers } from '@/lib/actions/ledger.actions';
 import { archivePortfolio, createPortfolio, deletePortfolio, exportPortfolioCsv, getPortfolioTab, updatePortfolio } from '@/lib/actions/portfolio.actions';
 import { getOrderGuide } from '@/lib/actions/order-settings.actions';
 import { valueLedger } from '@/lib/ledger/value';
+import { parseSchwabCsv } from '@/lib/ledger/schwab-csv';
+import { readStockCards } from '@/lib/stock-store';
+import { DEFAULT_POLICY } from '@/lib/policy';
 
 const col = (name: string) => mongoose.connection.db!.collection(name);
 
@@ -276,5 +279,67 @@ describe('ETF rollover settings', () => {
         user = 'user-a';
         await updatePortfolio('schwab', { ...base, role: 'record' });
         expect(await current()).toMatchObject({ rolloverMode: 'off', cashReserveCents: 0 });
+    });
+});
+
+describe('portfolio cash consistency', () => {
+    const csv = ['Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount',
+        '01/02/2025,MoneyLink Transfer,,Transfer,,,,100',
+        '01/03/2025,Buy,AAA,Fund,1,30,,-30'].join('\n');
+    it('scopes both row types to each Schwab portfolio, including concurrent repeat uploads', async () => {
+        await ensurePortfolios(user);
+        const other = await createPortfolio({ name: 'Second', role: 'record', source: 'schwab_csv' });
+        if (!other.ok) throw Error('missing portfolio');
+        const ids = ['schwab', other.id];
+        const imports = await Promise.all([...ids, ...ids].map(id => importSchwabCsv('same.csv', csv, id)));
+        expect(imports.reduce((sum, r) => sum + (r.ok ? r.added : -1), 0)).toBe(4);
+        for (const id of ids) {
+            expect((await getLedger(id)).holdings).toEqual({ positions: { AAA: 1 }, cashCents: 7000 });
+            expect(await importSchwabCsv('again.csv', csv, id)).toMatchObject({ added: 0, skipped: 2 });
+        }
+    });
+    it('recognizes old unscoped row identifiers only in the portfolio that owns them', async () => {
+        await ensurePortfolios(user);
+        const other = await createPortfolio({ name: 'Second', role: 'record', source: 'schwab_csv' });
+        const parsed = parseSchwabCsv(csv);
+        if (!parsed.ok || !other.ok) throw Error('fixture');
+        for (const row of parsed.rows) await col(row.kind === 'fill' ? 'ledger_fills' : 'ledger_cash_flows')
+            .insertOne({ ...row, userId: user, account: other.id });
+        expect(await importSchwabCsv('old.csv', csv, other.id)).toMatchObject({ added: 0, skipped: 2 });
+        expect(await importSchwabCsv('new.csv', csv, 'schwab')).toMatchObject({ added: 2, skipped: 0 });
+        expect((await getLedger(other.id)).holdings.cashCents).toBe(7000);
+    });
+    it('keeps pending rows visible and exportable without changing the current snapshot or order cash', async () => {
+        await ensurePortfolios(user);
+        const future = '2099-01-02';
+        await col('ledger_cash_flows').insertMany([flow('schwab', 'now', 10000, '2025-01-01'),
+            flow('schwab', 'pending', 20000, future), { ...flow('schwab', 'late', 30000, '2025-01-02'), postedDate: future }]);
+        await col('ledger_fills').insertOne(fill('schwab', 'later', 'AAA', 1, 20, future));
+        const v = await getLedger('schwab');
+        expect(v.holdings).toEqual({ cashCents: 10000, positions: {} });
+        expect(v.entries).toHaveLength(1);
+        expect(v.pendingEntries).toHaveLength(3);
+        expect((await getOrderGuide('AAA')).cashCents).toBe(10000);
+        expect((await getPortfolioTab()).find(p => p.id === 'schwab')).toMatchObject({ records: 4, cashCents: 10000 });
+        const exportResult = await exportPortfolioCsv('schwab');
+        expect(exportResult.ok && exportResult.csv).toContain(future);
+        expect(await addManualCashFlow({ date: future, type: 'deposit', amount: '1' })).toMatchObject({ error: 'invalid' });
+        expect(await addManualFill({ date: future, symbol: 'AAA', qty: 1, price: 10, fees: '' })).toMatchObject({ error: 'invalid' });
+        expect(await addManualCashFlow({ date: '2025-02-29', type: 'deposit', amount: '1' })).toMatchObject({ error: 'invalid' });
+    });
+    it('totals only the active stock portfolio, requires a fresh import and honors its reserve', async () => {
+        const now = new Date('2026-12-16T16:00Z');
+        const start = new Date('2026-12-01T16:00Z');
+        await ensurePortfolios(user);
+        const plans = ['AAA', 'BBB'].map(symbol => ({ symbol, lossBudgetCents: 20000, totalBuys: 4, startWeek: '2026-12-14' }));
+        await col('policy_versions').insertOne({ userId: user, version: 1, createdAt: start, effectiveAt: start, settings: { ...DEFAULT_POLICY, stockPlans: plans } });
+        await col('decisions').insertMany(plans.map(({ symbol }) => ({ userId: user, symbol, createdAt: start, version: 1 })));
+        await col('ledger_cash_flows').insertMany([flow('ibkr', 'i', 21000), flow('schwab', 's', 100000), { ...flow('ibkr', 'z', 90000), userId: 'user-b' }]);
+        const read = () => readStockCards(user, now, false);
+        expect((await read()).map(c => c.funding?.blocked)).toEqual(['unknown', 'unknown']);
+        await col('ledger_imports').insertOne({ userId: user, account: 'ibkr', source: 'ibkr_flex', createdAt: start });
+        expect((await read()).map(c => c.funding?.blocked)).toEqual([null, null]);
+        expect(await updatePortfolio('ibkr', { role: 'stock', source: 'ibkr_flex', name: 'Stocks', cashReserveCents: 6000 })).toEqual({ ok: true });
+        for (const card of await read()) expect(card.funding).toMatchObject({ available: 15000, required: 20000, blocked: 'short' });
     });
 });

@@ -118,7 +118,8 @@ export function stockStatus(input: {
     events: readonly HoldingEvent[];
     closed?: ReadonlySet<string>;
 }): StockStatus {
-    const { plan, hasReason, today, fills, events } = input;
+    const { plan, hasReason, today, events } = input;
+    const fills = input.fills.filter(f => f.date <= today);
     const closed = input.closed ?? new Set<string>();
     const missing = [...(plan ? [] : ['plan' as const]), ...(hasReason ? [] : ['reason' as const])];
     if (!plan || missing.length) return { kind: 'needsSetup', missing };

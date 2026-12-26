@@ -1,0 +1,44 @@
+import 'server-only';
+import type { connectToDatabase } from '@/database/mongoose';
+import { cashFlowModel, fillModel } from '@/database/models/ledger.model';
+import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
+import type { OpeningCash } from '@/lib/ledger/rollover';
+
+// One aggregation per collection, scoped exactly like the account balance. Only
+// totals cross the server boundary. Never feed a rollover back into the ledger.
+export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
+    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash }> {
+    type Totals = { total: number; opening: number; principal: number; income: number };
+    const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
+    const debit = { $lt: ['$amountCents', 0] };
+    // Keep debits conservative. Positive amounts cannot fund an order before posting.
+    const posted = { $ifNull: ['$postedDate', '$effectiveDate'] };
+    const booked = { $or: [debit, { $lte: [posted, today] }] };
+    const total = { $sum: { $cond: [booked, '$amountCents', 0] } };
+    const before = { $and: [booked, { $lt: ['$effectiveDate', cycle?.start] }, { $or: [debit, { $lt: [posted, cycle?.start] }] }] };
+    // Deposits from the first of the month can already be in prefillAmount,
+    // even when the first scheduled buy falls much later in that month.
+    const deposit = { $eq: ['$type', 'deposit'] };
+    const oldFlow = { $and: [before, { $or: [debit, { $not: [deposit] },
+        { $and: [{ $lt: ['$effectiveDate', cycle?.month] }, { $lt: [posted, cycle?.month] }] }] }] };
+    const income = { $or: [{ $eq: ['$type', 'distribution'] }, { $and: [{ $eq: ['$type', 'other'] },
+        { $regexMatch: { input: { $ifNull: ['$action', ''] }, regex: WITHHOLDING_PATTERN } }] }] };
+    const drip = { $eq: ['$reinvestment', true] };
+    const sumIf = (...conditions: object[]) => ({ $sum: { $cond: [{ $and: conditions }, '$amountCents', 0] } });
+    const [[fills], [flows]] = await Promise.all([
+        fillModel(db).aggregate<Totals>([match, { $group: { _id: null, total, ...(cycle && {
+            opening: sumIf(before), principal: sumIf(before, debit, { $not: [drip] }), income: sumIf(before, debit, drip),
+        }) } }]),
+        cashFlowModel(db).aggregate<Totals>([match, { $group: { _id: null, total, ...(cycle && {
+            opening: sumIf(oldFlow), principal: sumIf(oldFlow, { $or: [deposit, debit] }, { $not: [income] }), income: sumIf(oldFlow, income),
+        }) } }]),
+    ]);
+    const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
+    const cash = fills || flows ? sum('total') : null;
+    if (!cycle) return { cash };
+    const balance = Math.max(0, sum('opening'));
+    const principal = Math.min(balance, Math.max(0, sum('principal')));
+    const dividends = Math.min(balance - principal, Math.max(0, sum('income')));
+    if (![balance, principal, dividends].every(Number.isSafeInteger)) throw new Error('Invalid opening balance');
+    return { cash, opening: { start: cycle.start, principal, dividends, other: balance - principal - dividends } };
+}
