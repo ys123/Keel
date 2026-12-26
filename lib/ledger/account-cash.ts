@@ -35,7 +35,7 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     ]);
     // Standalone MongoDB has no multi-collection transactions. A crashed
     // write stays quarantined until the same export is successfully replayed.
-    const [blocked, shorts] = await Promise.all([
+    const [blocked, shorts, invalidTrade] = await Promise.all([
         ledgerImportModel(db).exists({ userId, account, state: { $in: ['pending', 'failed'] } }),
         fillModel(db).aggregate([match,
             // A later purchase cannot supply the missing opening lot of an earlier sale.
@@ -43,8 +43,10 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
             { $setWindowFields: { partitionBy: '$_id.symbol', sortBy: { '_id.date': 1 },
                 output: { qty: { $sum: '$change', window: { documents: ['unbounded', 'current'] } } } } },
             { $match: { qty: { $lt: -1e-8 } } }, { $limit: 1 }]),
+        // A legacy Flex import may have silently converted an absent debit to zero.
+        fillModel(db).exists({ ...match.$match, source: 'ibkr_flex', action: 'BUY', amountCents: { $gte: 0 } }),
     ]);
-    if (blocked || shorts.length) throw new Error('Unverified ledger');
+    if (blocked || shorts.length || invalidTrade) throw new Error('Unverified ledger');
     const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
     const cash = fills || flows ? sum('total') : null;
     if (!cycle) return { cash };

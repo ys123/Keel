@@ -25,6 +25,7 @@ vi.mock('@/database/mongoose', () => ({ connectToDatabase: vi.fn(async () => ({}
 const query = (rows: unknown[]) => ({ sort: () => query(rows), lean: async () => rows });
 vi.mock('@/database/models/user-pref.model', () => ({ userPrefModel: () => ({ findOne: () => ({ lean: async () => ({ withholdingRate: 0.15 }) }) }) }));
 vi.mock('@/database/models/events-calendar.model', () => ({ calendarEventModel: () => ({ find: () => query([]) }) }));
+vi.mock('@/lib/ledger/visible', () => ({ visibleEntries: async () => ({}) }));
 vi.mock('@/database/models/ledger.model', () => ({
     fillModel: () => ({ find: () => { h.ledgerReads++; return query([]); } }),
     cashFlowModel: () => ({ find: () => { h.flowReads++; return query([]); } }),

@@ -1,3 +1,4 @@
+import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
@@ -26,7 +27,7 @@ export async function syncOffPlanFills(userId: string): Promise<void> {
 
     // The plan buys ETFs in the ETF Portfolio (R60; Schwab before); other accounts' trades are never off-plan fills of
     // this plan (R10)
-    const fills = await fillModel(db).find({ userId, account: await roleAccount(userId, 'etf'), effectiveDate: { $lte: nowInNewYork().date }, amountCents: { $ne: 0 } }, { effectiveDate: 1, symbol: 1, qty: 1, reinvestment: 1 }).lean();
+    const fills = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: await roleAccount(userId, 'etf'), effectiveDate: { $lte: nowInNewYork().date }, amountCents: { $ne: 0 } }, { effectiveDate: 1, symbol: 1, qty: 1, reinvestment: 1 }).lean();
     const dates = planBuyDates(nowInNewYork().date, await readPlanSchedule(userId));
     const versions = await readPolicyVersions(userId).catch(() => []);
     // Correct earlier off-plan flags for fills that a later Flex report has explicitly tagged as DRIP.

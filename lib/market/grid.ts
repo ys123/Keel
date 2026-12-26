@@ -1,3 +1,4 @@
+import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { getPortfolios } from '@/lib/portfolio';
@@ -65,7 +66,7 @@ export async function readEtfHoldings(etf: string, now = new Date()): Promise<Re
 /** Symbols held now in any of the user's Portfolios (fills summed per symbol, R60). */
 async function heldNow(userId: string): Promise<string[]> {
     const db = await connectToDatabase();
-    const rows = (await fillModel(db).aggregate([{ $match: { userId, account: { $in: (await getPortfolios(userId)).map(p => p.id) }, effectiveDate: { $lte: nowInNewYork().date } } }, { $group: { _id: '$symbol', qty: { $sum: '$qty' } } }])) as { _id: string; qty: number }[];
+    const rows = (await fillModel(db).aggregate([{ $match: { userId, ...await visibleEntries(userId), account: { $in: (await getPortfolios(userId)).map(p => p.id) }, effectiveDate: { $lte: nowInNewYork().date } } }, { $group: { _id: '$symbol', qty: { $sum: '$qty' } } }])) as { _id: string; qty: number }[];
     return rows.filter((r) => r.qty > 1e-9 && r._id).map((r) => String(r._id).toUpperCase()).sort();
 }
 

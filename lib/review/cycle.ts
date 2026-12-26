@@ -141,7 +141,7 @@ export function cycleMarkupWindow(c: Pick<CycleBounds, 'd1' | 'next'>): number |
 export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly<Record<string, readonly CycleBar[]>>, schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow[] {
     const groups = new Map<string, { account: LedgerAccount; symbol: string; cycles: Map<string, CycleBounds>; fills: CycleFill[] }>();
     for (const f of fills) {
-        if (!(f.qty > 0) || f.reinvestment) continue;
+        if (!(f.qty > 0) || f.amountCents >= 0 || f.reinvestment) continue;
         const symbol = f.symbol.toUpperCase();
         const id = `${f.account}:${symbol}`;
         let g = groups.get(id);

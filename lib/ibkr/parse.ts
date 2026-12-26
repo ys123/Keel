@@ -67,14 +67,15 @@ function elements(xml: string, name: string): Attrs[] {
 /** yyyyMMdd or yyyy-MM-dd, optionally followed by ";HHmmss" or ", HH:mm:ss" → YYYY-MM-DD, or '' */
 export function flexDate(raw: string | undefined): string {
     const s = String(raw ?? '').trim();
-    let m = s.match(/^(\d{4})(\d{2})(\d{2})/);
-    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+    const m = s.match(/^(\d{4})(\d{2})(\d{2})/) ?? s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return '';
+    const iso = m[1] + '-' + m[2] + '-' + m[3];
+    const date = new Date(iso + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : '';
 }
 
 const num = (raw: string | undefined) => {
-    if (!raw?.trim()) return NaN;
+    if (!raw?.trim() || !/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?$|^[+-]?\.\d+$/.test(raw.trim())) return NaN;
     const n = Number(String(raw ?? '').replace(/,/g, ''));
     return Number.isFinite(n) ? n : NaN;
 };
@@ -179,7 +180,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const netCash = num(t.netCash);
         const feesCents = Number.isFinite(commission) ? Math.abs(cents(commission)) : 0;
         const amountCents = Number.isFinite(netCash) ? cents(netCash) : -cents(signed * price) - feesCents;
-        if (!reinvestment && (!Number.isSafeInteger(amountCents) || (signed > 0 ? amountCents >= 0 : amountCents <= 0)
+        if (!reinvestment && ((t.ibCommission?.trim() && !Number.isFinite(commission)) || !Number.isSafeInteger(amountCents) || (signed > 0 ? amountCents >= 0 : amountCents <= 0)
             || price <= 0 || !t.symbol?.trim() || (t.netCash?.trim() && !Number.isFinite(netCash))
             || (!Number.isFinite(netCash) && !Number.isFinite(commission)))) {
             return { ok: false, reason: 'not-flex', got: 'incomplete or inconsistent trade' };
@@ -319,5 +320,9 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     for (const k of Object.keys(positions)) positions[k] = Math.round(positions[k] * 1e6) / 1e6;
     const statement = asOf && hasSnapshot ? { asOf, positions, cashCents: cashSeen && !cashIncomplete ? cents(cashSum) : null, marks } : null;
 
+    if (rows.some(r => !Number.isSafeInteger(r.amountCents)) ||
+        (statement?.cashCents != null && !Number.isSafeInteger(statement.cashCents))) {
+        return { ok: false, reason: 'not-flex', got: 'amount outside supported range' };
+    }
     return { ok: true, rows, statement, warnings, accountIds };
 }

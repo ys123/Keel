@@ -1,3 +1,4 @@
+import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { cache } from 'react';
 import { connectToDatabase } from '@/database/mongoose';
@@ -58,7 +59,7 @@ export async function readStoredBars(symbols: readonly string[], from: string): 
 
 export async function readReviewFills(userId: string): Promise<CycleFill[]> {
     const db = await connectToDatabase();
-    const rows = await fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, feesCents: 1, reinvestment: 1 }).lean();
+    const rows = await fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, feesCents: 1, reinvestment: 1 }).lean();
     return rows.map((f) => ({ account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, amountCents: f.amountCents, feesCents: f.feesCents ?? 0, reinvestment: f.reinvestment }));
 }
 
@@ -112,7 +113,7 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
     const [withholding, rows, flows] = await Promise.all([
         readWithholding(userId),
         marketDailyBarModel(db).find({ symbol: { $in: symbols }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, high: 1, low: 1, close: 1, divCash: 1, splitFactor: 1 }).sort({ date: 1 }).lean(),
-        cashFlowModel(db).find({ userId, account: { $in: (await getPortfolios(userId)).map(p => p.id) }, symbol: { $in: symbols },
+        cashFlowModel(db).find({ userId, ...await visibleEntries(userId), account: { $in: (await getPortfolios(userId)).map(p => p.id) }, symbol: { $in: symbols },
             effectiveDate: { $lte: nowInNewYork().date }, postedDate: { $lte: nowInNewYork().date } }, { symbol: 1, postedDate: 1, effectiveDate: 1, amountCents: 1, action: 1, type: 1 }).lean(),
     ]);
     const total = basket.reduce((s, b) => s + b.weight, 0);
@@ -142,8 +143,8 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
 export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEntry[]> => {
     const db = await connectToDatabase();
     const [fills, flows] = await Promise.all([
-        fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1, reinvestment: 1 }).lean(),
-        cashFlowModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date },
+        fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1, reinvestment: 1 }).lean(),
+        cashFlowModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date },
             $or: [{ amountCents: { $lte: 0 } }, { postedDate: { $lte: nowInNewYork().date } }, { postedDate: { $exists: false } }],
         }, { account: 1, symbol: 1, postedDate: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
     ]);
@@ -253,7 +254,7 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const userId = await requireUserIdForRead();
     const db = await connectToDatabase();
     const [raw, schedule, settings, versions, creds] = await Promise.all([
-        fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, amountCents: { $lt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
+        fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, amountCents: { $lt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
         readPlanSchedule(userId),
         readOrderSettings(userId),
         readPolicyVersions(userId).catch(() => []),

@@ -11,6 +11,8 @@ vi.mock('@/lib/market/base-rates', () => ({ getBaseRates: async () => null }));
 import { ensurePortfolios, getPortfolios } from '@/lib/portfolio';
 import { importSchwabCsv, addManualFill, deleteManualEntry, addManualCashFlow, getLedger, saveStatement } from '@/lib/actions/ledger.actions';
 import { archivePortfolio, createPortfolio, updatePortfolio } from '@/lib/actions/portfolio.actions';
+import { resolveSource } from '@/lib/market/grid';
+import { readHoldingStart } from '@/lib/chart/holding-start';
 import { getOrderGuide, getOrderSettings, saveOrderSettings } from '@/lib/actions/order-settings.actions';
 import { ibkrPortfolioId, runIbkrSync } from '@/lib/ibkr/sync';
 import { readAnnualEntries, getAnnualReview, getCycleReview } from '@/lib/review/store';
@@ -223,10 +225,17 @@ it('D17 a failed cash write must not publish an apparently complete, current imp
     expect(r.ok).toBe(false);
     expect(g.failed).toBe(true);
     expect(v.incompleteImport).toBe(true);
+    expect(await readAnnualEntries(user)).toHaveLength(1);
+    expect((await getCycleReview()).rows).toHaveLength(0);
+    expect(await readHoldingStart(user, 'AAA')).toBeNull();
+    expect((await resolveSource(user, { kind: 'held' }, 'power')).symbols).toEqual([]);
     expect(v.entries).toHaveLength(1);
     const retry = await importSchwabCsv('batch.csv', [header, buy, '01/06/2025,MoneyLink Transfer,,Transfer,,,,-40'].join('\n'), 'schwab');
     expect(retry.ok).toBe(true);
     expect((await getOrderGuide('AAA')).cashCents).toBe(3000);
+    expect(await readAnnualEntries(user)).toHaveLength(3);
+    expect(await readHoldingStart(user, 'AAA')).toBe('2025-01-03');
+    expect((await resolveSource(user, { kind: 'held' }, 'power')).symbols).toEqual(['AAA']);
     expect((await getLedger('schwab')).entries).toHaveLength(3);
 });
 it('D18 a missing USD ending balance must not produce a verified zero-cash statement', async () => {
@@ -265,4 +274,14 @@ it('rejects a conflicting amount for an existing Flex trade ID', async () => {
     await runIbkrSync(user, upload('netCash="-101"'));
     expect((await runIbkrSync(user, upload('netCash="-100"'))).ok).toBe(false);
     expect((await getLedger('ibkr')).holdings.cashCents).toBe(-10100);
+});
+
+it('an ambiguous commission or malformed net cash cannot book a Flex trade', async () => {
+    for (const attr of ['netCash="-1,01"', 'netCash="--101"']) {
+        expect((await runIbkrSync(user, upload(attr))).ok).toBe(false);
+    }
+    const file = upload('');
+    file.xml = file.xml.replace('ibCommission="-1"', 'ibCommission="1,2"');
+    expect((await runIbkrSync(user, file)).ok).toBe(false);
+    expect((await getLedger('ibkr')).entries).toHaveLength(0);
 });

@@ -16,7 +16,7 @@ const common = {
     account: { type: String, required: true, match: /^[A-Za-z0-9_-]{1,32}$/ },
     postedDate: { type: String, required: true },
     effectiveDate: { type: String, required: true },
-    amountCents: { type: Number, required: true, validate: Number.isInteger },
+    amountCents: { type: Number, required: true, validate: Number.isSafeInteger },
     action: { type: String, default: '' },
     description: { type: String, default: '' },
     sourceRef: { type: String, required: true },
@@ -31,7 +31,7 @@ const FillSchema = new Schema<IFill>({
     qty: { type: Number, required: true },
     price: { type: Number, required: true },
     brokerOrderId: String,
-    feesCents: { type: Number, default: 0, validate: Number.isInteger },
+    feesCents: { type: Number, default: 0, validate: Number.isSafeInteger },
     reinvestment: { type: Boolean },
 }, { timestamps: true, collection: 'ledger_fills' });
 FillSchema.index({ userId: 1, sourceRef: 1 }, { unique: true });
@@ -77,7 +77,7 @@ const StatementSchema = new Schema<ILedgerStatement>({
     source: { type: String, enum: ['manual', 'ibkr_flex'], default: 'manual' },
     asOf: { type: String, required: true },
     positions: { type: [{ symbol: String, qty: Number, markPrice: Number, _id: false }], default: [] },
-    cashCents: { type: Number, required: true, validate: Number.isInteger },
+    cashCents: { type: Number, required: true, validate: Number.isSafeInteger },
 }, { timestamps: { createdAt: true, updatedAt: false }, collection: 'ledger_statements' });
 
 // The user's own classification of a Schwab Action, or of an IBKR Cash Transactions type (stored as "ibkr:<type>"),
