@@ -24,6 +24,13 @@ describe('order settings on the server (R12)', () => {
         expect(hasUserInput(s)).toBe(true);
     });
 
+    it('assigns a January deposit once even when December has a January buy', () => {
+        const deposits = [{ date: '2027-01-02', amountCents: 10000 }];
+        expect(DEC.dates).toContain('2027-01-04');
+        expect(prefillAmount(DEC, {}, deposits)).toBeNull();
+        expect(prefillAmount(JAN, {}, deposits)?.amount).toBe('100.00');
+    });
+
     it('prefills last month, or this cycle’s Schwab deposits with their dates (B32)', () => {
         expect(prefillAmount(JAN, { '2026-12': '1500' }, [])).toEqual({ amount: '1500', source: 'previous' });
         const deposits = [{ date: '2027-01-08', amountCents: 160000 }, { date: '2026-12-08', amountCents: 150000 }, { date: '2027-01-09', amountCents: 2500 }];

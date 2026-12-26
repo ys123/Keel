@@ -1,3 +1,4 @@
+import { ROLLOVER_MODES, type RolloverMode } from '@/lib/ledger/rollover';
 import { Schema, model, models, type Model } from 'mongoose';
 import { modelOn, type DbHandle } from '@/database/request-connection';
 import { REINVESTMENT_MODES, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
@@ -14,6 +15,8 @@ export interface IPortfolio {
     role: PortfolioRole;
     currency: 'USD';
     reinvestmentMode?: ReinvestmentMode;
+    rolloverMode?: RolloverMode;
+    cashReserveCents?: number;
     order: number;
     archivedAt?: Date | null;
     createdAt: Date;
@@ -28,6 +31,8 @@ const PortfolioSchema = new Schema<IPortfolio>(
         source: { type: String, enum: [...PORTFOLIO_SOURCES], required: true },
         role: { type: String, enum: [...PORTFOLIO_ROLES], required: true },
         currency: { type: String, enum: ['USD'], default: 'USD' },
+        rolloverMode: { type: String, enum: [...ROLLOVER_MODES], default: 'off' },
+        cashReserveCents: { type: Number, min: 0, max: 99_999_999_999, default: 0, validate: Number.isSafeInteger },
         reinvestmentMode: { type: String, enum: [...REINVESTMENT_MODES], default: 'cash' },
         order: { type: Number, default: 0 },
         archivedAt: { type: Date, default: null },

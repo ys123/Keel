@@ -59,7 +59,8 @@ export type LedgerValue = {
     missingPrices: string[];
 };
 
-export const isWithholding = (action: string) => /\bNRA\b|withholding|foreign tax/i.test(action);
+export const WITHHOLDING_PATTERN = /\bNRA\b|withholding|foreign tax/i;
+export const isWithholding = (action: string) => WITHHOLDING_PATTERN.test(action);
 
 const byDate = (a: ValueEntry, b: ValueEntry) =>
     a.effectiveDate.localeCompare(b.effectiveDate) || a.postedDate.localeCompare(b.postedDate)

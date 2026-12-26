@@ -278,6 +278,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         cycle: cyc, monthly: key => cents(st.month[key]), override: d => st.over[d] ? cents(st.over[d]) : null,
         cap, closed, funding, choices, ledger: usable ? guide : null, ladder: planType === 'ladder', verified,
     }) : null, [cyc, funding, st.month, st.over, cap, closed, choices, usable, guide, planType, verified]);
+    const rolloverLink = <Link className="underline underline-offset-2" href={`/profile?tab=portfolio&portfolio=${encodeURIComponent(guide?.account ?? '')}#portfolio`}>{t('rolloverSettings')}</Link>;
     const plan = budget?.plan ?? {};
     const me = next ? plan[next] : undefined;
     const C = usable && M > 0 ? budget?.amount ?? 0 : 0;
@@ -529,7 +530,13 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             <p>{t('noEtfPortfolio')}</p>
                             <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
                         </div>
-                    ) : gate?.kind === 'import_stale' ? staleImport : budget?.done ? (
+                    ) : gate?.kind === 'import_stale' ? staleImport : budget?.unavailable ? (
+                        <div className="card space-y-2 p-4 text-sm" role="alert" data-guard="rollover_unavailable">
+                            <p>{t('rolloverUnavailable')}</p>
+                            <Link className="me-3 underline" href={brokerImportHref(guide.account, guide.source)}>{t('updateBroker')}</Link>
+                            {rolloverLink}
+                        </div>
+                    ) : budget?.done ? (
                         <p className="card p-4 text-sm" data-guard="buy_recorded">{t('budgetDone', { date: fmt(cyc.next) })}</p>
                     ) : budget?.invalid && M > 0 ? (
                         <p className="card p-4 text-sm text-down" role="alert" data-guard="over_budget">{t('budgetInvalid', { amount: usd(budget.available + budget.carry) })}</p>
@@ -558,15 +565,25 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             )}
                         </>
                     )}
-                    {usable && budget && M > 0 && me && !budget.done && gate?.kind !== 'import_stale' && (
+                    {usable && budget && M > 0 && me && !budget.unavailable && !budget.done && gate?.kind !== 'import_stale' && (
                         <div className="flex flex-col gap-1 text-[13px] text-faint" data-budget>
                             {C > 0 && <strong className="num text-ink">{t('budgetThisBuy', { amount: usd(C) })}</strong>}
                             {budget.rolling ? <>
                                 <p>{t('budgetFlow', { spent: usd(budget.spent), available: usd(budget.available), n: budget.remaining })}</p>
+                                {guide?.cashCents != null && <div className="space-y-1" data-rollover={guide.rolloverMode ?? 'off'}>
+                                    <p>{t('cashAndRollover', { cash: usd(guide.cashCents), amount: usd(budget.rollover) })} · {rolloverLink}</p>
+                                    {guide.opening && guide.rolloverMode !== 'off' && <details>
+                                        <summary className="cursor-pointer">{t('openingBreakdown')}</summary>
+                                        <p>{t('openingCash', { principal: usd(guide.opening.principal), dividends: usd(guide.opening.dividends), other: usd(guide.opening.other) })}</p>
+                                        {budget.mergedFromOpening > 0 && <p>{t('openingMerged', { amount: usd(budget.mergedFromOpening) })}</p>}
+                                    </details>}
+                                    {budget.reserve > 0 && <p>{t('cashReserve', { amount: usd(budget.reserve) })}</p>}
+                                    {budget.priorDrip > 0 && <p>{t('priorDrip', { amount: usd(budget.priorDrip) })}</p>}
+                                </div>}
                                 {guide?.reinvestmentMode === 'dca' && <p data-dividend-credit>{t('dividendCredit', { amount: usd(budget.dividendCredit) })}</p>}
                                 {budget.dividendReserve > 0 && <p data-dividend-reserve>{t('dividendReserve', { amount: usd(budget.dividendReserve) })}</p>}
                                 {budget.held > 0 && <p>{t('budgetHeld', { amount: usd(budget.held) })}</p>}
-                                {guide?.cashCents != null && guide.cashCents - budget.carry - budget.dividendReserve < M + budget.dividendCredit - budget.spent &&
+                                {guide?.cashCents != null && guide.cashCents - budget.carry - budget.dividendReserve - budget.reserve - budget.priorDrip < M + budget.dividendCredit + budget.rollover - budget.spent &&
                                     <p>{t('budgetCashCap', { amount: usd(guide.cashCents) })}</p>}
                             </> : <p>{t('budgetFixed')}</p>}
                             {budget.carry > 0 && <p>{t('budgetCarry', { amount: usd(budget.carry) })}</p>}

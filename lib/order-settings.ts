@@ -2,7 +2,7 @@
 // card, a close typed by hand, order type and share mode before a policy exists, extra NYSE closures, recent symbols.
 // Kept on the server per user so every browser shows the same order; the browser keeps only an offline copy.
 // Pure functions here; the actions in lib/actions/order-settings.actions.ts store them.
-import { addDays, currentCycle, cycleOfDate, dayOfWeek, ymd, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
+import { addDays, currentCycle, cycleOfDate, dayOfWeek, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 
 export type OrderSettings = {
     month: Record<string, string>;   // cycle key -> monthly amount, dollars as typed
@@ -55,14 +55,12 @@ export const hasUserInput = (s: OrderSettings) =>
 export type Prefill = { amount: string; source: 'deposit' | 'previous'; dates?: string[] } | null;
 
 /**
- * A suggested amount for a cycle with none yet (R12): the Schwab deposits that arrived for this cycle (from the 1st of
- * its month until its end), else the previous cycle's amount. Only a suggestion: the user confirms it.
+ * A suggested amount for a cycle with none yet (R12): deposits booked in its calendar month
+ * (buy schedules can extend into the next month), else the previous cycle's amount. Only a suggestion: the user confirms it.
  */
-export function prefillAmount(cycle: Pick<Cycle, 'key' | 'year' | 'month' | 'dates'>, month: Record<string, string>, deposits: { date: string; amountCents: number }[], end?: string): Prefill {
+export function prefillAmount(cycle: Pick<Cycle, 'key' | 'year' | 'month' | 'dates'>, month: Record<string, string>, deposits: { date: string; amountCents: number }[]): Prefill {
     if (Number(month[cycle.key]) > 0) return null;
-    const from = ymd(cycle.year, cycle.month, 1);
-    const until = end ?? addDays(cycle.dates.at(-1) ?? from, 7);
-    const mine = deposits.filter((d) => d.amountCents > 0 && d.date >= from && d.date < until);
+    const mine = deposits.filter((d) => d.amountCents > 0 && d.date.slice(0, 7) === cycle.key);
     const sum = mine.reduce((s, d) => s + d.amountCents, 0);
     if (sum > 0) return { amount: (sum / 100).toFixed(2), source: 'deposit', dates: mine.map((d) => d.date).sort() };
     const [y, m] = cycle.month === 1 ? [cycle.year - 1, 12] : [cycle.year, cycle.month - 1];

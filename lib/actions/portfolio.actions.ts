@@ -4,6 +4,7 @@
 // is an audit row. The holdings and Cash Position shown come from the ledger, worked out by the same functions as the
 // ledger page; nothing here edits a record.
 
+import { isRolloverMode, validReserve, type RolloverMode } from '@/lib/ledger/rollover';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { connectToDatabase } from '@/database/mongoose';
@@ -105,15 +106,24 @@ export async function getPortfolioTab(): Promise<PortfolioRow[]> {
     });
 }
 
-type PortfolioInput = { name?: unknown; source?: unknown; role?: unknown; reinvestmentMode?: unknown };
+type PortfolioInput = { name?: unknown; source?: unknown; role?: unknown; reinvestmentMode?: unknown; rolloverMode?: unknown; cashReserveCents?: unknown };
 
-function readInput(input: PortfolioInput): { name: string; source: PortfolioSource; role: PortfolioRole; reinvestmentMode?: ReinvestmentMode } | PortfolioError {
+function readInput(input: PortfolioInput): { name: string; source: PortfolioSource; role: PortfolioRole; reinvestmentMode?: ReinvestmentMode; rolloverMode?: RolloverMode; cashReserveCents?: number } | PortfolioError {
     const name = cleanName(input?.name);
     if (!name) return 'name';
     if (!isPortfolioSource(input?.source) || !isPortfolioRole(input?.role)) return 'invalid';
     if (input.reinvestmentMode !== undefined && !isReinvestmentMode(input.reinvestmentMode)) return 'invalid';
     if (input.reinvestmentMode === 'dca' && input.role !== 'etf') return 'invalid';
-    return { name, source: input.source, role: input.role, ...(input.reinvestmentMode === undefined ? {} : { reinvestmentMode: input.reinvestmentMode }) };
+    if (input.rolloverMode !== undefined && !isRolloverMode(input.rolloverMode)) return 'invalid';
+    if (input.cashReserveCents !== undefined && !validReserve(input.cashReserveCents)) return 'invalid';
+    if (input.role !== 'etf' && ((input.rolloverMode ?? 'off') !== 'off' || input.cashReserveCents)) return 'invalid';
+    return {
+        name, source: input.source, role: input.role,
+        ...(input.reinvestmentMode === undefined ? {} : { reinvestmentMode: input.reinvestmentMode }),
+        ...(input.rolloverMode === undefined ? {} : { rolloverMode: input.rolloverMode }),
+        ...(input.cashReserveCents === undefined ? {} : { cashReserveCents: input.cashReserveCents }),
+        ...(input.role !== 'etf' || input.rolloverMode === 'off' ? { rolloverMode: 'off', cashReserveCents: 0 } : {}),
+    };
 }
 
 async function limited(userId: string) {

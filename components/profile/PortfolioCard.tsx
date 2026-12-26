@@ -11,7 +11,8 @@ import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { archivePortfolio, createPortfolio, deletePortfolio, exportPortfolioCsv, updatePortfolio, type PortfolioRow } from '@/lib/actions/portfolio.actions';
 import { REINVESTMENT_MODES, reinvestmentMode, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import { NAME_MAX, PORTFOLIO_ROLES, PORTFOLIO_SOURCES, type PortfolioError, type PortfolioRole, type PortfolioSource } from '@/lib/portfolio-rules';
-import { formatCents } from '@/lib/ledger/money';
+import { ROLLOVER_MODES, rolloverMode, type RolloverMode } from '@/lib/ledger/rollover';
+import { formatCents, parseCents } from '@/lib/ledger/money';
 import { cn } from '@/lib/utils';
 
 // A locked control looks locked (dimmed, no-entry cursor), not like a dead dropdown
@@ -23,7 +24,14 @@ const Label = ({ htmlFor, text, tip }: { htmlFor: string; text: string; tip?: Re
         {tip && <InfoTip label={text} className="-mt-1.5 size-4">{tip}</InfoTip>}
     </span>
 );
-type Draft = { name: string; source: PortfolioSource; role: PortfolioRole; reinvestmentMode: ReinvestmentMode };
+type Draft = { name: string; source: PortfolioSource; role: PortfolioRole; reinvestmentMode: ReinvestmentMode; rolloverMode: RolloverMode; reserve: string };
+function draftOf(p?: PortfolioRow): Draft {
+    return {
+        name: p?.name ?? '', source: p?.source ?? 'manual', role: p?.role ?? 'record',
+        reinvestmentMode: reinvestmentMode(p?.reinvestmentMode), rolloverMode: rolloverMode(p?.rolloverMode),
+        reserve: ((p?.cashReserveCents ?? 0) / 100).toFixed(2),
+    };
+}
 const NEW = '__new__';
 
 // R60: Profile → Portfolio (效果图 5). Left: the Portfolios in use (name, role · source, value, cash), "Add
@@ -76,7 +84,9 @@ export default function PortfolioCard({ portfolios, open }: { portfolios: Portfo
 
 function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDone: (id: string) => void; onGone?: () => void }) {
     const t = useTranslations('Portfolio');
-    const [draft, setDraft] = useState<Draft>({ name: portfolio?.name ?? '', source: portfolio?.source ?? 'manual', role: portfolio?.role ?? 'record', reinvestmentMode: reinvestmentMode(portfolio?.reinvestmentMode) });
+    const [draft, setDraft] = useState<Draft>(() => draftOf(portfolio));
+    const reserve = draft.rolloverMode === 'off' ? 0 :
+        /^\d{1,9}(?:\.\d{1,2})?$/.test(draft.reserve) ? parseCents(draft.reserve) : null;
     const [pending, start] = useTransition();
     const [action, setAction] = useState<'archive' | 'delete' | null>(null);
     const [confirm, setConfirm] = useState('');
@@ -88,12 +98,16 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
         setAction(kind);
     };
     const fail = (e: PortfolioError | 'failed'): void => { toast.error(t(`errors.${e}`)); };
-    const changed = !portfolio || draft.name !== portfolio.name || draft.source !== portfolio.source || draft.role !== portfolio.role || draft.reinvestmentMode !== reinvestmentMode(portfolio.reinvestmentMode);
+    const changed = !portfolio || draft.name !== portfolio.name || draft.source !== portfolio.source || draft.role !== portfolio.role || draft.reinvestmentMode !== reinvestmentMode(portfolio.reinvestmentMode)
+        || draft.rolloverMode !== rolloverMode(portfolio.rolloverMode) || reserve !== (portfolio.cashReserveCents ?? 0);
     const locked = !!portfolio && portfolio.records > 0;
     const idp = `portfolio-${portfolio?.id ?? 'new'}`;
 
     const save = () => start(async () => {
-        const res = portfolio ? await updatePortfolio(portfolio.id, draft).catch(() => null) : await createPortfolio(draft).catch(() => null);
+        if (reserve === null) return;
+        const input = { name: draft.name, source: draft.source, role: draft.role, reinvestmentMode: draft.reinvestmentMode,
+            rolloverMode: draft.rolloverMode, cashReserveCents: reserve };
+        const res = portfolio ? await updatePortfolio(portfolio.id, input).catch(() => null) : await createPortfolio(input).catch(() => null);
         if (!res) return fail('failed');
         if (!res.ok) return fail(res.error);
         toast.success(portfolio ? t('saved') : t('created'));
@@ -145,7 +159,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                 </div>
                 <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                     <Label htmlFor={`${idp}-role`} text={t('role')} tip={<TipText>{t('roleHelp')}</TipText>} />
-                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole, reinvestmentMode: e.target.value !== 'etf' && draft.reinvestmentMode === 'dca' ? 'cash' : draft.reinvestmentMode })} data-testid="portfolio-role">
+                    <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole, rolloverMode: e.target.value === 'etf' ? draft.rolloverMode : 'off', reinvestmentMode: e.target.value !== 'etf' && draft.reinvestmentMode === 'dca' ? 'cash' : draft.reinvestmentMode })} data-testid="portfolio-role">
                         {PORTFOLIO_ROLES.map((r) => <option key={r} value={r}>{t(`roles.${r}`)}</option>)}
                     </select>
                 </div>
@@ -159,9 +173,29 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                         {REINVESTMENT_MODES.filter(mode => mode !== 'dca' || draft.role === 'etf').map(mode => <option key={mode} value={mode}>{t(`reinvestmentModes.${mode}`)}</option>)}
                     </select>
                 </div>
+                {draft.role === 'etf' && <>
+                    <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                        <Label htmlFor={`${idp}-rollover`} text={t('rollover')} />
+                        <select id={`${idp}-rollover`} className={cn(field, 'w-fit max-w-full')} value={draft.rolloverMode}
+                            onChange={e => setDraft({ ...draft, rolloverMode: e.target.value as RolloverMode })}
+                            aria-describedby={`${idp}-rollover-help`} data-testid="portfolio-rollover">
+                            {ROLLOVER_MODES.map(mode => <option key={mode} value={mode}>{t(`rolloverModes.${mode}`)}</option>)}
+                        </select>
+                    </div>
+                    <p id={`${idp}-rollover-help`} className="text-[12px] text-faint sm:ms-[7.5rem]">{t(`rolloverHelp.${draft.rolloverMode}`)}</p>
+                    {draft.rolloverMode !== 'off' && <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
+                        <Label htmlFor={`${idp}-reserve`} text={t('reserve')} />
+                        <input id={`${idp}-reserve`} className={cn(field, 'w-full max-w-36')} inputMode="decimal"
+                            value={draft.reserve} onChange={e => setDraft({ ...draft, reserve: e.target.value })}
+                            aria-invalid={reserve === null} data-testid="portfolio-reserve" />
+                        <p className={cn('text-[12px] sm:col-start-2', reserve === null ? 'text-down' : 'text-faint')}>
+                            {t(reserve === null ? 'reserveInvalid' : 'reserveHelp')}
+                        </p>
+                    </div>}
+                </>}
                 <div className="flex gap-2 sm:ms-[7.5rem]">
-                    <button type="submit" className="btn btn-primary h-8" disabled={pending || !changed || !draft.name.trim()}>{t('save')}</button>
-                    {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft({ name: portfolio.name, source: portfolio.source, role: portfolio.role, reinvestmentMode: reinvestmentMode(portfolio.reinvestmentMode) })}>{t('cancel')}</button>}
+                    <button type="submit" className="btn btn-primary h-8" disabled={pending || !changed || !draft.name.trim() || reserve === null}>{t('save')}</button>
+                    {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft(draftOf(portfolio))}>{t('cancel')}</button>}
                 </div>
             </form>
 

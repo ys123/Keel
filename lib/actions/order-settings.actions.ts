@@ -11,11 +11,13 @@ import { readPlanSchedule } from '@/lib/plan-schedule';
 import { readOrderSettings } from '@/lib/order-settings-store';
 import { readBoundaryChoices } from '@/lib/boundary-store';
 import { boundaryOf, isMerged, orderCycle, type BoundaryChoices } from '@/lib/boundary';
+import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
+import { rolloverMode, validReserve, type OpeningCash, type RolloverMode } from '@/lib/ledger/rollover';
 import { dividendCredit, type BudgetActivity } from '@/lib/order-budget';
 import { dividendCashCredit, reinvestmentMode, SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import { parseCents } from '@/lib/ledger/money';
 import { buyWeekEnd } from '@/lib/calendar/month';
-import { addDays, currentCycle, cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
+import { cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
 import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type OrderSettings, type Prefill } from '@/lib/order-settings';
 import { portfolioByRole } from '@/lib/portfolio';
 import { legacyImportFilter, type PortfolioSource } from '@/lib/portfolio-rules';
@@ -66,6 +68,9 @@ export type OrderGuide = {
     noPortfolio?: boolean;
     activity?: BudgetActivity;
     reinvestmentMode?: ReinvestmentMode;
+    rolloverMode?: RolloverMode;
+    cashReserveCents?: number;
+    opening?: OpeningCash;
     reinvestmentConflict?: boolean;
     next?: string;
     failed?: boolean;
@@ -103,17 +108,30 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const cyc = orderCycle(today, closed, funding, choices);
         const { buyDate, end } = guideWindow(today, closed, funding, choices);
         let prefill: Prefill = null;
-        if (cyc) {
-            const deposits = await cashFlowModel(db).find({ userId, account, type: 'deposit', effectiveDate: { $gte: `${cyc.key}-01` } }, { effectiveDate: 1, amountCents: 1 }).lean();
-            const next = currentCycle(addDays(cyc.dates.at(-1)!, 1), closed, funding);
-            prefill = prefillAmount(cyc, settings.month, deposits.map((d) => ({ date: d.effectiveDate, amountCents: d.amountCents })), next?.dates[0]);
+        if (cyc && !(Number(settings.month[cyc.key]) > 0)) {
+            // Use the later date, as for opening cash. Never suggest a deposit
+            // in two cycles just because a buy schedule crosses month-end.
+            const start = cyc.key + '-01';
+            const deposits = await cashFlowModel(db).find({
+                userId, account, type: 'deposit', amountCents: { $gt: 0 }, effectiveDate: { $lte: today },
+                $or: [{ effectiveDate: { $gte: start } }, { postedDate: { $gte: start } }],
+            }, { effectiveDate: 1, postedDate: 1, amountCents: 1 }).lean();
+            prefill = prefillAmount(cyc, settings.month, deposits.map(d => ({
+                date: d.postedDate > d.effectiveDate ? d.postedDate : d.effectiveDate, amountCents: d.amountCents,
+            })).filter(d => d.date <= today));
         }
         // Include the preceding cycle for an explicitly merged boundary week. Keep only
         // buy debits and placement facts for this user's ETF account, never another role.
         const from = cyc ? cycleStart(...shiftMonth(cyc.year, cyc.month, -1), closed, funding) : today;
-        const [lastImportRow, cash, debits, marks, credits, conflict] = await Promise.all([
-            etf.source === 'schwab_csv' || (etf.source === 'ibkr_flex' && reinvestmentMode(etf.reinvestmentMode) !== 'cash') ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source: etf.source }, { createdAt: 1 }).sort({ createdAt: -1 }).lean() : Promise.resolve(null),
-            accountCash(db, userId, account, today),
+        const mode = rolloverMode(etf.rolloverMode);
+        const cashReserveCents = mode === 'off' ? 0 : etf.cashReserveCents ?? 0;
+        if (!validReserve(cashReserveCents)) return { ...empty, failed: true };
+        const source = etf.source;
+        const needsImport = source === 'schwab_csv' || (source === 'ibkr_flex' &&
+            (mode !== 'off' || reinvestmentMode(etf.reinvestmentMode) !== 'cash'));
+        const [lastImportRow, balance, debits, marks, credits, conflict] = await Promise.all([
+            needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source }, { createdAt: 1 }).sort({ createdAt: -1 }).lean() : Promise.resolve(null),
+            accountCash(db, userId, account, today, mode !== 'off' && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
             fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
                 { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
             behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lte: cyc?.next ?? today } },
@@ -122,6 +140,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
             cashFlowModel(db).exists({ userId, account, $or: [{ action: SCHWAB_REINVEST_SHARES }, { action: SCHWAB_REINVEST_DIVIDEND, type: { $ne: 'distribution' } }] }),
         ]);
         if (conflict) return { ...empty, failed: true, reinvestmentConflict: true };
+        const { cash, opening } = balance;
         if ((cash !== null && !Number.isSafeInteger(cash)) || debits.some(f => !Number.isSafeInteger(f.amountCents)) || credits.some(c => !Number.isSafeInteger(c.amount))) {
             return { ...empty, failed: true };
         }
@@ -138,8 +157,8 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const filled = !!buyDate && !!end && activity.buys.some(f => f.symbol === sym && f.date >= buyDate && f.date < end);
         const placed = filled || activity.placed.some(m => m.date === buyDate);
         const lastImport = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
-        const imports = etf.source === 'schwab_csv' || (etf.source === 'ibkr_flex' && reinvestmentMode(etf.reinvestmentMode) !== 'cash') ? importState(lastImport, today) : { state: 'ok' as const, days: null };
-        return { account, source: etf.source, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode), activity, next: cyc?.next };
+        const imports = needsImport ? importState(lastImport, today) : { state: 'ok' as const, days: null };
+        return { account, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode), activity, next: cyc?.next };
     } catch {
         return { ...empty, failed: true };
     }
@@ -196,14 +215,41 @@ async function readDividendCredits(db: Awaited<ReturnType<typeof connectToDataba
     return rows.map(row => ({ date: row.postedDate > row.effectiveDate ? row.postedDate : row.effectiveDate, amount: dividendCashCredit(row) })).filter(r => r.amount !== 0);
 }
 
-/** The ETF Portfolio's cash in the ledger: every fill and cash flow summed (lib/ledger/derive), or null with nothing in it. */
-async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string, today: string): Promise<number | null> {
-    const sum = (rows: { _id: null; total: number; n: number }[]) => rows[0] ?? { total: 0, n: 0 };
-    const [f, c] = await Promise.all([
-        fillModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account, effectiveDate: { $lte: today } } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
-        cashFlowModel(db).aggregate<{ _id: null; total: number; n: number }>([{ $match: { userId, account, effectiveDate: { $lte: today } } }, { $group: { _id: null, total: { $sum: '$amountCents' }, n: { $sum: 1 } } }]),
+// One aggregation per collection, scoped exactly like the account balance. Only
+// totals cross the server boundary. Never feed a rollover back into the ledger.
+async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
+    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash }> {
+    type Totals = { total: number; opening: number; principal: number; income: number };
+    const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
+    const debit = { $lt: ['$amountCents', 0] };
+    // Keep debits conservative. Positive amounts cannot fund an order before posting.
+    const posted = { $ifNull: ['$postedDate', '$effectiveDate'] };
+    const booked = { $or: [debit, { $lte: [posted, today] }] };
+    const total = { $sum: { $cond: [booked, '$amountCents', 0] } };
+    const before = { $and: [booked, { $lt: ['$effectiveDate', cycle?.start] }, { $or: [debit, { $lt: [posted, cycle?.start] }] }] };
+    // Deposits from the first of the month can already be in prefillAmount,
+    // even when the first scheduled buy falls much later in that month.
+    const deposit = { $eq: ['$type', 'deposit'] };
+    const oldFlow = { $and: [before, { $or: [debit, { $not: [deposit] },
+        { $and: [{ $lt: ['$effectiveDate', cycle?.month] }, { $lt: [posted, cycle?.month] }] }] }] };
+    const income = { $or: [{ $eq: ['$type', 'distribution'] }, { $and: [{ $eq: ['$type', 'other'] },
+        { $regexMatch: { input: { $ifNull: ['$action', ''] }, regex: WITHHOLDING_PATTERN } }] }] };
+    const drip = { $eq: ['$reinvestment', true] };
+    const sumIf = (...conditions: object[]) => ({ $sum: { $cond: [{ $and: conditions }, '$amountCents', 0] } });
+    const [[fills], [flows]] = await Promise.all([
+        fillModel(db).aggregate<Totals>([match, { $group: { _id: null, total, ...(cycle && {
+            opening: sumIf(before), principal: sumIf(before, debit, { $not: [drip] }), income: sumIf(before, debit, drip),
+        }) } }]),
+        cashFlowModel(db).aggregate<Totals>([match, { $group: { _id: null, total, ...(cycle && {
+            opening: sumIf(oldFlow), principal: sumIf(oldFlow, { $or: [deposit, debit] }, { $not: [income] }), income: sumIf(oldFlow, income),
+        }) } }]),
     ]);
-    const a = sum(f);
-    const b = sum(c);
-    return a.n + b.n === 0 ? null : a.total + b.total;
+    const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
+    const cash = fills || flows ? sum('total') : null;
+    if (!cycle) return { cash };
+    const balance = Math.max(0, sum('opening'));
+    const principal = Math.min(balance, Math.max(0, sum('principal')));
+    const dividends = Math.min(balance - principal, Math.max(0, sum('income')));
+    if (![balance, principal, dividends].every(Number.isSafeInteger)) throw new Error('Invalid opening balance');
+    return { cash, opening: { start: cycle.start, principal, dividends, other: balance - principal - dividends } };
 }

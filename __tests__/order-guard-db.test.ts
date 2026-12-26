@@ -143,3 +143,47 @@ describe('dividend credits are actual posted ETF cash in this user’s portfolio
         expect(await getOrderGuide('QQQI')).toMatchObject({ failed: true, reinvestmentConflict: true });
     });
 });
+
+describe('ETF rollover opening balance', () => {
+    it('attributes late postings once and excludes future cash with or without rollover', async () => {
+        const flow = (sourceRef: string, effectiveDate: string, postedDate: string) => ({
+            userId: 'user-a', account: 'schwab', type: 'deposit', sourceRef, amountCents: 2500, effectiveDate, postedDate,
+        });
+        await col('ledger_cash_flows').insertMany([
+            flow('late', '2026-11-30', '2026-12-01'),
+            flow('not-posted', '2026-12-09', '2026-12-18'),
+            flow('not-effective', '2026-12-19', '2026-12-12'),
+        ]);
+        const expected = { cashCents: 2500, prefill: { source: 'deposit', dates: ['2026-12-01'], amount: '25.00' } };
+        expect(await getOrderGuide('QQQI')).toMatchObject(expected);
+        await col('portfolios').updateOne({ userId: 'user-a', id: 'schwab' }, { $set: { rolloverMode: 'all' } });
+        expect(await getOrderGuide('QQQI')).toMatchObject({ ...expected, opening: { principal: 0, dividends: 0, other: 0 } });
+    });
+
+    it('uses booked historical cash, splits principal from income, and ignores unrelated accounts and early deposits', async () => {
+        await getOrderGuide('QQQI');
+        await col('portfolios').updateOne({ userId: 'user-a', id: 'schwab' }, { $set: { rolloverMode: 'all', cashReserveCents: 200 } });
+        const flow = (sourceRef: string, amountCents: number, extra: Record<string, unknown> = {}) => ({
+            userId: 'user-a', account: 'schwab', type: 'deposit', effectiveDate: '2026-11-12', postedDate: '2026-11-12',
+            amountCents, sourceRef, ...extra,
+        });
+        await col('ledger_cash_flows').insertMany([
+            flow('deposit', 20000), flow('withdrawal', -1000),
+            flow('income', 800, { type: 'distribution' }),
+            flow('tax', -80, { type: 'other', action: 'NRA Tax Adj', symbol: 'QQQI' }),
+            flow('fee', -20, { type: 'other' }),
+            flow('early', 50000, { effectiveDate: '2026-12-03', postedDate: '2026-12-04' }),
+            flow('future', 16000, { postedDate: '2026-12-23' }),
+            flow('other-account', 50000, { account: 'ibkr' }), flow('other-user', 50000, { userId: 'user-b' }),
+        ]);
+        await col('ledger_fills').insertMany([
+            fill('2026-11-13', { amountCents: -18000 }), fill('2026-11-18', { amountCents: -500, reinvestment: true }),
+            fill('2026-11-19', { qty: -1, amountCents: 5000 }), fill('2026-12-09', { amountCents: -12000 }),
+        ]);
+        const guide = await getOrderGuide('QQQI');
+        expect(guide).toMatchObject({ rolloverMode: 'all', cashReserveCents: 200, cashCents: 44200,
+            opening: { start: '2026-12-09', principal: 980, dividends: 220, other: 5000 } });
+        expect((await getOrderGuide('SCHD')).opening).toEqual(guide.opening);
+        expect(await col('ledger_cash_flows').countDocuments()).toBe(9);
+    });
+});
