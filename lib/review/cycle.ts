@@ -90,7 +90,7 @@ function splitFactorAfter(date: string, bars: readonly CycleBar[]): number {
 const grossCents = (f: CycleFill) => -f.amountCents - Math.abs(f.feesCents);
 
 export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: string, fills: readonly CycleFill[], bars: readonly CycleBar[], schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow {
-    const buys = fills.filter((f) => f.qty > 0 && !f.reinvestment && f.date >= c.d1 && f.date < c.next);
+    const buys = fills.filter((f) => f.qty > 0 && f.amountCents < 0 && !f.reinvestment && f.date >= c.d1 && f.date < c.next);
     const days = cycleTradingDays(c, schedule.closed);
     const inCycle = bars.filter((b) => b.date >= c.d1 && b.date < c.next);
     const byDate = new Map(inCycle.map((b) => [b.date, b]));
@@ -141,7 +141,7 @@ export function cycleMarkupWindow(c: Pick<CycleBounds, 'd1' | 'next'>): number |
 export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly<Record<string, readonly CycleBar[]>>, schedule: PlanSchedule, today: string, planAccount: string | null = MIGRATED_ETF_ID): CycleRow[] {
     const groups = new Map<string, { account: LedgerAccount; symbol: string; cycles: Map<string, CycleBounds>; fills: CycleFill[] }>();
     for (const f of fills) {
-        if (!(f.qty > 0) || f.reinvestment) continue;
+        if (!(f.qty > 0) || f.amountCents >= 0 || f.reinvestment) continue;
         const symbol = f.symbol.toUpperCase();
         const id = `${f.account}:${symbol}`;
         let g = groups.get(id);

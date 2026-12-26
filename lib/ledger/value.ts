@@ -8,6 +8,7 @@
 import { roundQty } from '@/lib/ledger/money';
 
 export type ValueEntry = {
+    unsettled?: boolean;
     kind: 'fill' | 'cash_flow';
     postedDate: string;
     effectiveDate: string;
@@ -88,24 +89,30 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
         return a;
     };
     let cashCents = 0;
+    let receivable = 0;
     let depositsCents = 0;
 
     function apply(e: ValueEntry) {
-        cashCents += e.amountCents;
+        if (e.unsettled) receivable += e.amountCents;
+        else cashCents += e.amountCents;
         const symbol = (e.symbol ?? '').toUpperCase();
         if (e.kind === 'fill') {
             if (!symbol || !e.qty) return;
             const a = get(symbol);
+            if (e.amountCents === 0 && /^CA\b/.test(e.action)) {
+                a.qty = roundQty(a.qty + e.qty);
+                return;
+            }
             if (e.qty > 0) {
                 a.qty = roundQty(a.qty + e.qty);
-                a.costCents += -e.amountCents;
+                a.costCents = a.qty <= 0 ? 0 : a.costCents - e.amountCents;
                 a.bought += -e.amountCents;
             } else {
-                const sold = Math.min(-e.qty, a.qty);
+                const sold = Math.min(-e.qty, Math.max(0, a.qty));
                 const removed = a.qty > 0 ? Math.round((a.costCents * sold) / a.qty) : 0;
-                a.qty = roundQty(a.qty - sold);
+                a.qty = roundQty(a.qty + e.qty);
                 a.costCents = a.qty === 0 ? 0 : a.costCents - removed;
-                a.realizedCents += e.amountCents - removed;
+                if (a.qty >= 0) a.realizedCents += e.amountCents - removed;
             }
         } else if (e.type === 'deposit') {
             depositsCents += e.amountCents;
@@ -120,11 +127,11 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
         if (date !== null && date < previous) throw new RangeError('Ledger replay cannot rewind');
         previous = date ?? '\uffff';
         while (cursor < sorted.length && (date === null || sorted[cursor].effectiveDate <= date)) apply(sorted[cursor++]);
-        return snapshot(acc, cashCents, depositsCents, prices);
+        return snapshot(acc, cashCents, depositsCents, prices, receivable);
     };
 }
 
-function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: number, prices: Prices): LedgerValue {
+function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: number, prices: Prices, receivable: number): LedgerValue {
     const missingPrices: string[] = [];
     const positions: PositionValue[] = [...acc.entries()]
         .filter(([, a]) => a.qty !== 0 || a.realizedCents !== 0 || a.gross !== 0 || a.tax !== 0)
@@ -132,7 +139,7 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
             const p = prices[symbol];
             const price = typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null;
             if (a.qty !== 0 && price === null) missingPrices.push(symbol);
-            const marketValueCents = a.qty === 0 ? 0 : price === null ? null : Math.round(a.qty * price * 100);
+            const marketValueCents = a.qty === 0 ? 0 : price === null ? null : Math.round(a.qty * price * 100) || 0;
             const unrealizedCents = marketValueCents === null ? null : marketValueCents - a.costCents;
             const totalReturnCents = unrealizedCents === null ? null : unrealizedCents + a.realizedCents + a.gross + a.tax;
             return {
@@ -150,8 +157,8 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
     const sum = (f: (p: PositionValue) => number) => positions.reduce((s, p) => s + f(p), 0);
     const marketValueCents = missingPrices.length ? null : sum((p) => p.marketValueCents ?? 0);
     const costCents = sum((p) => p.costCents);
-    const accountValueCents = marketValueCents === null ? null : marketValueCents + cashCents;
-    const boughtCents = sum((p) => p.boughtCents);
+    const accountValueCents = marketValueCents === null ? null : marketValueCents + cashCents + receivable;
+    const boughtCents = [...acc.values()].reduce((total, a) => total + a.bought, 0);
     const unrealizedCents = marketValueCents === null ? null : marketValueCents - costCents;
     const totalReturnCents = unrealizedCents === null ? null : unrealizedCents + sum((p) => p.realizedCents) + sum((p) => p.distributionsNetCents);
     return {

@@ -30,6 +30,7 @@ vi.mock('@/lib/policy-store', () => ({ readPolicyVersions: async () => [] }));
 vi.mock('@/lib/plan-schedule', () => ({ readPlanSchedule: async () => ({ funding: [], closed: new Set() }) }));
 vi.mock('@/database/models/events-calendar.model', () => ({ calendarEventModel: () => ({ find: () => ({ lean: async () => [] }) }) }));
 vi.mock('@/database/models/market-daily-bar.model', () => ({ marketDailyBarModel: () => ({ find: () => ({ lean: async () => [] }) }) }));
+vi.mock('@/lib/ledger/visible', () => ({ visibleEntries: async () => ({}) }));
 vi.mock('@/database/models/ledger.model', () => ({ fillModel: () => ({ find: () => ({ lean: async () => h.fills }) }) }));
 
 import { syncShadow } from '@/lib/shadow/store';

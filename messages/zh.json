@@ -144,6 +144,9 @@
     "timeZoneTitle": "显示时区"
   },
   "LedgerPage": {
+    "incompleteBatch": "{name} 有未完成的导入。已隐藏该批次并暂停下单，请重新导入同一份报表。",
+    "missingBasis": "{name} 的 {symbols} 缺少期初持仓。盈亏待核对，暂停下单，请补齐交易历史。",
+    "receivable": "{name} 卖出待到账 ${amount}，已计入资产，尚不可下单。",
     "metaTitle": "账本",
     "holdingsTitle": "持仓和现金",
     "holdingsSub": "按最新价格计的市值、平均成本，以及扣税后的分红",
@@ -396,6 +399,7 @@
     "deleteConfirm": "确认删除"
   },
   "Calculator": {
+    "settingsReload": "无法同步下单设置，可能已在其他页面修改。点击重新加载并核对预算。",
     "metaTitle": "本周下单",
     "title": "本周下单",
     "when": "{date} · 本轮第 {index}/{count} 次买入",
@@ -527,7 +531,7 @@
     "calMergedFrom": "（含并入的 {last}）",
     "notesTitle": "说明",
     "noCopy": "现金不足：不提供复制",
-    "importStale": "账本超过 35 天没更新（距上次导入 {days} 天），先导入嘉信 CSV，再看限价和股数。",
+    "importStale": "账本数据已滞后 {days} 天，超过 35 天。请更新对应券商的报表后再下单。",
     "importStaleLink": "去个人资料导入成交",
     "importNever": "还没导入过嘉信 CSV：现金和成交没法核对，金额按上面手动填的算。",
     "cashShort": "冻结 {reserved} 超过账户现金 {cash}",

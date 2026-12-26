@@ -5,7 +5,8 @@ import 'server-only';
 // card shows "market data out of date" instead of a limit.
 
 import { daysAgo, getDailyBarsResult, type DailyBar } from '@/lib/market/daily-bars';
-import type { Freshness } from '@/lib/market/freshness';
+import { sessionClose } from '@/lib/chart/intraday';
+import { assessFreshness, type Freshness } from '@/lib/market/freshness';
 import { gapsFromBars, markupFromGaps, markupWindowOn, MARKUP_HISTORY_DAYS } from '@/lib/order-calc';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 
@@ -25,7 +26,7 @@ export type Reference = {
 export function lastCompleteIndex(bars: readonly Pick<DailyBar, 'date'>[], now = new Date()): number {
     const ny = nowInNewYork(now);
     let i = bars.length - 1;
-    while (i >= 0 && (bars[i].date > ny.date || (bars[i].date === ny.date && ny.minutes < 16 * 60 + 5))) i--;
+    while (i >= 0 && (bars[i].date > ny.date || (bars[i].date === ny.date && ny.minutes < sessionClose(ny.date) + 5))) i--;
     return i;
 }
 
@@ -34,7 +35,7 @@ export function referenceFromBars(symbol: string, bars: readonly Pick<DailyBar, 
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
     const gaps = gapsFromBars(bars, i, window);
-    return { symbol, date: bars[i].date, closeCents: Math.round(bars[i].close * 100), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness };
+    return { symbol, date: bars[i].date, closeCents: Math.round(bars[i].close * 100), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness: freshness.lastDate === bars[i].date ? freshness : assessFreshness(bars[i].date, now) };
 }
 
 // Enough bars for MARKUP_WINDOW gaps plus the previous close, with room for holidays.

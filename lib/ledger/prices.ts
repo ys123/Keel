@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getLiveQuotes } from '@/lib/actions/finnhub.actions';
 import { daysAgo, getDailyBarsResult } from '@/lib/market/daily-bars';
+import { assessFreshness } from '@/lib/market/freshness';
 import { lastCompleteIndex } from '@/lib/market/reference';
 
 // Holdings are valued at the last complete session's close (Tiingo, from the stored bars): the main numbers on
@@ -21,7 +22,7 @@ export async function getLedgerPrices(symbols: string[]): Promise<LedgerPrices> 
         Promise.all(symbols.map(async (s) => {
             const daily = await getDailyBarsResult(s, daysAgo(20));
             const i = daily ? lastCompleteIndex(daily.bars) : -1;
-            return [s, i >= 0 ? daily!.bars[i] : null, daily?.freshness.stale ?? true] as const;
+            return [s, i >= 0 ? daily!.bars[i] : null, i < 0 || (daily!.freshness.lastDate === daily!.bars[i].date ? daily!.freshness.stale : assessFreshness(daily!.bars[i].date).stale)] as const;
         })),
     ]);
     const prices: Record<string, number | null> = {};

@@ -145,7 +145,7 @@ describe('valueLedger', () => {
             expect(v.cashCents).toBe(entries.reduce((s, e) => s + e.amountCents, 0));
             for (const p of v.positions) {
                 held = p.qty;
-                expect(p.qty).toBeGreaterThanOrEqual(0);
+                expect(p.qty).toBeCloseTo(entries.reduce((s, e) => s + (e.qty ?? 0), 0), 6);
                 expect(p.costCents).toBeGreaterThanOrEqual(0);
                 expect(Number.isInteger(p.costCents) && Number.isInteger(p.realizedCents)).toBe(true);
                 expect((p.costCents) + (p.unrealizedCents ?? 0)).toBe(p.marketValueCents);

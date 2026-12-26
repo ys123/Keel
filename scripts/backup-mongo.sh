@@ -25,6 +25,9 @@ MONGO_CONTAINER="${MONGO_CONTAINER:-openstock-mongodb}"
 BACKUP_DIR="${BACKUP_DIR:-/mnt/nvme0n1p1/openstock/backups}"
 CSV_DIR="${CSV_DIR:-/mnt/nvme0n1p1/openstock/schwab-csv}"
 KEEP="${KEEP:-30}"
+case "$KEEP" in
+    0*|*[!0-9]*|??????????*) echo 'KEEP must be a positive integer (1-999999999)' >&2; exit 1 ;;
+esac
 BACKUP_REMOTE="${BACKUP_REMOTE:-}"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') backup-mongo: $*"; }
@@ -42,6 +45,11 @@ docker exec "$MONGO_CONTAINER" sh -c \
 if [ ! -s "$tmp" ]; then
     rm -f "$tmp"
     log "dump is empty, keeping the previous backups untouched"
+    exit 1
+fi
+# Use the same container as the dump, including on hosts without gzip.
+if ! docker exec -i "$MONGO_CONTAINER" gzip -t < "$tmp"; then
+    log "archive verification failed, keeping previous backups untouched"
     exit 1
 fi
 mv "$tmp" "$out"

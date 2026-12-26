@@ -112,6 +112,7 @@ export function buyDates(y: number, m: number, extraClosed?: ReadonlySet<string>
     if (cycleKey(y, m) < FIRST_CYCLE) return [];
     const d1 = cycleStart(y, m, extraClosed, funding);
     const nd1 = endOf(y, m, extraClosed, funding);
+    if (d1 >= nd1) return [];
     const list = [d1];
     for (let wk = addDays(mondayOf(d1), 7); wk < nd1; wk = addDays(wk, 7)) {
         let s = wk;

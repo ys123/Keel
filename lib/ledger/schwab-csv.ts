@@ -32,12 +32,15 @@ export type SchwabParseResult =
 
 const toIso = (mdY: string) => {
     const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(mdY.trim());
-    return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : null;
+    const date = m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : null;
+    const day = new Date(date + 'T00:00:00Z');
+    return date && Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date ? date : null;
 };
 
 // "11/10/2026" or "11/10/2026 as of 11/09/2026" -> posted and effective dates
 export function parseSchwabDate(raw: string): { postedDate: string; effectiveDate: string } | null {
-    const [posted, asOf] = raw.split(/\s+as\s+of\s+/i);
+    const [posted, asOf, extra] = raw.split(/\s+as\s+of\s+/i);
+    if (extra !== undefined) return null;
     const postedDate = toIso(posted ?? '');
     if (!postedDate) return null;
     if (asOf === undefined) return { postedDate, effectiveDate: postedDate };
@@ -64,7 +67,11 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
     table.slice(headerAt + 1).forEach((r, i) => {
         const line = headerAt + i + 2;
         const dates = parseSchwabDate(col(r, 'Date'));
-        if (!dates) { skippedLines++; return; } // notes and "Transactions Total" lines
+        if (!dates) {
+            if (col(r, 'Action') || col(r, 'Symbol') || col(r, 'Quantity')) problems.push({ line, problem: 'Invalid transaction date' });
+            else skippedLines++;
+            return;
+        } // notes and "Transactions Total" lines
         const action = col(r, 'Action');
         // Own keys only: an Action named "constructor" or "toString" must not resolve to Object.prototype
         const kind = Object.hasOwn(KNOWN_ACTIONS, action) ? KNOWN_ACTIONS[action]
@@ -80,10 +87,12 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
 
         // The same row twice in one file (two identical buys on one day) must stay two entries, and the same file
         // imported again must give the same refs: hash of the row plus how many times it has appeared so far.
-        const fingerprint = SCHWAB_COLUMNS.map((c) => col(r, c)).join('\u001f');
+        const fingerprint = [dates.postedDate, dates.effectiveDate, action, col(r, 'Symbol').toUpperCase(),
+            col(r, 'Description'), parseQty(col(r, 'Quantity')), parsePrice(col(r, 'Price')),
+            parseCents(col(r, 'Fees & Comm')) ?? 0, amountCents].join('\u001f');
         const n = (seen.get(fingerprint) ?? 0) + 1;
         seen.set(fingerprint, n);
-        const sourceRef = `schwab:${createHash('sha256').update(fingerprint).digest('hex').slice(0, 32)}#${n}`;
+        const sourceRef = `schwab:v2:${createHash('sha256').update(fingerprint).digest('hex').slice(0, 32)}#${n}`;
         const base = { account: 'schwab' as const, ...dates, action, description: col(r, 'Description'), sourceRef, source: 'schwab_csv' as const };
 
         if (kind === 'buy' || kind === 'sell') {
@@ -92,7 +101,9 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
             const feesCents = parseCents(col(r, 'Fees & Comm')) ?? 0;
             const symbol = col(r, 'Symbol').toUpperCase();
             const reinvestment = action === SCHWAB_REINVEST_SHARES;
-            if (!symbol || qty === null || !Number.isFinite(qty) || qty <= 0 || price === null || !Number.isFinite(price) || (reinvestment && (price <= 0 || amountCents >= 0))) {
+            if (!symbol || qty === null || !Number.isFinite(qty) || qty <= 0 || price === null || !Number.isFinite(price) || price <= 0 ||
+                (kind === 'buy' ? amountCents >= 0 : amountCents <= 0) ||
+                (col(r, 'Fees & Comm') && parseCents(col(r, 'Fees & Comm')) === null)) {
                 problems.push({ line, problem: `${action} needs a symbol, a quantity and a price` });
                 return;
             }

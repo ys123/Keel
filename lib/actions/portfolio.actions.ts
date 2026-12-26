@@ -144,7 +144,13 @@ export async function createPortfolio(input: PortfolioInput): Promise<Result<{ i
     }
     const id = newId();
     const db = await connectToDatabase();
-    await portfolioModel(db).create({ userId, id, ...v, currency: 'USD', order: Math.max(0, ...all.map((p) => p.order)) + 1, archivedAt: null });
+    try {
+        await portfolioModel(db).init();
+        await portfolioModel(db).create({ userId, id, ...v, currency: 'USD', order: Math.max(0, ...all.map((p) => p.order)) + 1, archivedAt: null });
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return { ok: false, error: 'roleTaken' };
+        throw error;
+    }
     await recordAudit(userId, 'portfolio', 'create', 'ok');
     revalidate();
     return { ok: true, id };
@@ -170,7 +176,13 @@ export async function updatePortfolio(id: string, input: PortfolioInput): Promis
     // An IBKR Flex connection pulls into an IBKR Flex Portfolio only
     if (p.source === 'ibkr_flex' && v.source !== 'ibkr_flex' && (await connectedTo(userId)) === p.id) return { ok: false, error: 'hasConnection' };
     const db = await connectToDatabase();
-    await portfolioModel(db).updateOne({ userId, id: p.id }, { $set: { ...v, ...(v.role !== 'etf' && (v.reinvestmentMode ?? p.reinvestmentMode) === 'dca' ? { reinvestmentMode: 'cash' } : {}) } });
+    try {
+        await portfolioModel(db).init();
+        await portfolioModel(db).updateOne({ userId, id: p.id }, { $set: { ...v, ...(v.role !== 'etf' && (v.reinvestmentMode ?? p.reinvestmentMode) === 'dca' ? { reinvestmentMode: 'cash' } : {}) } });
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return { ok: false, error: 'roleTaken' };
+        throw error;
+    }
     await recordAudit(userId, 'portfolio', 'update', 'ok');
     revalidate();
     return { ok: true };
@@ -184,9 +196,16 @@ export async function archivePortfolio(id: string, archived: boolean): Promise<R
     const p = all.find((x) => x.id === String(id));
     if (!p) return { ok: false, error: 'notFound' };
     // Bringing one back must not make a second ETF or stock Portfolio
+    if (archived && (await connectedTo(userId)) === p.id) return { ok: false, error: 'hasConnection' };
     if (!archived && roleTaken(all, p.role, p.id)) return { ok: false, error: 'roleTaken' };
     const db = await connectToDatabase();
-    await portfolioModel(db).updateOne({ userId, id: p.id }, { $set: { archivedAt: archived ? new Date() : null } });
+    try {
+        await portfolioModel(db).init();
+        await portfolioModel(db).updateOne({ userId, id: p.id }, { $set: { archivedAt: archived ? new Date() : null } });
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return { ok: false, error: 'roleTaken' };
+        throw error;
+    }
     await recordAudit(userId, 'portfolio', archived ? 'archive' : 'unarchive', 'ok');
     revalidate();
     return { ok: true };

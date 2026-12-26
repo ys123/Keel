@@ -7,10 +7,10 @@ import { decryptSecret, secretAad } from '@/lib/secrets/crypto';
 import { fetchFlexStatement, maskToken, type FlexError } from '@/lib/ibkr/flex';
 import { parseFlexXml, type IbkrRules } from '@/lib/ibkr/parse';
 import { tokenState } from '@/lib/ibkr/token';
-import { ReinvestmentImportConflict, writeImport, writeStatement } from '@/lib/ledger/store';
+import { ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
-import { getPortfolios } from '@/lib/portfolio';
+import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
 import { connectionPortfolioId } from '@/lib/portfolio-rules';
 
 export const IBKR_SECRET_PURPOSE = 'ibkr_flex';
@@ -40,7 +40,8 @@ export async function ibkrPortfolioId(userId: string): Promise<string | null> {
     const list = await getPortfolios(userId);
     if (conn) {
         const id = connectionPortfolioId(conn);
-        if (list.some((p) => p.id === id)) return id;
+        if (list.some((p) => p.id === id && p.source === 'ibkr_flex')) return id;
+        if (conn.portfolioId || (await getAllPortfolios(userId)).some(p => p.id === id)) return null;
     }
     return list.find((p) => p.source === 'ibkr_flex')?.id ?? null;
 }
@@ -106,10 +107,9 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
         const { added, skipped } = await writeImport(userId, {
             account, source: 'ibkr_flex', fileName: upload?.fileName ?? 'Flex Web Service', text: xml ?? '',
             rows: parsed.rows, warnings: parsed.warnings,
+            statement: parsed.statement && parsed.statement.cashCents !== null
+                ? { ...parsed.statement, cashCents: parsed.statement.cashCents } : undefined,
         });
-        if (parsed.statement && parsed.statement.cashCents !== null) {
-            await writeStatement(userId, account, 'ibkr_flex', { ...parsed.statement, cashCents: parsed.statement.cashCents });
-        }
         await record(userId, true, { added, paused: [], warnings: parsed.warnings });
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {

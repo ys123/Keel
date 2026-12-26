@@ -22,16 +22,11 @@ import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type Orde
 import { portfolioByRole } from '@/lib/portfolio';
 import { legacyImportFilter, type PortfolioSource } from '@/lib/portfolio-rules';
 
-/** The stored settings, or null when this user has none yet (the browser then migrates its old copy). */
 export async function getOrderSettings(): Promise<OrderSettings | null> {
-    try {
-        const userId = await requireUserIdForRead();
-        const db = await connectToDatabase();
-        const row = await orderSettingsModel(db).findOne({ userId }, { settings: 1 }).lean();
-        return row ? sanitizeOrderSettings(row.settings) : null;
-    } catch {
-        return null;
-    }
+    const userId = await requireUserIdForRead();
+    const db = await connectToDatabase();
+    const row = await orderSettingsModel(db).findOne({ userId }, { settings: 1, revision: 1 }).lean();
+    return row ? { ...sanitizeOrderSettings(row.settings), revision: row.revision ?? 0 } : null;
 }
 
 export async function saveOrderSettings(raw: unknown): Promise<{ ok: boolean }> {
@@ -40,15 +35,22 @@ export async function saveOrderSettings(raw: unknown): Promise<{ ok: boolean }> 
     const db = await connectToDatabase();
     // R66: the order card saves only what it records (amounts, cash typed, closes typed, the symbol picked). Extra
     // closed days are a setting, changed in Profile (saveMarketClosures): a card open in another tab must not write
-    // its old copy back. They are written here only once, when the first save brings the browser's old copy up.
+    // its old copy back. They are written here only once, at creation.
     // plan / mode are retired: the investment policy (or DEFAULT_POLICY) decides the order type and shares.
     const { month, over, sym, manual, recent, closed } = settings;
-    await orderSettingsModel(db).updateOne(
-        { userId },
-        { $set: { 'settings.month': month, 'settings.over': over, 'settings.sym': sym, 'settings.manual': manual, 'settings.recent': recent }, $setOnInsert: { 'settings.closed': closed } },
-        { upsert: true },
-    );
-    return { ok: true };
+    const revision = (raw as OrderSettings | null)?.revision ?? 0;
+    if (!Number.isSafeInteger(revision) || revision < 0) return { ok: false };
+    try {
+        const result = await orderSettingsModel(db).updateOne(
+            { userId, ...(revision ? { revision } : { $or: [{ revision: 0 }, { revision: { $exists: false } }] }) },
+            { $inc: { revision: 1 }, $set: { 'settings.month': month, 'settings.over': over, 'settings.sym': sym, 'settings.manual': manual, 'settings.recent': recent }, $setOnInsert: { 'settings.closed': closed } },
+            { upsert: revision === 0 },
+        );
+        return { ok: !!(result.matchedCount || result.upsertedCount) };
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return { ok: false };
+        throw error;
+    }
 }
 
 export type OrderGuide = {
@@ -127,16 +129,15 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const cashReserveCents = mode === 'off' ? 0 : etf.cashReserveCents ?? 0;
         if (!validReserve(cashReserveCents)) return { ...empty, failed: true };
         const source = etf.source;
-        const needsImport = source === 'schwab_csv' || (source === 'ibkr_flex' &&
-            (mode !== 'off' || reinvestmentMode(etf.reinvestmentMode) !== 'cash'));
+        const needsImport = source !== 'manual';
         const [lastImportRow, balance, debits, marks, credits, conflict] = await Promise.all([
-            needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source }, { createdAt: 1 }).sort({ createdAt: -1 }).lean() : Promise.resolve(null),
+            needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source, state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' } }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean() : Promise.resolve(null),
             accountCash(db, userId, account, today, mode !== 'off' && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
             fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
                 { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
             behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lte: cyc?.next ?? today } },
                 { ref: 1, data: 1, _id: 0 }).lean(),
-            etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' ? readDividendCredits(db, userId, account, from, today) : Promise.resolve([]),
+            etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' ? readDividendCredits(db, userId, account, from, today, etf.reinvestmentMode) : Promise.resolve([]),
             cashFlowModel(db).exists({ userId, account, $or: [{ action: SCHWAB_REINVEST_SHARES }, { action: SCHWAB_REINVEST_DIVIDEND, type: { $ne: 'distribution' } }] }),
         ]);
         if (conflict) return { ...empty, failed: true, reinvestmentConflict: true };
@@ -156,7 +157,8 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         };
         const filled = !!buyDate && !!end && activity.buys.some(f => f.symbol === sym && f.date >= buyDate && f.date < end);
         const placed = filled || activity.placed.some(m => m.date === buyDate);
-        const lastImport = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
+        const uploaded = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
+        const lastImport = uploaded && lastImportRow?.through && lastImportRow.through < uploaded ? lastImportRow.through : uploaded;
         const imports = needsImport ? importState(lastImport, today) : { state: 'ok' as const, days: null };
         return { account, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode), activity, next: cyc?.next };
     } catch {
@@ -191,7 +193,7 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
         const principal = parseCents(settings.month[prev.key]) ?? 0;
         const [rows, credits] = await Promise.all([
             fillModel(db).find({ userId, account: etf.id, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: prev.dates[0], $lt: date, $lte: today } }, { effectiveDate: 1, amountCents: 1, reinvestment: 1 }).lean(),
-            etf.reinvestmentMode === 'dca' ? readDividendCredits(db, userId, etf.id, prev.dates[0], today) : Promise.resolve([]),
+            etf.reinvestmentMode === 'dca' ? readDividendCredits(db, userId, etf.id, prev.dates[0], today, 'dca') : Promise.resolve([]),
         ]);
         const spent = rows.filter(f => !f.reinvestment).reduce((s, f) => s - f.amountCents, 0);
         const credit = etf.reinvestmentMode === 'dca' && guide.importState.state === 'ok' && guide.cashCents !== null ? dividendCredit({ asOf: today, from: prev.dates[0], buys: [], placed: [], dividendCredits: credits,
@@ -208,9 +210,9 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
 }
 
 // A payout is available only once posted and effective. Never use projected ex-dividend cash or another account.
-async function readDividendCredits(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string, from: string, today: string) {
+async function readDividendCredits(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string, from: string, today: string, mode: 'drip' | 'dca') {
     const rows = await cashFlowModel(db).find({ userId, account, postedDate: { $lte: today }, effectiveDate: { $lte: today },
         $or: [{ postedDate: { $gte: from } }, { effectiveDate: { $gte: from } }] },
         { postedDate: 1, effectiveDate: 1, type: 1, symbol: 1, action: 1, amountCents: 1 }).lean();
-    return rows.map(row => ({ date: row.postedDate > row.effectiveDate ? row.postedDate : row.effectiveDate, amount: dividendCashCredit(row) })).filter(r => r.amount !== 0);
+    return rows.map(row => ({ date: row.postedDate > row.effectiveDate ? row.postedDate : row.effectiveDate, amount: dividendCashCredit(row, mode) })).filter(r => r.amount !== 0);
 }

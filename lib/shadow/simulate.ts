@@ -36,13 +36,11 @@ export function predictWeek(bars: SimBar[], buyDate: string): { predictedLimit: 
     // the buy date's open. With no bar from the buy date on yet, the newest bar counts only when it is the session
     // right before the buy date (no trading day missing in between), so the week can be predicted ahead of time.
     let before = bars.findIndex((b) => b.date >= buyDate);
-    if (before < 0) {
-        const last = bars.at(-1)?.date;
-        if (!last) return null;
-        for (let d = addDays(last, 1); d < buyDate; d = addDays(d, 1)) if (isTradingDay(d)) return null;
-        before = bars.length;
-    }
+    if (before < 0) before = bars.length;
     if (before < 1) return null;
+    for (let d = addDays(bars[before - 1].date, 1); d < buyDate; d = addDays(d, 1)) {
+        if (isTradingDay(d)) return null;
+    }
     const P = cents(bars[before - 1].close);
     const mk = markupAt(bars, before, buyDate);
     const predictedLimit = capOf(P, mk);

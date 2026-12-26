@@ -79,10 +79,10 @@ export default async function Dashboard() {
     const thisWeek = week && guide.buyDate ? { ...week, next: guide.buyDate } : cycle;
     const etf = guide.noPortfolio || (basket.length > 1 && missing.length > 0) ? 0 : countEtf(thisWeek, orderSettings, policy, funding.schedule, choices, symbol, ref, guide);
     const completed = cycle?.dates.filter((d, i) => etfView?.entries.some(e =>
-        e.kind === 'fill' && e.qty > 0 && !e.reinvestment && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
+        e.kind === 'fill' && e.qty > 0 && e.amountCents < 0 && !e.reinvestment && e.effectiveDate >= d && weekKey(e.effectiveDate) === weekKey(d)
         && (!cycle.dates[i + 1] || e.effectiveDate < cycle.dates[i + 1]))) ?? [];
 
-    const weekly = views.flatMap(v => v.entries.filter(e => e.kind === 'fill' && e.qty > 0 && !e.reinvestment && e.effectiveDate <= today && weekKey(e.effectiveDate) === weekKey(today)));
+    const weekly = views.flatMap(v => v.entries.filter(e => e.kind === 'fill' && e.qty > 0 && e.amountCents < 0 && !e.reinvestment && e.effectiveDate <= today && weekKey(e.effectiveDate) === weekKey(today)));
     const prefs = await userPrefModel(await connectToDatabase()).findOne({ userId }).lean();
     const values = new Map<string, number | null>();
     for (const account of perAccount) for (const p of account.positions) {

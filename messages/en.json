@@ -144,6 +144,9 @@
     "timeZoneTitle": "Display time zone"
   },
   "LedgerPage": {
+    "incompleteBatch": "{name} has an incomplete import. Its rows are hidden and orders paused. Retry the same report.",
+    "missingBasis": "{name} lacks opening positions for {symbols}. Returns are unverified and orders paused. Import the missing history.",
+    "receivable": "{name} has ${amount} in unsettled sale proceeds included in assets, unavailable for orders.",
     "metaTitle": "Ledger",
     "holdingsTitle": "Holdings and cash",
     "holdingsSub": "Value at the latest price, average cost, and distributions after withholding",
@@ -396,6 +399,7 @@
     "deleteConfirm": "Delete record"
   },
   "Calculator": {
+    "settingsReload": "Order settings could not sync or changed in another tab. Click to reload and verify the budget.",
     "metaTitle": "This week's order",
     "title": "This week's order",
     "when": "{date} · buy {index} of {count} this round",
@@ -527,7 +531,7 @@
     "calMergedFrom": "(includes {last}, merged)",
     "notesTitle": "Notes",
     "noCopy": "Cash short: no copy buttons",
-    "importStale": "The ledger is more than 35 days old ({days} days since the last import). Import the Schwab CSV first, then the limit and quantity show.",
+    "importStale": "Ledger data is {days} days old, beyond the 35-day limit. Update the broker report before placing an order.",
     "importStaleLink": "Open broker import in Profile",
     "importNever": "No Schwab CSV imported yet: cash and fills can't be checked; the amount is the one typed above.",
     "cashShort": "Frozen {reserved} is more than the account cash {cash}",

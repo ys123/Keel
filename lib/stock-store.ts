@@ -1,3 +1,4 @@
+import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { portfolioByRole, roleAccount } from '@/lib/portfolio';
 import { accountCash } from '@/lib/ledger/account-cash';
@@ -19,7 +20,7 @@ import { addDays, nowInNewYork } from '@/lib/nyse-calendar';
 import { daysAgo, getDailyBarsResult } from '@/lib/market/daily-bars';
 import { lastCompleteIndex } from '@/lib/market/reference';
 import { gapsFromBars, markupWindowOn, MARKUP_HISTORY_DAYS, NEW_LISTING_SESSIONS, stockMarkup } from '@/lib/order-calc';
-import type { Freshness } from '@/lib/market/freshness';
+import { assessFreshness, type Freshness } from '@/lib/market/freshness';
 import { HOLDING_EVENTS, averageCost, investedCost, needsReview, stockStatus, upcomingStockBuys, type HoldingEvent, type PlanFill, type StockPlan, type StockStatus } from '@/lib/stock-plan';
 
 export type ReasonVersion = { version: number; why: string; invalidators: string[]; checklist: string[]; createdAt: string };
@@ -52,8 +53,8 @@ async function reasonSymbols(userId: string): Promise<string[]> {
 async function stockFills(userId: string, symbol: string, today: string, accountId?: string): Promise<(PlanFill & { price: number })[]> {
     const db = await connectToDatabase();
     // R60: the stock side's account is the Portfolio with role stock (IBKR before)
-    const rows = await fillModel(db).find({ userId, account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
-    return rows.map((r) => ({ date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
+    const rows = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { brokerOrderId: 1, effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
+    return rows.map((r) => ({ brokerOrderId: r.brokerOrderId, date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
 }
 
 async function holdingEvents(userId: string, symbol: string, from: string): Promise<HoldingEvent[]> {
@@ -72,7 +73,7 @@ async function stockReference(symbol: string, now = new Date()): Promise<StockRe
     const window = markupWindowOn(nowInNewYork(now).date);
     return {
         date: daily.bars[i].date, closeCents: Math.round(daily.bars[i].close * 100), markup: stockMarkup(daily.bars, i, window),
-        newListing: i + 1 < NEW_LISTING_SESSIONS, gaps: gapsFromBars(daily.bars, i, window).length, window, freshness: daily.freshness,
+        newListing: i + 1 < NEW_LISTING_SESSIONS, gaps: gapsFromBars(daily.bars, i, window).length, window, freshness: assessFreshness(daily.bars[i].date, now),
     };
 }
 
@@ -146,9 +147,11 @@ export async function readStockCards(userId: string, now = new Date(), withRefer
             accountCash(db, userId, account.id, today),
             account.source === 'manual' ? null : ledgerImportModel(db).findOne({
                 userId, ...legacyImportFilter(account.id), source: account.source,
-            }, { createdAt: 1 }).sort({ createdAt: -1 }).lean(),
+                state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' },
+            }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean(),
         ]);
-        const last = latest ? nowInNewYork(new Date(latest.createdAt)).date : null;
+        const uploaded = latest ? nowInNewYork(new Date(latest.createdAt)).date : null;
+        const last = uploaded && latest?.through && latest.through < uploaded ? latest.through : uploaded;
         const fresh = account.source === 'manual' || importState(last, today).state === 'ok';
         return fundStockOrders(cards, fresh ? balance.cash : null, reserve);
     } catch {

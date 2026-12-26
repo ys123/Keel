@@ -3,7 +3,7 @@
 
 import { roundQty } from '@/lib/ledger/money';
 
-type Entry = { kind: 'fill' | 'cash_flow'; amountCents: number; symbol?: string; qty?: number; sourceRef: string };
+type Entry = { unsettled?: boolean; kind: 'fill' | 'cash_flow'; amountCents: number; symbol?: string; qty?: number; sourceRef: string };
 
 export type Holdings = { positions: Record<string, number>; cashCents: number };
 
@@ -11,7 +11,7 @@ export function deriveHoldings(entries: readonly Entry[]): Holdings {
     const positions: Record<string, number> = {};
     let cashCents = 0;
     for (const e of entries) {
-        cashCents += e.amountCents;
+        if (!e.unsettled) cashCents += e.amountCents;
         if (e.kind === 'fill' && e.symbol && e.qty) positions[e.symbol] = roundQty((positions[e.symbol] ?? 0) + e.qty);
     }
     for (const s of Object.keys(positions)) if (positions[s] === 0) delete positions[s];

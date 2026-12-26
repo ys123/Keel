@@ -100,7 +100,7 @@ describe('dividends cannot create cash or double count principal', () => {
         expect(dividendCashCredit({ type: 'deposit', amountCents: 9000 })).toBe(0);
         expect(dividendCashCredit({ type: 'other', action: 'NRA Tax Adj', symbol: 'QQQI', amountCents: -3000 })).toBe(-3000);
         expect(dividendCashCredit({ type: 'other', action: 'NRA Tax Adj', symbol: 'QQQI', amountCents: 300 })).toBe(300);
-        expect(dividendCashCredit({ type: 'deposit', amountCents: -10000 })).toBe(-10000);
+        expect(dividendCashCredit({ type: 'deposit', amountCents: -10000 }, 'dca')).toBe(-10000);
     });
     it('preserves principal, cash ceiling and nonnegative budget over randomized ledgers', () => {
         fc.assert(fc.property(fc.integer({ min: -20000, max: 200000 }), fc.integer({ min: -10000, max: 50000 }), fc.nat(50000), (cash, payout, debit) => {

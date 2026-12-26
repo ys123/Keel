@@ -1,5 +1,6 @@
+import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
-import { portfolioNames } from '@/lib/portfolio';
+import { getPortfolios, portfolioNames } from '@/lib/portfolio';
 // R27: everything one chart needs for one symbol and one user, read on the server. The series math is in
 // lib/chart/series.ts; this file only gathers bars, the ledger, confirmed events and earnings dates.
 
@@ -109,7 +110,7 @@ async function readMarketPart(userId: string, symbol: string) {
         readWithholding(userId),
         calendarEventModel(db).find({ userId, symbol }, { _id: 0, date: 1, type: 1, quote: 1, url: 1 }).sort({ date: 1 }).lean(),
         isFund(symbol).catch(() => false),
-        cashFlowModel(db).find({ userId, symbol, effectiveDate: { $lte: today } }, { postedDate: 1, effectiveDate: 1, amountCents: 1, action: 1, type: 1 }).lean(),
+        cashFlowModel(db).find({ userId, ...await visibleEntries(userId), symbol, $or: [{ amountCents: { $lte: 0 } }, { postedDate: { $lte: today } }, { postedDate: { $exists: false } }], account: { $in: (await getPortfolios(userId)).map(p => p.id) }, effectiveDate: { $lte: today } }, { postedDate: 1, effectiveDate: 1, amountCents: 1, action: 1, type: 1 }).lean(),
     ]);
     const distributions: DistributionFlow[] = flows.flatMap((c): DistributionFlow[] =>
         c.type === 'distribution' ? [{ date: c.effectiveDate, amountCents: c.amountCents, kind: 'distribution' }]
@@ -154,7 +155,7 @@ export async function readChartData(userId: string, symbol: string): Promise<Cha
     const { bars, today, db, watch, flows, distributions } = part;
     // R60: each buy is labelled with its Portfolio's name
     const [fills, estimate, names] = await Promise.all([
-        fillModel(db).find({ userId, symbol, effectiveDate: { $lte: today } }, { account: 1, postedDate: 1, effectiveDate: 1, qty: 1, price: 1, amountCents: 1, action: 1 }).lean(),
+        fillModel(db).find({ userId, ...await visibleEntries(userId), symbol, account: { $in: (await getPortfolios(userId)).map(p => p.id) }, effectiveDate: { $lte: today } }, { account: 1, postedDate: 1, effectiveDate: 1, qty: 1, price: 1, amountCents: 1, action: 1 }).lean(),
         bars.length > BAND_LOOKBACK ? Promise.resolve(undefined) : estimator(symbol),
         portfolioNames(userId),
     ]);

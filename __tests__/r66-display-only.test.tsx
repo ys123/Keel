@@ -128,6 +128,7 @@ vi.mock('@/database/models/order-settings.model', () => ({
             const apply = (o?: Record<string, unknown>) => { for (const [k, v] of Object.entries(o ?? {})) h.doc!.settings[k.replace('settings.', '')] = v; };
             apply(update.$set);
             if (isNew) apply(update.$setOnInsert);
+            return { matchedCount: isNew ? 0 : 1, upsertedCount: isNew ? 1 : 0 };
         },
         findOne: () => ({ lean: async () => h.doc }),
     }),

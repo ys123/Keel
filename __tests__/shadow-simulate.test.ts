@@ -6,7 +6,7 @@ import { addDays, isTradingDay } from '@/lib/nyse-calendar';
 function series(week: [open: number, low: number, close: number][], start = '2027-01-04'): SimBar[] {
     const bars: SimBar[] = [];
     let d = addDays(start, -60);
-    while (bars.length < 30) { if (isTradingDay(d) && d < start) bars.push({ date: d, open: 50, low: 50, close: 50 }); d = addDays(d, 1); }
+    while (d < start) { if (isTradingDay(d)) bars.push({ date: d, open: 50, low: 50, close: 50 }); d = addDays(d, 1); }
     let w = start;
     for (const [open, low, close] of week) {
         while (!isTradingDay(w)) w = addDays(w, 1);
