@@ -17,7 +17,7 @@ import { dividendCredit, type BudgetActivity } from '@/lib/order-budget';
 import { dividendCashCredit, reinvestmentMode, SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
 import { parseCents } from '@/lib/ledger/money';
 import { buyWeekEnd } from '@/lib/calendar/month';
-import { addDays, currentCycle, cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
+import { cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
 import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type OrderSettings, type Prefill } from '@/lib/order-settings';
 import { portfolioByRole } from '@/lib/portfolio';
 import { legacyImportFilter, type PortfolioSource } from '@/lib/portfolio-rules';
@@ -108,10 +108,17 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const cyc = orderCycle(today, closed, funding, choices);
         const { buyDate, end } = guideWindow(today, closed, funding, choices);
         let prefill: Prefill = null;
-        if (cyc) {
-            const deposits = await cashFlowModel(db).find({ userId, account, type: 'deposit', effectiveDate: { $gte: `${cyc.key}-01` } }, { effectiveDate: 1, amountCents: 1 }).lean();
-            const next = currentCycle(addDays(cyc.dates.at(-1)!, 1), closed, funding);
-            prefill = prefillAmount(cyc, settings.month, deposits.map((d) => ({ date: d.effectiveDate, amountCents: d.amountCents })), next?.dates[0]);
+        if (cyc && !(Number(settings.month[cyc.key]) > 0)) {
+            // Use the later date, as for opening cash. Never suggest a deposit
+            // in two cycles just because a buy schedule crosses month-end.
+            const start = cyc.key + '-01';
+            const deposits = await cashFlowModel(db).find({
+                userId, account, type: 'deposit', amountCents: { $gt: 0 }, effectiveDate: { $lte: today },
+                $or: [{ effectiveDate: { $gte: start } }, { postedDate: { $gte: start } }],
+            }, { effectiveDate: 1, postedDate: 1, amountCents: 1 }).lean();
+            prefill = prefillAmount(cyc, settings.month, deposits.map(d => ({
+                date: d.postedDate > d.effectiveDate ? d.postedDate : d.effectiveDate, amountCents: d.amountCents,
+            })).filter(d => d.date <= today));
         }
         // Include the preceding cycle for an explicitly merged boundary week. Keep only
         // buy debits and placement facts for this user's ETF account, never another role.
@@ -217,8 +224,9 @@ async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, us
     const debit = { $lt: ['$amountCents', 0] };
     // Keep debits conservative. Positive amounts cannot fund an order before posting.
     const posted = { $ifNull: ['$postedDate', '$effectiveDate'] };
-    const total = cycle ? { $sum: { $cond: [{ $or: [debit, { $lte: [posted, today] }] }, '$amountCents', 0] } } : { $sum: '$amountCents' };
-    const before = { $and: [{ $lt: ['$effectiveDate', cycle?.start] }, { $or: [debit, { $lt: [posted, cycle?.start] }] }] };
+    const booked = { $or: [debit, { $lte: [posted, today] }] };
+    const total = { $sum: { $cond: [booked, '$amountCents', 0] } };
+    const before = { $and: [booked, { $lt: ['$effectiveDate', cycle?.start] }, { $or: [debit, { $lt: [posted, cycle?.start] }] }] };
     // Deposits from the first of the month can already be in prefillAmount,
     // even when the first scheduled buy falls much later in that month.
     const deposit = { $eq: ['$type', 'deposit'] };

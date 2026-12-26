@@ -145,6 +145,21 @@ describe('dividend credits are actual posted ETF cash in this user’s portfolio
 });
 
 describe('ETF rollover opening balance', () => {
+    it('attributes late postings once and excludes future cash with or without rollover', async () => {
+        const flow = (sourceRef: string, effectiveDate: string, postedDate: string) => ({
+            userId: 'user-a', account: 'schwab', type: 'deposit', sourceRef, amountCents: 2500, effectiveDate, postedDate,
+        });
+        await col('ledger_cash_flows').insertMany([
+            flow('late', '2026-11-30', '2026-12-01'),
+            flow('not-posted', '2026-12-09', '2026-12-18'),
+            flow('not-effective', '2026-12-19', '2026-12-12'),
+        ]);
+        const expected = { cashCents: 2500, prefill: { source: 'deposit', dates: ['2026-12-01'], amount: '25.00' } };
+        expect(await getOrderGuide('QQQI')).toMatchObject(expected);
+        await col('portfolios').updateOne({ userId: 'user-a', id: 'schwab' }, { $set: { rolloverMode: 'all' } });
+        expect(await getOrderGuide('QQQI')).toMatchObject({ ...expected, opening: { principal: 0, dividends: 0, other: 0 } });
+    });
+
     it('uses booked historical cash, splits principal from income, and ignores unrelated accounts and early deposits', async () => {
         await getOrderGuide('QQQI');
         await col('portfolios').updateOne({ userId: 'user-a', id: 'schwab' }, { $set: { rolloverMode: 'all', cashReserveCents: 200 } });
