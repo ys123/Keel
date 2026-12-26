@@ -5,6 +5,7 @@
 // No price forecast and no view on any stock: the plan only spreads the user's own budget over time. Pure, so the
 // order card, the calendar and tests share it. Money is integer cents.
 
+import { valueLedger } from '@/lib/ledger/value';
 import { addDays, dayOfWeek, isTradingDay } from '@/lib/nyse-calendar';
 import type { EventType } from '@/lib/events/types';
 
@@ -66,7 +67,7 @@ export function buyDayOfWeek(monday: string, closed: ReadonlySet<string> = new S
     return null;
 }
 
-export type PlanFill = { brokerOrderId?: string; date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
+export type PlanFill = { action?: string; price?: number; postedDate?: string; brokerOrderId?: string; date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
 export type HoldingEvent = { type: EventType; date: string; quote: string; url: string };
 
 export type StockStatus =
@@ -88,18 +89,13 @@ export function boughtCount(status: StockStatus): number | null {
 
 /** Cost still invested: buys add their cost, sells take back theirs at the average cost. */
 export function investedCost(fills: readonly PlanFill[]): number {
-    let shares = 0;
-    let cost = 0;
-    for (const f of [...fills].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
-        if (f.amountCents === 0) { shares += f.qty; continue; }
-        if (f.qty > 0) { shares += f.qty; cost += -f.amountCents; }
-        else if (f.qty < 0 && shares > 0) {
-            const sold = Math.min(shares, -f.qty);
-            cost -= Math.round((cost * sold) / shares);
-            shares -= sold;
-        }
-    }
-    return Math.max(0, Math.round(cost));
+    // Reuse the ledger's ordering, transfer and split rules. Older callers
+    // did not pass action for zero-cash corporate actions.
+    const entries = fills.map(f => ({
+        ...f, symbol: 'POSITION', kind: 'fill' as const, effectiveDate: f.date,
+        postedDate: f.postedDate ?? f.date, action: f.action ?? (f.amountCents === 0 ? 'CA' : ''),
+    }));
+    return Math.max(0, valueLedger(entries, {}).totals.costCents);
 }
 
 const holdingIn = (events: readonly HoldingEvent[], monday: string) => {

@@ -55,7 +55,8 @@ export const holidayOn = (s: string): Holiday | null => nyseHolidays(Number(s.sl
 
 export function isTradingDay(s: string, extraClosed: ReadonlySet<string> = new Set()): boolean {
     const w = dayOfWeek(s);
-    return w !== 0 && w !== 6 && !holidayOn(s) && !extraClosed.has(s);
+    // NYSE national day of mourning (outside the recurring holiday rules).
+    return w !== 0 && w !== 6 && s !== '2025-01-09' && !holidayOn(s) && !extraClosed.has(s);
 }
 
 export const nextTradingDay = (s: string, extraClosed?: ReadonlySet<string>) => {

@@ -5,7 +5,7 @@
 // the cost as of the shares sold. Withholding is any cash movement whose Action names it (Schwab writes
 // "NRA Tax Adj"); a positive adjustment (a refund) counts against it.
 
-import { roundQty } from '@/lib/ledger/money';
+import { productCents, roundQty } from '@/lib/ledger/money';
 
 export type ValueEntry = {
     unsettled?: boolean;
@@ -16,6 +16,7 @@ export type ValueEntry = {
     action: string;
     symbol?: string;
     qty?: number;
+    price?: number;
     reinvestment?: boolean;
     type?: string; // cash_flow only: deposit | distribution | other
 };
@@ -63,10 +64,27 @@ export type LedgerValue = {
 export const WITHHOLDING_PATTERN = /\bNRA\b|withholding|foreign tax/i;
 export const isWithholding = (action: string) => WITHHOLDING_PATTERN.test(action);
 
+// A fill changes exposure on its trade date, even if proceeds settle
+// later. A positive cash movement is not an asset until it posts.
+export function ledgerDay(e: Pick<ValueEntry, 'kind' | 'postedDate' | 'effectiveDate' | 'amountCents'>) {
+    return e.kind === 'cash_flow' && e.amountCents > 0 && e.postedDate > e.effectiveDate ? e.postedDate : e.effectiveDate;
+}
+
+// In-kind transfers are external flows, never cash or trade proceeds.
+export function isShareTransfer(e: { kind: string; action?: string; amountCents: number }) {
+    return e.kind === 'fill' && e.amountCents === 0 && /^TRANSFER\b/i.test(e.action ?? '');
+}
+
+export function transferValue(e: { kind: string; action?: string; amountCents: number; price?: number; qty?: number }) {
+    if (!isShareTransfer(e)) return 0;
+    if (!e.qty || !e.price || e.price <= 0) return null;
+    const amount = productCents(e.qty, e.price);
+    return Number.isSafeInteger(amount) ? amount : null;
+}
+
 const byDate = (a: ValueEntry, b: ValueEntry) =>
-    a.effectiveDate.localeCompare(b.effectiveDate) || a.postedDate.localeCompare(b.postedDate)
-    // same day: buys before sells so a same-day round trip never sells from zero
-    || Math.sign((b.qty ?? 0) - (a.qty ?? 0));
+    ledgerDay(a).localeCompare(ledgerDay(b)) || (b.qty ?? 0) - (a.qty ?? 0)
+    || a.postedDate.localeCompare(b.postedDate) || a.amountCents - b.amountCents;
 
 type Acc = { qty: number; costCents: number; realizedCents: number; gross: number; tax: number; bought: number };
 
@@ -100,19 +118,30 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
             if (!symbol || !e.qty) return;
             const a = get(symbol);
             if (e.amountCents === 0 && /^CA\b/.test(e.action)) {
-                a.qty = roundQty(a.qty + e.qty);
+                a.qty += e.qty;
+                return;
+            }
+            const transfer = isShareTransfer(e);
+            if (transfer && e.qty > 0) {
+                // Do not fabricate a cash debit or a weekly purchase.
+                const basis = transferValue(e) ?? 0;
+                a.qty += e.qty;
+                a.costCents += basis;
+                depositsCents += basis;
                 return;
             }
             if (e.qty > 0) {
-                a.qty = roundQty(a.qty + e.qty);
+                a.qty += e.qty;
                 a.costCents = a.qty <= 0 ? 0 : a.costCents - e.amountCents;
                 a.bought += -e.amountCents;
             } else {
                 const sold = Math.min(-e.qty, Math.max(0, a.qty));
                 const removed = a.qty > 0 ? Math.round((a.costCents * sold) / a.qty) : 0;
-                a.qty = roundQty(a.qty + e.qty);
+                a.qty += e.qty;
+                if (Math.abs(a.qty) < 1e-12) a.qty = 0;
                 a.costCents = a.qty === 0 ? 0 : a.costCents - removed;
-                if (a.qty >= 0) a.realizedCents += e.amountCents - removed;
+                if (transfer) depositsCents -= removed;
+                else if (a.qty >= 0) a.realizedCents += e.amountCents - removed;
             }
         } else if (e.type === 'deposit') {
             depositsCents += e.amountCents;
@@ -126,7 +155,7 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
     return (date: string | null, prices: Prices): LedgerValue => {
         if (date !== null && date < previous) throw new RangeError('Ledger replay cannot rewind');
         previous = date ?? '\uffff';
-        while (cursor < sorted.length && (date === null || sorted[cursor].effectiveDate <= date)) apply(sorted[cursor++]);
+        while (cursor < sorted.length && (date === null || ledgerDay(sorted[cursor]) <= date)) apply(sorted[cursor++]);
         return snapshot(acc, cashCents, depositsCents, prices, receivable);
     };
 }
@@ -134,8 +163,9 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
 function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: number, prices: Prices, receivable: number): LedgerValue {
     const missingPrices: string[] = [];
     const positions: PositionValue[] = [...acc.entries()]
-        .filter(([, a]) => a.qty !== 0 || a.realizedCents !== 0 || a.gross !== 0 || a.tax !== 0)
-        .map(([symbol, a]) => {
+        .filter(([, a]) => roundQty(a.qty) !== 0 || a.realizedCents !== 0 || a.gross !== 0 || a.tax !== 0)
+        .map(([symbol, state]) => {
+            const a = { ...state, qty: roundQty(state.qty) };
             const p = prices[symbol];
             const price = typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null;
             if (a.qty !== 0 && price === null) missingPrices.push(symbol);

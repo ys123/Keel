@@ -14,7 +14,8 @@ import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
 import { markGaps, reconcileAt, reconcileHistory, reconciledThisMonth, HISTORY_ROWS, type HistoryRow, type MarkGap, type StatementRecord } from '@/lib/ledger/reconcile-history';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { isCashFlowType, isLedgerAccount, type CashFlowType, type FillRow, type CashFlowRow, type LedgerAccount } from '@/lib/ledger/types';
-import { parseCents } from '@/lib/ledger/money';
+import { transferValue } from '@/lib/ledger/value';
+import { parseCents, productCents } from '@/lib/ledger/money';
 import { SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES } from '@/lib/ledger/reinvestment';
 import { ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
@@ -126,7 +127,7 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
         (b.kind === 'fill' ? b.qty : 0) - (a.kind === 'fill' ? a.qty : 0))) {
         if (row.kind !== 'fill') continue;
         const qty = (quantities.get(row.symbol) ?? 0) + row.qty;
-        if (qty < -1e-8) missing.add(row.symbol);
+        if (qty < -1e-8 || (row.qty > 0 && transferValue(row) === null)) missing.add(row.symbol);
         quantities.set(row.symbol, qty);
     }
     const missingBasis = [...missing];
@@ -272,25 +273,43 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
         || !Number.isFinite(price) || price <= 0 || feesCents === null || (qty < 0 && !note) || (input.reinvestment !== undefined && typeof input.reinvestment !== 'boolean') || (input.reinvestment && qty <= 0)) {
         return { ok: false, error: 'invalid' };
     }
-    const amountCents = -Math.round(qty * price * 100) - Math.abs(feesCents);
+    const amountCents = -productCents(qty, price) - Math.abs(feesCents);
     if (!Number.isSafeInteger(amountCents) || (qty > 0 ? amountCents >= 0 : amountCents <= 0)) return { ok: false, error: 'invalid' };
     const target = await writeTarget(userId, input?.account);
     if (!target) return { ok: false, error: 'noPortfolio' };
-    if (qty < 0) {
-        const rows = await fillModel(await connectToDatabase()).find({ userId, account: target.id, symbol }, { effectiveDate: 1, qty: 1 }).lean();
-        const byDay = new Map<string, number>([[input.date, qty]]);
-        for (const r of rows) byDay.set(r.effectiveDate, (byDay.get(r.effectiveDate) ?? 0) + r.qty);
-        let held = 0;
-        for (const date of [...byDay.keys()].sort()) {
-            held += byDay.get(date)!;
-            if (held < -1e-8) return { ok: false, error: 'invalid' };
-        }
+    const db = await connectToDatabase();
+    // MongoDB standalone cannot transact across documents. An atomic unique
+    // key serializes the read/check/write across workers, including backdates.
+    const locks = db.connection.db!.collection<{ _id: string; owner: string; until: Date }>('manual_fill_locks');
+    const key = JSON.stringify([userId, target.id, symbol]);
+    const owner = manualRef();
+    const until = new Date(Date.now() + 120_000);
+    try {
+        await locks.updateOne({ _id: key, until: { $lte: new Date() } }, { $set: { owner, until } }, { upsert: true });
+    } catch (e) {
+        if ((e as { code?: number }).code === 11000) return { ok: false, error: 'failed' };
+        throw e;
     }
-    await fillModel(await connectToDatabase()).create({
-        userId, account: target.id, postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
-        feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '', ...(input.reinvestment ? { reinvestment: true } : {}),
-        sourceRef: manualRef(), source: 'manual', note: note || undefined,
-    });
+    try {
+        if (qty < 0) {
+            const rows = await fillModel(db).find({ userId, account: target.id, symbol }, { effectiveDate: 1, qty: 1 }).lean();
+            const byDay = new Map<string, number>([[input.date, qty]]);
+            for (const r of rows) byDay.set(r.effectiveDate, (byDay.get(r.effectiveDate) ?? 0) + r.qty);
+            let held = 0;
+            for (const date of [...byDay.keys()].sort()) {
+                held += byDay.get(date)!;
+                if (held < -1e-8) return { ok: false, error: 'invalid' };
+            }
+        }
+        if (Date.now() >= until.getTime()) return { ok: false, error: 'failed' };
+        await fillModel(db).create({
+            userId, account: target.id, postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
+            feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '', ...(input.reinvestment ? { reinvestment: true } : {}),
+            sourceRef: manualRef(), source: 'manual', note: note || undefined,
+        });
+    } finally {
+        await locks.deleteOne({ _id: key, owner });
+    }
     revalidate();
     return { ok: true };
 }

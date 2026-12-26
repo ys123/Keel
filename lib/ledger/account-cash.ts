@@ -1,13 +1,14 @@
 import 'server-only';
 import type { connectToDatabase } from '@/database/mongoose';
-import { cashFlowModel, fillModel, ledgerImportModel } from '@/database/models/ledger.model';
+import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
+import { reconcileAt } from '@/lib/ledger/reconcile-history';
 import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
 import type { OpeningCash } from '@/lib/ledger/rollover';
 
 // One aggregation per collection, scoped exactly like the account balance. Only
 // totals cross the server boundary. Never feed a rollover back into the ledger.
 export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
-    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash }> {
+    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean }> {
     type Totals = { total: number; opening: number; principal: number; income: number };
     const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
     const debit = { $lt: ['$amountCents', 0] };
@@ -35,7 +36,8 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     ]);
     // Standalone MongoDB has no multi-collection transactions. A crashed
     // write stays quarantined until the same export is successfully replayed.
-    const [blocked, shorts, invalidTrade] = await Promise.all([
+    const [statement, blocked, shorts, invalidTrade] = await Promise.all([
+        ledgerStatementModel(db).findOne({ userId, account, asOf: { $lte: today } }).sort({ asOf: -1, createdAt: -1 }).lean(),
         ledgerImportModel(db).exists({ userId, account, state: { $in: ['pending', 'failed'] } }),
         fillModel(db).aggregate([match,
             // A later purchase cannot supply the missing opening lot of an earlier sale.
@@ -44,9 +46,26 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
                 output: { qty: { $sum: '$change', window: { documents: ['unbounded', 'current'] } } } } },
             { $match: { qty: { $lt: -1e-8 } } }, { $limit: 1 }]),
         // A legacy Flex import may have silently converted an absent debit to zero.
-        fillModel(db).exists({ ...match.$match, source: 'ibkr_flex', action: 'BUY', amountCents: { $gte: 0 } }),
+        fillModel(db).exists({ ...match.$match, source: 'ibkr_flex', $or: [
+            { action: 'BUY', amountCents: { $gte: 0 } },
+            { action: /^TRANSFER\b/i, qty: { $gt: 0 }, price: { $not: { $gt: 0 } } },
+        ] }),
     ]);
     if (blocked || shorts.length || invalidTrade) throw new Error('Unverified ledger');
+    if (statement) {
+        const scope = { userId, account, effectiveDate: { $lte: statement.asOf } };
+        const proj = { _id: 0, effectiveDate: 1, postedDate: 1, amountCents: 1, sourceRef: 1 };
+        const [trades, movements] = await Promise.all([
+            fillModel(db).find(scope, { ...proj, symbol: 1, qty: 1 }).lean(),
+            cashFlowModel(db).find(scope, proj).lean(),
+        ]);
+        const check = reconcileAt([
+            ...trades.map(t => ({ ...t, kind: 'fill' as const })),
+            ...movements.map(t => ({ ...t, kind: 'cash_flow' as const })),
+        ], { asOf: statement.asOf, cashCents: statement.cashCents,
+            positions: Object.fromEntries(statement.positions.map(p => [p.symbol, p.qty])) });
+        if (!check.ok || check.cash.diff !== 0) return { cash: null, unreconciled: true };
+    }
     const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
     const cash = fills || flows ? sum('total') : null;
     if (!cycle) return { cash };

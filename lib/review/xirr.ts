@@ -11,7 +11,10 @@ const DAY_MS = 86_400_000;
 const yearsFrom = (t0: number, date: string) => (Date.parse(`${date}T00:00:00Z`) - t0) / DAY_MS / 365;
 
 export function xirr(flows: readonly Flow[]): number | null {
-    const list = flows.filter((f) => Number.isFinite(f.cents) && f.cents !== 0);
+    // Equal and opposite same-day flows have zero NPV for every rate.
+    const net = new Map<string, number>();
+    for (const f of flows) if (Number.isFinite(f.cents)) net.set(f.date, (net.get(f.date) ?? 0) + f.cents);
+    const list = Array.from(net, ([date, cents]) => ({ date, cents })).filter(f => f.cents !== 0);
     if (list.length < 2 || !list.some((f) => f.cents > 0) || !list.some((f) => f.cents < 0)) return null;
     const t0 = Math.min(...list.map((f) => Date.parse(`${f.date}T00:00:00Z`)));
     const pts = list.map((f) => ({ y: yearsFrom(t0, f.date), c: f.cents / 100 }));

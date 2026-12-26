@@ -9,6 +9,7 @@
 // app shows no intraday volume (B92). Daily rows carry the whole market's volume, stored since R71. The stock pages draw their charts themselves (lib/chart, components/chart) from
 // these bars; no chart is embedded from another site.
 
+import { isTradingDay } from '@/lib/nyse-calendar';
 import type { DailyBar } from '@/lib/market/daily-bars';
 
 export const TIINGO_URL = 'https://api.tiingo.com';
@@ -57,7 +58,7 @@ export function barsFromTiingo(json: unknown, fetchedAt = new Date().toISOString
     const byDate = new Map<string, DailyBar>();
     for (const row of rows) {
         const date = rowDate(row);
-        if (!ISO_DATE.test(date) || !positive(row.open) || !positive(row.close)) continue;
+        if (!ISO_DATE.test(date) || !isTradingDay(date) || !positive(row.open) || !positive(row.close)) continue;
         const high = positive(row.high) ? row.high : Math.max(row.open, row.close);
         const low = positive(row.low) ? row.low : Math.min(row.open, row.close);
         byDate.set(date, {

@@ -7,7 +7,8 @@
 // (negative), except in the year the account opened.
 
 import { addDays, isTradingDay } from '@/lib/nyse-calendar';
-import { isWithholding } from '@/lib/ledger/value';
+import { roundQty } from '@/lib/ledger/money';
+import { isWithholding, transferValue } from '@/lib/ledger/value';
 import type { LedgerAccount } from '@/lib/ledger/types';
 import { xirr, type Flow } from '@/lib/review/xirr';
 
@@ -18,6 +19,7 @@ export type AnnualEntry = {
     amountCents: number;
     symbol?: string;
     qty?: number;
+    price?: number;
     reinvestment?: boolean;
     type?: string;         // cash_flow: deposit | distribution | other
     action?: string;
@@ -70,8 +72,9 @@ export function valueAt(entries: readonly AnnualEntry[], date: string, close: Cl
         if (e.kind === 'fill' && e.symbol && e.qty) qty.set(e.symbol, (qty.get(e.symbol) ?? 0) + e.qty);
     }
     let value = cash;
-    for (const [symbol, q] of qty) {
-        if (Math.abs(q) < 1e-9) continue;
+    for (const [symbol, raw] of qty) {
+        const q = roundQty(raw);
+        if (!q) continue;
         const p = close(symbol, date);
         if (p === null || !(p > 0)) return null;
         value += Math.round(q * p * 100);
@@ -84,8 +87,8 @@ export function periodFlows(entries: readonly AnnualEntry[], from: string | null
     const flows: Flow[] = [];
     if (from && startCents) flows.push({ date: from, cents: -startCents });
     for (const e of entries) {
-        if (!isDeposit(e)) continue;
-        if ((from === null || e.date > from) && e.date <= to) flows.push({ date: e.date, cents: -e.amountCents });
+        const amount = isDeposit(e) ? e.amountCents : transferValue(e);
+        if (amount && (from === null || e.date > from) && e.date <= to) flows.push({ date: e.date, cents: -amount });
     }
     if (endCents) flows.push({ date: to, cents: endCents });
     return flows;
@@ -95,7 +98,8 @@ function period(entries: readonly AnnualEntry[], from: string | null, to: string
     const startCents = from ? valueAt(entries, from, close) : null;
     const endCents = valueAt(entries, to, close);
     const flows = periodFlows(entries, from, to, startCents, endCents);
-    const missing = endCents === null || (from !== null && startCents === null);
+    const missing = endCents === null || (from !== null && startCents === null) ||
+        entries.some(e => (from === null || e.date > from) && e.date <= to && transferValue(e) === null);
     return { from, to, xirr: missing ? null : xirr(flows), flows: flows.length, startCents, endCents };
 }
 
@@ -140,7 +144,7 @@ export function annualReview(input: {
             ...distributionsOf(inYear),
             reinvestedCents: -inYear.filter(e => e.kind === 'fill' && e.reinvestment && (e.qty ?? 0) > 0 && e.amountCents < 0).reduce((s, e) => s + e.amountCents, 0),
             reinvestmentCount: inYear.filter(e => e.kind === 'fill' && e.reinvestment && (e.qty ?? 0) > 0 && e.amountCents < 0).length,
-            sells: inYear.filter((e) => e.kind === 'fill' && (e.qty ?? 0) < 0)
+            sells: inYear.filter((e) => e.kind === 'fill' && (e.qty ?? 0) < 0 && e.amountCents !== 0)
                 .map((e) => ({ date: e.date, symbol: e.symbol ?? '', qty: -(e.qty ?? 0), reason: e.note ?? '' })),
         });
     }

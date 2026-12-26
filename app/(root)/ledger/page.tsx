@@ -41,6 +41,7 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
             {!r ? <p className="p-4 text-[13px] text-faint">{auto ? t('reconcileHelpIbkr') : t('reconcileHelp')} <a className="text-brand-ink underline" href={auto ? "/profile?tab=broker#ibkr" : `/profile?tab=broker#statement-${encodeURIComponent(view.account)}`}>{t('dataStatus.goProfile')}</a></p> : (
                 <div className="p-4 text-[13px] tabular-nums">
                     <p className={`mb-2 font-semibold ${r.ok ? 'text-up' : 'text-down'}`}>{r.ok ? t('reconcileOk') : t('reconcileBad')}</p>
+                    {r.ok && r.cash.diff !== 0 && <p className="mb-2 text-warn" role="alert">{t('centDifference')}</p>}
                     <table className="w-full">
                         <thead className="text-faint"><tr><th className="text-start font-medium">{t('symbol')}</th><th className="text-end font-medium">{t('ledger')}</th><th className="text-end font-medium">{auto ? broker : t('statement')}</th><th className="text-end font-medium">{t('diff')}</th></tr></thead>
                         <tbody>

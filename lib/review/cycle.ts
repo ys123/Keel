@@ -12,7 +12,7 @@
 // Prices and share counts are split-adjusted to the cycle's last day (splitFactor), never dividend-adjusted.
 
 import { markupWindowOn } from '@/lib/order-calc';
-import { cycleEnd, cycleStart, FIRST_CYCLE, isTradingDay, addDays, buyDates, shiftMonth } from '@/lib/nyse-calendar';
+import { cycleStart, FIRST_CYCLE, isTradingDay, addDays, buyDates, shiftMonth } from '@/lib/nyse-calendar';
 import type { PlanSchedule } from '@/lib/plan-dates';
 import type { LedgerAccount } from '@/lib/ledger/types';
 import type { AnnualEntry } from '@/lib/review/annual';
@@ -52,9 +52,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Cycle y-m on this schedule, without the FIRST_CYCLE cut-off (a review may look at fills from before the plan). */
 export function cycleBounds(y: number, m: number, schedule: PlanSchedule): CycleBounds {
-    return { key: `${y}-${pad(m)}`, year: y, month: m, d1: cycleStart(y, m, schedule.closed, schedule.funding), next: cycleEnd(y, m, schedule.closed, schedule.funding) };
+    return { key: `${y}-${pad(m)}`, year: y, month: m, d1: cycleStart(y, m, schedule.closed, schedule.funding), next: cycleStart(...shiftMonth(y, m, 1), schedule.closed, schedule.funding) };
 }
 
+// A later funding day leaves a gap in the scheduled buys. For
+// attribution only, keep that interval with the preceding cycle as
+// off-plan. The actual order schedule and past buy dates stay unchanged.
 /** The cycle a date falls in: d1 ≤ date < next. */
 export function cycleOf(date: string, schedule: PlanSchedule): CycleBounds {
     const [y, m] = date.split('-').map(Number);
