@@ -77,3 +77,26 @@ describe('portfolio confirmations', () => {
         expect(deletePortfolio).not.toHaveBeenCalled();
     });
 });
+
+describe('ETF cash rollover', () => {
+    it.each(['en', 'zh'] as const)('exposes three opt-in choices and saves a reserve in cents (%s)', async locale => {
+        await render(locale, <PortfolioCard portfolios={[portfolio]} />);
+        const mode = select('portfolio-rollover');
+        expect(mode.value).toBe('off');
+        expect([...mode.options].map(o => o.value)).toEqual(['off', 'principal', 'all']);
+        expect(select('portfolio-reserve')).toBeNull();
+        await change(mode, 'all');
+        const field = host.querySelector<HTMLInputElement>('[data-testid="portfolio-reserve"]')!;
+        const type = (value: string) => act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await type('-10');
+        expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+        await type('12.34');
+        await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+        expect(spies.update).toHaveBeenCalledWith('schwab', expect.objectContaining({ rolloverMode: 'all', cashReserveCents: 1234 }));
+        await change(select('portfolio-role'), 'record');
+        expect(select('portfolio-rollover')).toBeNull();
+    });
+});

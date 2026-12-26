@@ -419,6 +419,14 @@
     "monthlyAmount": "{month} amount $",
     "atClose": "At Close $ (automatic)",
     "budgetThisBuy": "Budget for this buy {amount}",
+    "rolloverSettings": "Rollover settings",
+    "rolloverUnavailable": "Verify the opening balance and import the latest statement before using rollover.",
+    "cashAndRollover": "Account cash {cash} · Rollover {amount}",
+    "openingBreakdown": "Opening balance details",
+    "openingCash": "Principal {principal} · Net dividends {dividends} · Other cash {other}",
+    "openingMerged": "Already allocated to a merged order {amount}",
+    "cashReserve": "Cash kept aside {amount}",
+    "priorDrip": "Prior dividends reserved for broker DRIP {amount}",
     "budgetFlow": "Spent {spent} this cycle. {available} available across {n, plural, one {# remaining buy} other {# remaining buys}}, including this one.",
     "budgetHeld": "Holding back {amount} for earlier dates without a fill. Reconcile first to redistribute the balance.",
     "budgetCashCap": "Cash on the ledger is {amount}. The budget is capped at available cash.",
@@ -429,7 +437,7 @@
     "budgetFailed": "Could not verify the latest budget and fills. Order unavailable.",
     "budgetDone": "An order or fill is recorded for {date}. Check with the broker before placing another order.",
     "budgetInvalid": "The override is for the final buy only. Enter a positive amount up to {amount}, or clear it to recalculate.",
-    "budgetEmpty": "No principal available for this cycle. Check cash and recorded fills.",
+    "budgetEmpty": "No funds available for this cycle. Check cash and recorded fills.",
     "accountCash": "Last buy budget in USD (optional)",
     "sourceManual": "{symbol} At Close typed by hand",
     "sourceLoading": "Fetching {symbol} close…",
@@ -1949,7 +1957,21 @@
       "drip": "Broker DRIP",
       "dca": "Reinvest with DCA"
     },
-    "reinvestmentHelp": "Controls Keel accounting and order suggestions only; does not enable broker DRIP. Confirmed reinvestments always count separately. Reinvest with DCA is for the ETF portfolio and adds only booked net dividends in the current funding cycle, less reinvestments and other cash debits. Broker DRIP also reserves current-cycle dividends not yet reinvested. Prior-cycle balances are not carried automatically.",
+    "rollover": "Cash rollover",
+    "rolloverModes": {
+      "off": "No rollover",
+      "principal": "Unused principal only",
+      "all": "All investable cash"
+    },
+    "rolloverHelp": {
+      "off": "Keep prior balances outside the scheduled budget.",
+      "principal": "Include unspent deposits after purchases and other debits. Exclude dividends and sale proceeds.",
+      "all": "Include prior cash, net dividends and sale proceeds. Exclude early deposits for this month and dividends reserved for broker DRIP."
+    },
+    "reserve": "Keep in cash ($)",
+    "reserveHelp": "Keep this amount out of orders while rollover is on. Enter 0 for none. This affects Keel only.",
+    "reserveInvalid": "Enter a nonnegative amount with up to nine whole digits and two decimals.",
+    "reinvestmentHelp": "Controls Keel accounting and order suggestions only; does not enable broker DRIP. Confirmed reinvestments always count separately. Reinvest with DCA is for the ETF portfolio and adds only booked net dividends in the current funding cycle, less reinvestments and other cash debits. Broker DRIP also reserves current-cycle dividends not yet reinvested. Prior balances follow the cash rollover setting.",
     "netDividends": "Net dividends to date",
     "recordedReinvestments": "Recorded reinvestments",
     "reinvestmentCount": "({n} fills)"

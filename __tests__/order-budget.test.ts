@@ -136,3 +136,96 @@ describe('rolling ETF principal, cents', () => {
         }
     });
 });
+
+describe('optional ETF cash rollover', () => {
+    function setup() {
+        const x = inputs(3, [buy(dates[0], 18000), buy(dates[1], 22000), buy(dates[2], 20000)], [], 42101);
+        x.ledger.opening = { start: dates[0], principal: 400, dividends: 701, other: 1000 };
+        x.ledger.rolloverMode = 'all';
+        return x;
+    }
+    it('keeps the original monthly schedule and divides remaining cents only once', () => {
+        const x = setup();
+        for (const mode of ['off', 'principal', 'all'] as const) {
+            x.ledger.rolloverMode = mode;
+            const rollover = mode === 'all' ? 2101 : mode === 'principal' ? 400 : 0;
+            const b = orderBudget(x);
+            expect(b).toMatchObject({ rollover, available: 40000 + rollover, amount: Math.floor((40000 + rollover) / 2) });
+            expect(b.plan[dates[0]].amount).toBe(20000);
+            expect(b.plan[dates[4]].amount + b.amount).toBe(b.available);
+            expect(orderBudget(x).amount).toBe(b.amount);
+        }
+    });
+    it('protects the reserve, even on a manual final buy, and will not spend unconfirmed cash', () => {
+        const x = setup();
+        x.ledger.cashReserveCents = 101;
+        expect(orderBudget(x)).toMatchObject({ available: 42000, amount: 21000 });
+        x.cycle.next = dates[4];
+        x.ledger.activity!.buys.push(buy(dates[3], 21000));
+        x.ledger.cashCents = 21101;
+        expect(orderBudget({ ...x, override: () => 21001 })).toMatchObject({ invalid: true, amount: 0 });
+        expect(orderBudget({ ...x, override: () => 21000 }).amount).toBe(21000);
+        x.ledger.cashReserveCents = 25000;
+        expect(orderBudget(x).amount).toBe(0);
+        x.ledger.cashReserveCents = 0;
+        for (const bad of [{ cashCents: null }, { opening: undefined }, { cashReserveCents: -1 },
+            { importState: { state: 'never' as const, days: null } }, { importState: { state: 'stale' as const, days: 36 } }]) {
+            expect(orderBudget({ ...x, ledger: { ...x.ledger, ...bad }, verified: true })).toMatchObject({ unavailable: true, amount: 0 });
+        }
+        expect(orderBudget({ ...x, monthly: () => 0 }).amount).toBe(0);
+    });
+    it('does not reuse DRIP cash, include unrelated current inflows, or count DCA credits twice', () => {
+        const x = setup();
+        x.ledger.cashCents = 100000;
+        x.ledger.activity!.dividendCredits = [{ date: dates[1], amount: 900 }];
+        x.ledger.activity!.reinvestments = [{ date: dates[2], spent: 400 }];
+        x.ledger.reinvestmentMode = 'drip';
+        expect(orderBudget(x)).toMatchObject({ available: 41400, priorDrip: 701, dividendReserve: 500 });
+        x.ledger.reinvestmentMode = 'dca';
+        expect(orderBudget(x)).toMatchObject({ available: 42601, dividendCredit: 500 });
+    });
+    it('releases prior DRIP reserves when shares post in the new cycle', () => {
+        const x = setup();
+        x.ledger.reinvestmentMode = 'drip';
+        x.ledger.activity!.reinvestments = [{ date: dates[0], spent: 701 }];
+        x.ledger.cashCents = 41400;
+        expect(orderBudget(x)).toMatchObject({ available: 41400, priorDrip: 0, dividendReserve: 0 });
+    });
+    it('never exceeds remaining cash in randomized reserve and spend combinations', () => {
+        for (let i = 1; i <= 500; i++) {
+            const x = setup();
+            x.ledger.cashCents = (i * 377) % 90000;
+            x.ledger.cashReserveCents = (i * 127) % 30000;
+            x.ledger.activity!.buys[2].spent = (i * 277) % 75000;
+            const b = orderBudget(x);
+            expect(b.available).toBe(Math.max(0, Math.min(x.ledger.cashCents - x.ledger.cashReserveCents, 102101 - b.spent)));
+            expect(b.amount + b.plan[dates[4]].amount).toBe(b.available);
+        }
+    });
+    it('requires reconciliation of prior-cycle placements, and never overrides an existing order', () => {
+        const x = setup();
+        x.ledger.activity!.placed.push(placed('2026-11-25'));
+        expect(orderBudget(x)).toMatchObject({ pending: true, amount: 0 });
+        expect(orderBudget({ ...x, verified: true }).amount).toBe(21050);
+        x.ledger.activity!.placed.push(placed(dates[3]));
+        expect(orderBudget({ ...x, verified: true }).amount).toBe(0);
+    });
+    it('subtracts a merged order once from opening cash both before and after its fill', () => {
+        const jan = buyDates(2027, 1), feb = buyDates(2027, 2);
+        const x = inputs(0, jan.slice(0, -1).map(d => buy(d, 18000)));
+        x.ledger.opening = { start: feb[0], principal: 30000, dividends: 0, other: 0 };
+        x.ledger.rolloverMode = 'all';
+        x.ledger.cashCents = 130000;
+        const calc = (i: number) => {
+            x.ledger.activity!.asOf = feb[i];
+            return orderBudget({ ...x, choices: { '2027-02-08': 'merge' }, cycle: { key: '2027-02', year: 2027, month: 2, dates: feb, next: feb[i] } });
+        };
+        const first = calc(0);
+        expect(first.carry).toBeGreaterThan(0);
+        expect(first.available + first.carry).toBe(130000);
+        x.ledger.activity!.placed.push(placed(feb[0], first.carry));
+        x.ledger.activity!.buys.push(buy(feb[0], first.amount));
+        x.ledger.cashCents -= first.amount;
+        expect(calc(1).available).toBe(130000 - first.amount);
+    });
+});

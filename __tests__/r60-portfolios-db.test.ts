@@ -256,3 +256,25 @@ describe('portfolio dividend settings', () => {
         expect(other.ok && other.csv).not.toContain(',true');
     });
 });
+
+describe('ETF rollover settings', () => {
+    it('defaults off, keeps user scope, rejects invalid preferences and clears the reserve on role change', async () => {
+        await ensurePortfolios('user-a');
+        const base = { name: 'ETF', source: 'schwab_csv', role: 'etf' };
+        const current = async () => (await getPortfolios(user)).find(p => p.id === 'schwab');
+        expect(await current()).toMatchObject({ rolloverMode: 'off', cashReserveCents: 0 });
+        for (const bad of [{ rolloverMode: 'constructor' }, { rolloverMode: ['all'] }, { cashReserveCents: -1 },
+            { cashReserveCents: 1.25 }, { cashReserveCents: '500' }, { cashReserveCents: Number.MAX_SAFE_INTEGER },
+            { role: 'record', rolloverMode: 'principal' }]) {
+            expect(await updatePortfolio('schwab', { ...base, ...bad })).toMatchObject({ ok: false, error: 'invalid' });
+        }
+        expect(await updatePortfolio('schwab', { ...base, rolloverMode: 'all', cashReserveCents: 1250 })).toEqual({ ok: true });
+        await updatePortfolio('schwab', { ...base, name: 'Renamed' });
+        expect(await current()).toMatchObject({ rolloverMode: 'all', cashReserveCents: 1250 });
+        user = 'user-b';
+        expect(await current()).toMatchObject({ rolloverMode: 'off', cashReserveCents: 0 });
+        user = 'user-a';
+        await updatePortfolio('schwab', { ...base, role: 'record' });
+        expect(await current()).toMatchObject({ rolloverMode: 'off', cashReserveCents: 0 });
+    });
+});

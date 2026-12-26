@@ -143,3 +143,32 @@ describe('dividend credits are actual posted ETF cash in this user’s portfolio
         expect(await getOrderGuide('QQQI')).toMatchObject({ failed: true, reinvestmentConflict: true });
     });
 });
+
+describe('ETF rollover opening balance', () => {
+    it('uses booked historical cash, splits principal from income, and ignores unrelated accounts and early deposits', async () => {
+        await getOrderGuide('QQQI');
+        await col('portfolios').updateOne({ userId: 'user-a', id: 'schwab' }, { $set: { rolloverMode: 'all', cashReserveCents: 200 } });
+        const flow = (sourceRef: string, amountCents: number, extra: Record<string, unknown> = {}) => ({
+            userId: 'user-a', account: 'schwab', type: 'deposit', effectiveDate: '2026-11-12', postedDate: '2026-11-12',
+            amountCents, sourceRef, ...extra,
+        });
+        await col('ledger_cash_flows').insertMany([
+            flow('deposit', 20000), flow('withdrawal', -1000),
+            flow('income', 800, { type: 'distribution' }),
+            flow('tax', -80, { type: 'other', action: 'NRA Tax Adj', symbol: 'QQQI' }),
+            flow('fee', -20, { type: 'other' }),
+            flow('early', 50000, { effectiveDate: '2026-12-03', postedDate: '2026-12-04' }),
+            flow('future', 16000, { postedDate: '2026-12-23' }),
+            flow('other-account', 50000, { account: 'ibkr' }), flow('other-user', 50000, { userId: 'user-b' }),
+        ]);
+        await col('ledger_fills').insertMany([
+            fill('2026-11-13', { amountCents: -18000 }), fill('2026-11-18', { amountCents: -500, reinvestment: true }),
+            fill('2026-11-19', { qty: -1, amountCents: 5000 }), fill('2026-12-09', { amountCents: -12000 }),
+        ]);
+        const guide = await getOrderGuide('QQQI');
+        expect(guide).toMatchObject({ rolloverMode: 'all', cashReserveCents: 200, cashCents: 44200,
+            opening: { start: '2026-12-09', principal: 980, dividends: 220, other: 5000 } });
+        expect((await getOrderGuide('SCHD')).opening).toEqual(guide.opening);
+        expect(await col('ledger_cash_flows').countDocuments()).toBe(9);
+    });
+});

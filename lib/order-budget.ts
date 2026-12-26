@@ -6,6 +6,7 @@ import { buyWeekEnd } from '@/lib/calendar/month';
 import { amountFromCash, monthlyPlan } from '@/lib/order-calc';
 import type { Cycle, FundingSchedule } from '@/lib/nyse-calendar';
 import type { ReinvestmentMode } from '@/lib/ledger/reinvestment';
+import { rolloverMode, validReserve, type OpeningCash, type RolloverMode } from '@/lib/ledger/rollover';
 import type { ImportState } from '@/lib/order-guard';
 
 export type BudgetActivity = {
@@ -22,6 +23,9 @@ export type BudgetLedger = {
     importState: ImportState;
     activity?: BudgetActivity;
     reinvestmentMode?: ReinvestmentMode;
+    rolloverMode?: RolloverMode;
+    cashReserveCents?: number;
+    opening?: OpeningCash;
 };
 
 type Inputs = {
@@ -40,30 +44,35 @@ type Inputs = {
 // Only credit actual cash in the same funding cycle (future or unposted dividends are not spendable).
 // DRIP uses its own cash and never consumes a planned buy or principal slot. Cash withdrawals/unknown debits
 // are included as negative credits by the server. Prior-cycle dividend balances need explicit allocation.
-export function dividendCredit(activity: BudgetActivity, from: string, through: string) {
+function dividendBalance(activity: BudgetActivity, from: string, through: string) {
     const inCycle = (date: string) => date >= from && date <= through && date <= activity.asOf;
     const credits = (activity.dividendCredits ?? []).filter(c => inCycle(c.date)).reduce((sum, c) => sum + c.amount, 0);
     const spent = (activity.reinvestments ?? []).filter(c => inCycle(c.date)).reduce((sum, c) => sum + c.spent, 0);
     const net = credits - spent;
-    return Number.isSafeInteger(net) ? Math.max(0, net) : 0;
+    return Number.isSafeInteger(net) ? net : 0;
+}
+
+export function dividendCredit(activity: BudgetActivity, from: string, through: string) {
+    return Math.max(0, dividendBalance(activity, from, through));
 }
 
 // A missing fill is not evidence that the money is free. Only release that budget when
 // the user has reconciled the broker's open orders and fills on this card.
-function allocate(key: string, dates: string[], target: string, input: Inputs) {
+function allocate(key: string, dates: string[], target: string, input: Inputs, incoming = 0) {
     const { cap, ledger, verified } = input;
     const monthly = input.monthly(key);
     const plan = monthlyPlan(monthly, dates, cap);
     const slots = Object.values(plan);
     const remaining = slots.filter(b => b.date >= target);
     const activity = ledger?.activity;
-    const empty = { plan, spent: 0, dividendCredit: 0, dividendReserve: 0, held: 0, available: monthly, remaining: remaining.length,
+    const empty = { plan, rollover: 0, mergedFromOpening: 0, spent: 0, dividendCredit: 0, dividendReserve: 0, held: 0, available: monthly, remaining: remaining.length,
         rolling: false, pending: false, done: false, missing: false };
     if (!activity || !monthly || !remaining.length || dates[0] < activity.from) return empty;
 
     const buys = activity.buys.filter(b => b.date >= dates[0] && b.date < target && b.date <= activity.asOf);
     const marks = activity.placed.filter(p => p.date >= dates[0] && p.date < target);
     let spent = buys.reduce((s, b) => s + b.spent, 0);
+    let mergedFromOpening = incoming;
     let held = 0;
     let pending = false;
     const covered = new Set<string>();
@@ -77,7 +86,11 @@ function allocate(key: string, dates: string[], target: string, input: Inputs) {
         if (paid) covered.add(date);
         // Only a recorded merged order may credit old-cycle principal. Never infer it from
         // today's price or credit more than the actual matched debit on the new first buy.
-        if (i === 0 && mark?.carry) spent -= Math.min(mark.carry, paid);
+        if (i === 0 && mark?.carry) {
+            const applied = Math.min(mark.carry, paid);
+            spent -= applied;
+            mergedFromOpening += applied;
+        }
         if (mark && (!paid || mark.ladder)) pending = true;
         if (!paid && plan[date]) held += plan[date].amount;
     }
@@ -90,8 +103,15 @@ function allocate(key: string, dates: string[], target: string, input: Inputs) {
     if (verified || !rolling) held = 0;
     const netDividends = rolling ? dividendCredit(activity, dates[0], target) : 0;
     const credit = ledger.reinvestmentMode === 'dca' ? netDividends : 0;
-    const dividendReserve = ledger.reinvestmentMode === 'drip' ? Math.max(0, netDividends - Math.max(0, spent - monthly)) : 0;
-    const principal = monthly + credit - spent;
+    // A boundary merge and a general rollover can draw on the same opening
+    // dollars. Deduct the planned (later, matched) merge exactly once.
+    const mode = rolloverMode(ledger.rolloverMode);
+    const opening = rolling && mode !== 'off' && ledger.opening?.start === dates[0] ? ledger.opening : null;
+    const extra = opening && mode === 'all' ? opening.other + (ledger.reinvestmentMode === 'drip' ? 0 : opening.dividends) : 0;
+    const rollover = opening ? Math.max(0, opening.principal + extra - mergedFromOpening) : 0;
+    const dividendReserve = ledger.reinvestmentMode === 'drip'
+        ? Math.max(0, netDividends - Math.max(0, spent - monthly - rollover)) : 0;
+    const principal = monthly + credit + rollover - spent;
     // A missing debit can affect both the cycle and the account. Reserve it once against
     // the smaller pool. Otherwise an incomplete ledger could use the same cash twice.
     const available = Math.max(0, (rolling ? Math.min(principal, ledger.cashCents! - dividendReserve) : principal) - held);
@@ -104,7 +124,7 @@ function allocate(key: string, dates: string[], target: string, input: Inputs) {
     } else if (plan[target]) {
         plan[target].amount = Math.min(plan[target].amount, available);
     }
-    return { plan, spent, dividendCredit: credit, dividendReserve, held, available, remaining: remaining.length, rolling, pending, done, missing };
+    return { plan, rollover, mergedFromOpening, spent, dividendCredit: credit, dividendReserve, held, available, remaining: remaining.length, rolling, pending, done, missing };
 }
 
 /** Same projection for /plan, its calendar and the dashboard. The last buy of a merged cycle
@@ -115,14 +135,30 @@ export function orderBudget(input: Inputs) {
     const incoming = next === dates[0] && Object.values(choices).includes('merge')
         ? boundaryOf(next, closed, funding) : null;
     const source = incoming?.d1 === next && isMerged(incoming, choices) ? incoming : null;
-    const previous = source ? allocate(source.lastCycle.key, source.lastCycle.dates, source.last, input) : null;
+    const ledger = input.ledger;
+    const enabled = rolloverMode(ledger?.rolloverMode) !== 'off';
+    const opening = enabled ? ledger?.opening : undefined;
+    const reserve = enabled ? ledger?.cashReserveCents ?? 0 : 0;
+    const unavailable = enabled && (!opening || opening.start !== dates[0] || !ledger?.activity ||
+        ledger.activity.from > dates[0] || ledger.cashCents == null || ledger.importState.state !== 'ok' ||
+        !validReserve(reserve) || ![opening.principal, opening.dividends, opening.other, opening.principal + opening.dividends + opening.other]
+            .every(n => Number.isSafeInteger(n) && n >= 0));
+    // Protect the user reserve and pending broker DRIP across both legs of a merge.
+    // A broker may post a dividend before d1 and the corresponding DRIP after d1.
+    // Release only what has already reduced the cash balance.
+    const priorDrip = opening && ledger?.reinvestmentMode === 'drip' && ledger.activity
+        ? Math.max(0, opening.dividends + Math.min(0, dividendBalance(ledger.activity, dates[0], next))) : 0;
+    const pool = enabled && ledger?.cashCents != null
+        ? { ...ledger, cashCents: Math.max(0, ledger.cashCents - reserve - priorDrip) } : ledger;
+    // Prior DRIP is already excluded from the shared cash pool.
+    const oldPool = enabled && pool?.reinvestmentMode === 'drip' ? { ...pool, reinvestmentMode: 'cash' as const } : pool;
+    const previous = source ? allocate(source.lastCycle.key, source.lastCycle.dates, source.last, { ...input, ledger: oldPool }) : null;
     if (source && previous?.done && previous.plan[source.last]) previous.plan[source.last].amount = 0;
     const carry = source && previous ? previous.plan[source.last]?.amount ?? 0 : 0;
     // The previous and new cycles draw from one account. Only split the cash left
     // after reserving the merged amount for the previous cycle.
-    const ledger = input.ledger;
-    const current = allocate(key, dates, next, carry && ledger?.cashCents != null
-        ? { ...input, ledger: { ...ledger, cashCents: ledger.cashCents - carry } } : input);
+    const current = allocate(key, dates, next, { ...input, ledger: carry && pool?.cashCents != null
+        ? { ...pool, cashCents: pool.cashCents - carry } : pool }, carry);
     const basePlanFor = (k: string, ds: string[]) => {
         if (k === key) return current.plan;
         if (previous && k === source?.lastCycle.key) return previous.plan;
@@ -134,9 +170,15 @@ export function orderBudget(input: Inputs) {
     const manual = override(next);
     const invalid = manual !== null && (manual <= 0 || (input.monthly(key) > 0 &&
         (!me || me.index !== me.count || manual > current.available + carry)));
-    const pending = current.pending || !!previous?.pending || (!!previous?.missing && previous.rolling);
-    const blocked = current.done || invalid || (pending && !input.verified) ||
+    // A previous-cycle order that has no matching fill may still consume cash.
+    // Confirmation is local to this quote, never a change to the ledger.
+    const activity = ledger?.activity;
+    const unresolved = enabled && activity?.placed.some(mark => mark.date < dates[0] &&
+        (mark.ladder || !activity.buys.some(b => b.symbol === mark.symbol && b.date >= mark.date &&
+            b.date < dates[0] && b.date < buyWeekEnd(mark.date) && b.date <= activity.asOf)));
+    const pending = !!unresolved || current.pending || !!previous?.pending || (!!previous?.missing && previous.rolling);
+    const blocked = unavailable || current.done || invalid || (pending && !input.verified) ||
         input.ledger?.importState.state === 'stale' || (!!input.ledger && !input.monthly(key));
     const amount = blocked ? 0 : manual ?? me?.amount ?? 0;
-    return { ...current, plan, planFor, basePlanFor, carry, pending, invalid, amount };
+    return { ...current, unavailable, reserve, priorDrip, plan, planFor, basePlanFor, carry, pending, invalid, amount };
 }
