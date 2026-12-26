@@ -6,7 +6,7 @@ import { modelOn, type DbHandle } from '@/database/request-connection';
 //   off_plan_fill  a ledger fill outside the plan (ref = the fill's id, date = its trade date)
 //   regret_score   1 (calm) to 5 (regret) after a buy, or skipped (score null); ref = the fill's id
 //   rule_change    a change to the rules or to focus mode (data says what)
-//   order_placed   the user says this week's order is placed (R12; ref = the buy date, data.symbol)
+//   order_placed   the user says this week's order is placed (R12; ref = buy date + portfolio, legacy date only, data.symbol)
 //   boundary_choice split or merge for a boundary week (R17; date = its last buy date, data: last, d1, choice)
 //   stock_review   the 30%-under-cost review of a stock (R26; data: symbol, verdict holds|broken, decisionVersion, drawdown)
 //   view_switch    the decision/watch switch on a stock page (R29; data: symbol, to plan|watch)

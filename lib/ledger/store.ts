@@ -12,6 +12,23 @@ export class ReinvestmentImportConflict extends Error {
     constructor() { super('Historical reinvestment row conflicts with a previously imported record; reconcile and correct it before importing.'); }
 }
 
+export class FlexConflict extends Error {
+    constructor(readonly ref: string) { super('Conflicting Flex transaction. Reconcile before retrying.'); }
+}
+
+// A rejected trade cannot refresh the import date or leave a previous
+// successful import usable. Keep only its key and the file digest. A
+// corrected report must contain the affected execution to release it.
+export async function quarantineTrade(userId: string, account: LedgerAccount, ref: string, text: string) {
+    const db = await connectToDatabase();
+    const fileSha256 = createHash('sha256').update(text).digest('hex');
+    await ledgerImportModel(db).updateOne(
+        { userId, account, source: 'ibkr_flex', state: 'failed', requiredTradeRef: ref },
+        { $setOnInsert: { fileSha256, added: 0, skipped: 0, warnings: [] } },
+        { upsert: true },
+    );
+}
+
 // Compare the economic fields of pre-v2 Schwab rows too. Match occurrences
 // within one portfolio and preserve legitimately identical executions.
 type Identity = { effectiveDate: string; postedDate: string; symbol?: string; action: string; description: string; amountCents: number };
@@ -62,6 +79,19 @@ export async function writeImport(userId: string, input: {
         }
     }
     const existing = new Set([...storedFills, ...storedFlows].map(r => canonical(r.sourceRef)));
+    // Check conflicts inside a single batch as well as against previous
+    // imports. An identical repeat is safe to skip, an amendment is not.
+    if (!csv) {
+        const seen = new Map<string, string>();
+        for (const row of input.rows) {
+            const fields = JSON.stringify([row.kind, row.action, row.symbol, row.effectiveDate, row.postedDate, row.amountCents,
+                ...(row.kind === 'fill' ? [row.qty, row.price, row.feesCents, !!row.reinvestment, row.brokerOrderId] : [row.type])]);
+            if (seen.has(row.sourceRef) && seen.get(row.sourceRef) !== fields) {
+                throw new FlexConflict(row.sourceRef);
+            }
+            seen.set(row.sourceRef, fields);
+        }
+    }
     const oldFills = new Map(storedFills.map(r => [canonical(r.sourceRef), r]));
     const oldFlows = new Map(storedFlows.map(r => [canonical(r.sourceRef), r]));
     const tags: string[] = [];
@@ -70,7 +100,7 @@ export async function writeImport(userId: string, input: {
         if (!csv && prior && (prior.account !== input.account || prior.amountCents !== row.amountCents ||
             prior.effectiveDate !== row.effectiveDate || prior.symbol !== row.symbol ||
             (row.kind === 'fill' ? !('qty' in prior) || prior.qty !== row.qty || prior.price !== row.price : !('type' in prior)))) {
-            throw new Error('Flex transaction conflicts with a stored entry. Reconcile before retrying.');
+            throw new FlexConflict(row.sourceRef);
         }
         if (row.kind === 'fill' && row.reinvestment) {
             if (oldFlows.has(row.sourceRef)) throw new ReinvestmentImportConflict();
@@ -90,6 +120,8 @@ export async function writeImport(userId: string, input: {
     const fileSha256 = createHash('sha256').update(input.text).digest('hex');
     const batch = { userId, account: input.account, source: input.source, fileSha256 };
     const priorIncomplete = await Imports.find({ ...batch, state: { $in: ['pending', 'failed'] } }, { _id: 1 }).lean();
+    const corrections = csv ? [] : await Imports.find({ userId, account: input.account, source: input.source,
+        state: 'failed', requiredTradeRef: { $in: refs } }, { _id: 1 }).lean();
     const record = await Imports.create({
         userId, account: input.account, source: input.source, fileName: String(input.fileName ?? '').slice(0, 200),
         fileSha256, state: 'pending',
@@ -122,6 +154,9 @@ export async function writeImport(userId: string, input: {
         const through = input.statement?.asOf && input.statement.asOf <= today ? input.statement.asOf
             : input.rows.reduce((d, r) => r.effectiveDate <= today && r.effectiveDate > d ? r.effectiveDate : d, '');
         await Imports.updateOne({ _id: record._id }, { $set: { state: 'complete', through, added, skipped: input.rows.length - added } });
+        if (corrections.length) await Imports.updateMany({
+            userId, account: input.account, _id: { $in: corrections.map(i => i._id) }, state: 'failed',
+        }, { $set: { state: 'recovered' } });
         if (priorIncomplete.length) await Imports.updateMany({
             ...batch, _id: { $in: priorIncomplete.map(i => i._id) }, state: { $in: ['pending', 'failed'] },
         }, { $set: { state: 'recovered' } });

@@ -3,13 +3,13 @@ import { connectToDatabase } from '@/database/mongoose';
 import { shadowPredictionModel } from '@/database/models/shadow-prediction.model';
 import { getDailyBarsResult } from '@/lib/market/daily-bars';
 import { lastCompleteSession } from '@/lib/market/freshness';
-import { nowInNewYork } from '@/lib/nyse-calendar';
+import { isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { DEFAULT_SCHEDULE, shadowBuyDates, type PlanSchedule } from '@/lib/plan-dates';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
 import { evaluateGate, type GateResult } from '@/lib/shadow/gates';
 import { SHADOW_SIGNALS, SHADOW_SYMBOLS, SHADOW_TESTS, type ShadowSignal } from '@/lib/shadow/signals';
-import { edgeOf, predictWeek, settleWeek, weekStartOf, type LadderLeg } from '@/lib/shadow/simulate';
+import { edgeOf, predictWeek, settleWeek, weekStartOf, type LadderLeg, type Prediction } from '@/lib/shadow/simulate';
 
 export type ShadowProgress = GateResult & {
     signal: ShadowSignal;
@@ -35,28 +35,33 @@ export async function syncShadow(schedule: PlanSchedule = DEFAULT_SCHEDULE): Pro
         if (!result) continue;
         // Finished sessions only: a bar for a session still trading must never settle a week or feed a prediction
         const done = lastCompleteSession();
-        const bars = result.bars.filter((b) => b.date <= done);
+        const bars = result.bars.filter((b) => b.date <= done && isTradingDay(b.date, schedule.closed));
         for (const signal of SHADOW_SIGNALS) {
             const rows = await Shadow.find({ signal, symbol }).lean();
             const have = new Map(rows.map((r) => [r.weekStart, r]));
             // Weeks to settle, each on the buy date it was predicted for: a row recorded before a schedule change
             // (or whose week the schedule no longer has) is settled as recorded, never against a different day
-            const open = new Map<string, string>();
-            for (const r of rows) if (!r.settledAt) open.set(r.weekStart, r.buyDate);
+            const open = new Map<string, { buyDate: string; plan: Prediction }>();
+            for (const r of rows) {
+                if (r.settledAt || !r.predictedLimit || !r.predictedLadder) continue;
+                open.set(r.weekStart, { buyDate: r.buyDate, plan: {
+                    predictedLimit: r.predictedLimit, predictedLadder: r.predictedLadder as LadderLeg[],
+                } });
+            }
             for (const buyDate of dates) {
                 const weekStart = weekStartOf(buyDate);
                 if (have.has(weekStart)) continue;
-                const p = predictWeek(bars, buyDate);
+                const p = predictWeek(bars, buyDate, schedule.closed);
                 if (!p) continue;
                 const res = await Shadow.updateOne(
                     { signal, symbol, weekStart },
                     { $setOnInsert: { buyDate, predictedLimit: p.predictedLimit, predictedLadder: p.predictedLadder, ruleFillPrice: null, shadowFillPrice: null, createdAt: new Date(), settledAt: null } },
                     { upsert: true },
                 );
-                if (res.upsertedCount) open.set(weekStart, buyDate); // else another request recorded it first: settle it next read
+                if (res.upsertedCount) open.set(weekStart, { buyDate, plan: p }); // else another request recorded it first: settle it next read
             }
-            for (const [weekStart, buyDate] of open) {
-                const f = settleWeek(bars, buyDate);
+            for (const [weekStart, { buyDate, plan }] of open) {
+                const f = settleWeek(bars, buyDate, plan, schedule.closed);
                 if (f) await Shadow.updateOne({ signal, symbol, weekStart, settledAt: null }, { $set: { ruleFillPrice: f.ruleFill, shadowFillPrice: f.shadowFill, settledAt: new Date() } });
             }
         }
@@ -64,9 +69,12 @@ export async function syncShadow(schedule: PlanSchedule = DEFAULT_SCHEDULE): Pro
 }
 
 export async function getShadowProgress(): Promise<ShadowProgress[]> {
+    let upcoming: string | undefined;
     try {
         const schedule = await requireUserIdForRead().then(readPlanSchedule).catch(() => DEFAULT_SCHEDULE);
         await syncShadow(schedule);
+        const ny = nowInNewYork();
+        upcoming = shadowBuyDates(ny.date, schedule).find(d => d > ny.date || (d === ny.date && ny.minutes < 570));
     } catch (e) { console.warn('[shadow] sync failed', e instanceof Error ? e.message : e); }
     const db = await connectToDatabase();
     const Shadow = shadowPredictionModel(db);
@@ -82,7 +90,7 @@ export async function getShadowProgress(): Promise<ShadowProgress[]> {
                 signal,
                 symbol,
                 pending: rows.length - settled.length,
-                suggestion: gate.passed && newest?.predictedLadder ? { buyDate: newest.buyDate, ladder: newest.predictedLadder as LadderLeg[] } : null,
+                suggestion: gate.passed && newest?.predictedLadder?.length === 3 && !newest.settledAt && newest.buyDate === upcoming ? { buyDate: newest.buyDate, ladder: newest.predictedLadder as LadderLeg[] } : null,
             });
         }
     }

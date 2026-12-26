@@ -11,7 +11,7 @@ import { deriveHoldings, reconcile, type ReconcileResult } from '@/lib/ledger/de
 export const MARK_GAP = 0.001;
 export const HISTORY_ROWS = 12;
 
-type Entry = { kind: 'fill' | 'cash_flow'; effectiveDate: string; amountCents: number; symbol?: string; qty?: number; sourceRef: string };
+type Entry = { postedDate?: string; kind: 'fill' | 'cash_flow'; effectiveDate: string; amountCents: number; symbol?: string; qty?: number; sourceRef: string };
 
 export type StatementRecord = {
     asOf: string;
@@ -25,7 +25,12 @@ export type HistoryRow = { asOf: string; recordedAt: string; sharesOk: boolean; 
 
 /** The ledger on a statement's date (entries effective on or before it) against the statement. */
 export function reconcileAt(entries: readonly Entry[], s: Pick<StatementRecord, 'asOf' | 'positions' | 'cashCents'>): ReconcileResult {
-    return reconcile(deriveHoldings(entries.filter((e) => e.effectiveDate <= s.asOf)), { positions: s.positions, cashCents: s.cashCents });
+    // Recompute the cash cutoff at the statement date. Today's unsettled
+    // flag is transient and must never change the result of an older close.
+    const atClose = entries.filter(e => e.effectiveDate <= s.asOf).map(e => ({
+        ...e, unsettled: e.amountCents > 0 && !!e.postedDate && e.postedDate > s.asOf,
+    }));
+    return reconcile(deriveHoldings(atClose), { positions: s.positions, cashCents: s.cashCents });
 }
 
 /** The last HISTORY_ROWS reconciliations, newest first. */

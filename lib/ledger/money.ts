@@ -1,5 +1,23 @@
-// Money is integer cents everywhere in the ledger. Share quantities are plain numbers, rounded to 6 decimals when
-// added up so that 0.1 + 0.2 style float noise never shows up as a holdings difference.
+// Multiply the original base-10 representations before rounding. Binary
+// multiplication followed by Math.round loses half cents and treats sales
+// differently from purchases. No float-to-string conversion of the product.
+export function productCents(qty: number, price: number): number {
+    if (!Number.isFinite(qty) || !Number.isFinite(price)) return NaN;
+    function parts(value: number): [bigint, number] {
+        const [mantissa, power] = Math.abs(value).toString().split('e');
+        const [whole, fraction = ''] = mantissa.split('.');
+        return [BigInt(whole + fraction), Number(power ?? 0) - fraction.length];
+    }
+    const [q, qe] = parts(qty);
+    const [p, pe] = parts(price);
+    const power = qe + pe + 2;
+    const scale = BigInt('1' + '0'.repeat(Math.abs(power)));
+    const cents = power >= 0 ? q * p * scale : (q * p + scale / BigInt(2)) / scale;
+    return Math.sign(qty) * Math.sign(price) * Number(cents) || 0;
+}
+
+// Money is integer cents everywhere in the ledger. Share quantities are plain numbers, rounded to 6 decimals after
+// aggregation so that 0.1 + 0.2 style float noise never shows up as a holdings difference.
 
 // "$1,234.56", "-$500.00", "($5.00)", "-1234.5", "" -> cents or null. Anything else (text, more than two decimals)
 // is null, so a column that isn't money is never read as money.

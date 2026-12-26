@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // calendar's fill status in a boundary week ends the last buy's window at d1.
 const h = vi.hoisted(() => ({
     shadow: [] as Record<string, unknown>[],
-    settled: [] as { filter: Record<string, unknown>; buyDate: string }[],
+    settled: [] as { limit: number; buyDate: string }[],
     fills: [] as { effectiveDate: string }[],
 }));
 vi.mock('@/database/mongoose', () => ({ connectToDatabase: async () => ({}) }));
@@ -15,8 +15,8 @@ vi.mock('@/lib/market/freshness', () => ({ lastCompleteSession: () => '2099-12-3
 vi.mock('@/lib/shadow/simulate', async (orig) => ({
     ...(await orig<typeof import('@/lib/shadow/simulate')>()),
     predictWeek: () => ({ predictedLimit: 100, predictedLadder: [] }),
-    settleWeek: (_bars: unknown, buyDate: string) => {
-        h.settled.push({ filter: {}, buyDate });
+    settleWeek: (_bars: unknown, buyDate: string, plan: { predictedLimit: number }) => {
+        h.settled.push({ limit: plan.predictedLimit, buyDate });
         return { ruleFill: 100, shadowFill: 99 };
     },
 }));
@@ -42,9 +42,10 @@ describe('review of R14–R18', () => {
     it('settles a recorded week on its own buy date, also when the schedule no longer has that week', async () => {
         vi.useFakeTimers({ now: new Date('2027-01-20T23:00:00Z'), toFake: ['Date'] });
         // Recorded for Thursday Jan 7 under an older schedule; today's schedule buys on other days
-        h.shadow = [{ signal: 'ladder', symbol: 'QQQI', weekStart: '2027-01-04', buyDate: '2027-01-07', settledAt: null }];
+        h.shadow = [{ signal: 'ladder', symbol: 'QQQI', weekStart: '2027-01-04', buyDate: '2027-01-07', settledAt: null,
+            predictedLimit: 123, predictedLadder: [{ leg: 1, limitCents: 123 }, { leg: 2, limitCents: 120 }, { leg: 3, limitCents: 118 }] }];
         await syncShadow({ funding: [], closed: new Set() });
-        expect(h.settled.map((s) => s.buyDate)).toContain('2027-01-07');
+        expect(h.settled).toContainEqual({ buyDate: '2027-01-07', limit: 123 });
         // and never against a different day of the same week
         expect(h.settled.filter((s) => s.buyDate !== '2027-01-07' && s.buyDate >= '2027-01-04' && s.buyDate < '2027-01-11')).toEqual([]);
     });

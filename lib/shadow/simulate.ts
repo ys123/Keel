@@ -13,25 +13,35 @@
 import { capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
 import { addDays, dayOfWeek, isTradingDay } from '@/lib/nyse-calendar';
 
-export type SimBar = { date: string; open: number; low: number; close: number };
+export type SimBar = { date: string; open: number; low: number; close: number; splitFactor?: number };
 export type LadderLeg = { leg: 1 | 2 | 3; weight: number; offset: number; limitCents: number };
 
 export const SWEEP_MARKUP = 0.005;
 
 const cents = (dollars: number) => Math.round(dollars * 100);
 export const weekStartOf = (date: string) => addDays(date, -((dayOfWeek(date) + 6) % 7));
-export function lastTradingDayOfWeek(date: string): string {
+export function lastTradingDayOfWeek(date: string, closed?: ReadonlySet<string>): string {
     const monday = weekStartOf(date);
-    for (let k = 4; k >= 0; k--) if (isTradingDay(addDays(monday, k))) return addDays(monday, k);
+    for (let k = 4; k >= 0; k--) if (isTradingDay(addDays(monday, k), closed)) return addDays(monday, k);
     return date;
 }
 
 // The markup for a limit placed before the open of bar i (or of `date` when bar i is not there yet), with the window
 // that was in force that day (R55: weeks before MARKUP_WINDOW_SINCE replay with the old 60)
-const markupAt = (bars: SimBar[], i: number, date = bars[i]?.date) => markupFromGaps(gapsFromBars(bars, i - 1, markupWindowOn(date ?? '')));
+const split = (b: SimBar) => b.splitFactor ?? 1;
+const markupAt = (bars: SimBar[], i: number, date = bars[i]?.date) => {
+    const n = markupWindowOn(date);
+    // Adjust only the open in each open/previous-close pair to yesterday's
+    // share units. Never use a later corporate action to change a prediction.
+    const recent = bars.slice(Math.max(0, i - n - 1), i).map(b => ({ open: b.open * split(b), close: b.close }));
+    return markupFromGaps(gapsFromBars(recent, recent.length - 1, n));
+};
+
+export type Prediction = { predictedLimit: number; predictedLadder: LadderLeg[] };
 
 /** What is known before the open of the buy date: the rule's limit and the ladder's legs. */
-export function predictWeek(bars: SimBar[], buyDate: string): { predictedLimit: number; predictedLadder: LadderLeg[] } | null {
+export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySet<string>): Prediction | null {
+    if (!isTradingDay(buyDate, closed)) return null;
     // `before` = index of the first bar on or after the buy date: the bar before it is the last close known before
     // the buy date's open. With no bar from the buy date on yet, the newest bar counts only when it is the session
     // right before the buy date (no trading day missing in between), so the week can be predicted ahead of time.
@@ -39,7 +49,7 @@ export function predictWeek(bars: SimBar[], buyDate: string): { predictedLimit: 
     if (before < 0) before = bars.length;
     if (before < 1) return null;
     for (let d = addDays(bars[before - 1].date, 1); d < buyDate; d = addDays(d, 1)) {
-        if (isTradingDay(d)) return null;
+        if (isTradingDay(d, closed)) return null;
     }
     const P = cents(bars[before - 1].close);
     const mk = markupAt(bars, before, buyDate);
@@ -54,44 +64,67 @@ export function predictWeek(bars: SimBar[], buyDate: string): { predictedLimit: 
     };
 }
 
-// A Day limit placed every morning from bar `from` at the previous close × (1 + markup), until it fills
-function dailyLimitFill(bars: SimBar[], from: number, markup: (i: number) => number): number | null {
-    for (let j = Math.max(from, 1); j < bars.length; j++) {
-        const L = capOf(cents(bars[j - 1].close), markup(j));
-        if (cents(bars[j].open) <= L) return cents(bars[j].open);
-        if (cents(bars[j].low) <= L) return L;
-    }
-    return null;
+// A price one fraction of a cent above a limit cannot execute at that limit.
+function match(bar: SimBar, limit: number): number | null {
+    if (bar.open <= limit / 100) return cents(bar.open);
+    return bar.low <= limit / 100 ? limit : null;
 }
 
 export type WeekFills = { ruleFill: number; shadowFill: number };
 
-/** Both fill prices (cents) for the week of `buyDate`, or null until the week is over and every leg has filled. */
-export function settleWeek(bars: SimBar[], buyDate: string): WeekFills | null {
-    const i = bars.findIndex((b) => b.date >= buyDate);
-    const plan = predictWeek(bars, buyDate);
-    if (i < 1 || !plan) return null;
-    const last = lastTradingDayOfWeek(buyDate);
-    const lastIdx = bars.findIndex((b) => b.date === last);
-    if (lastIdx < 0) return null; // the week has not ended (or a bar is missing)
+/** Replay raw daily bars. Prices returned are per share as of the prediction. */
+export function settleWeek(bars: SimBar[], buyDate: string, saved?: Prediction, closed?: ReadonlySet<string>): WeekFills | null {
+    const i = bars.findIndex(b => b.date === buyDate);
+    if (i < 1 || !isTradingDay(buyDate, closed)) return null;
+    const plan = saved ?? predictWeek(bars, buyDate, closed);
+    if (!plan || plan.predictedLadder.length !== 3 || plan.predictedLimit <= 0) return null;
+    const last = lastTradingDayOfWeek(buyDate, closed);
+    // Require every session up to the sweep and any subsequent retries.
+    // Stop at the first hole. A hole after all fills does not invalidate them.
+    const units: number[] = [];
+    let factor = 1;
+    let lastIdx = -1;
+    let next = buyDate;
+    let end = i;
+    while (end < bars.length && bars[end].date === next) {
+        const b = bars[end];
+        if (![b.open, b.low, b.close, split(b)].every(x => x > 0 && Number.isFinite(x))) break;
+        factor *= split(b);
+        units[end] = factor;
+        if (next === last) lastIdx = end;
+        end++;
+        do { next = addDays(next, 1); } while (!isTradingDay(next, closed));
+    }
+    if (lastIdx < 0) return null;
 
-    const ruleFill = dailyLimitFill(bars, i, (j) => markupAt(bars, j));
-    if (ruleFill === null) return null;
-
-    const fills: { weight: number; price: number }[] = [{ weight: plan.predictedLadder[0].weight, price: ruleFill }];
+    // Compare in native cents on each session. Convert the execution back
+    // to the original share basis before averaging legs on different dates.
+    function execute(j: number, limit: number): number | null {
+        const price = match(bars[j], limit);
+        return price === null ? null : price * units[j];
+    }
+    const standing = (j: number, limit: number) => execute(j, Math.floor(limit / units[j] + 1e-9));
+    function retry(from: number, sweep: boolean): number | null {
+        for (let j = from; j < end; j++) {
+            const prev = cents(bars[j - 1].close / split(bars[j]));
+            const filled = execute(j, capOf(prev, sweep ? SWEEP_MARKUP : markupAt(bars, j)));
+            if (filled !== null) return filled;
+        }
+        return null;
+    }
+    const ruleFill = standing(i, plan.predictedLimit) ?? retry(i + 1, false);
+    if (!ruleFill) return null;
+    const fills = [{ weight: plan.predictedLadder[0].weight, price: ruleFill }];
     for (const leg of plan.predictedLadder.slice(1)) {
         let price: number | null = null;
-        for (let j = i; j < lastIdx && price === null; j++) {
-            if (cents(bars[j].open) <= leg.limitCents) price = cents(bars[j].open);
-            else if (cents(bars[j].low) <= leg.limitCents) price = leg.limitCents;
-        }
-        if (price === null) price = dailyLimitFill(bars, lastIdx, () => SWEEP_MARKUP); // the sweep on the last day
-        if (price === null) return null;
+        for (let j = i; j < lastIdx && price === null; j++) price = standing(j, leg.limitCents);
+        price ??= retry(lastIdx, true);
+        if (!price) return null;
         fills.push({ weight: leg.weight, price });
     }
     const amount = fills.reduce((s, f) => s + f.weight, 0);
     const shares = fills.reduce((s, f) => s + f.weight / f.price, 0);
-    return { ruleFill, shadowFill: Math.round(amount / shares) };
+    return { ruleFill: Math.round(ruleFill), shadowFill: Math.round(amount / shares) };
 }
 
 /** (rule − signal) / rule: positive when the signal bought cheaper. */

@@ -13,19 +13,20 @@
 //   quality      the last 6 months of buys: within the recomputed limit (stocks, ETFs), mean fill vs that day's open,
 //                and what buying under the open saved (the /performance numbers, filtered).
 
-import { isWithholding, type ValueEntry } from '@/lib/ledger/value';
+import { isWithholding, ledgerDay, transferValue, type ValueEntry } from '@/lib/ledger/value';
 import { roundQty } from '@/lib/ledger/money';
 
 export type Close = { date: string; close: number };
 export type HistoryPoint = { date: string; valueCents: number; investedCents: number };
 
-const byEffective = (a: ValueEntry, b: ValueEntry) => a.effectiveDate.localeCompare(b.effectiveDate) || a.postedDate.localeCompare(b.postedDate);
+const byEffective = (a: ValueEntry, b: ValueEntry) => ledgerDay(a).localeCompare(ledgerDay(b)) || a.postedDate.localeCompare(b.postedDate);
 
 /** Account value and money put in on each date of `dates` (sorted, oldest first) from the first entry on. */
 export function valueHistory(entries: readonly ValueEntry[], closes: Readonly<Record<string, readonly Close[]>>, dates: readonly string[]): HistoryPoint[] {
     const sorted = [...entries].sort(byEffective);
     if (!sorted.length) return [];
-    const first = sorted[0].effectiveDate;
+    // Keep the zero balance visible between the first effective and posting dates.
+    const first = entries.reduce((d, e) => e.effectiveDate < d ? e.effectiveDate : d, sorted[0].effectiveDate);
     const qty = new Map<string, number>();
     const last = new Map<string, number>();
     const cursor = new Map<string, number>();
@@ -36,21 +37,24 @@ export function valueHistory(entries: readonly ValueEntry[], closes: Readonly<Re
     const out: HistoryPoint[] = [];
     for (const date of dates) {
         if (date < first) continue;
-        for (; i < sorted.length && sorted[i].effectiveDate <= date; i++) {
+        for (; i < sorted.length && ledgerDay(sorted[i]) <= date; i++) {
             const e = sorted[i];
             cash += e.amountCents;
             const s = (e.symbol ?? '').toUpperCase();
             if (e.kind === 'fill' && s && e.qty) {
-                // as valueLedger does: a sell never takes more than is held (no negative holding on the line)
-                const held = qty.get(s) ?? 0;
-                qty.set(s, roundQty(e.qty > 0 ? held + e.qty : held - Math.min(-e.qty, held)));
+                // A missing opening lot is flagged by the ledger. Never
+                // keep the sale proceeds while discarding its share debit.
+                qty.set(s, (qty.get(s) ?? 0) + e.qty);
                 // until the symbol has a stored close, its own fill price stands in (a buy is not a fall in value)
-                const px = e.amountCents && e.qty ? Math.abs(e.amountCents / e.qty) / 100 : 0;
+                const transferred = transferValue(e) ?? 0;
+                invested += transferred;
+                const px = Math.abs((e.amountCents || transferred) / e.qty) / 100;
                 if (px > 0 && !last.has(s)) fillPx.set(s, px);
             } else if (e.kind === 'cash_flow' && e.type === 'deposit') invested += e.amountCents;
         }
         let value = cash;
-        for (const [s, q] of qty) {
+        for (const [s, raw] of qty) {
+            const q = roundQty(raw);
             if (!q) continue;
             const list = closes[s] ?? [];
             let k = cursor.get(s) ?? 0;
@@ -106,7 +110,7 @@ export type FlowMonth = { month: string; depositCents: number; buyCents: number 
 export function flowsByMonth(entries: readonly ValueEntry[], months: readonly string[]): FlowMonth[] {
     const map = new Map(months.map((m) => [m, { month: m, depositCents: 0, buyCents: 0 }]));
     for (const e of entries) {
-        const row = map.get(e.effectiveDate.slice(0, 7));
+        const row = map.get(ledgerDay(e).slice(0, 7));
         if (!row) continue;
         if (e.kind === 'cash_flow' && e.type === 'deposit') row.depositCents += e.amountCents;
         else if (e.kind === 'fill') row.buyCents += -e.amountCents;
@@ -120,7 +124,7 @@ export type DividendMonth = { month: string; netCents: number };
 export function dividendsByMonth(entries: readonly ValueEntry[], months: readonly string[]): DividendMonth[] {
     const map = new Map(months.map((m) => [m, 0]));
     for (const e of entries) {
-        const m = e.effectiveDate.slice(0, 7);
+        const m = ledgerDay(e).slice(0, 7);
         if (!map.has(m) || e.kind !== 'cash_flow') continue;
         if (e.type === 'distribution' || (e.symbol && isWithholding(e.action))) map.set(m, map.get(m)! + e.amountCents);
     }

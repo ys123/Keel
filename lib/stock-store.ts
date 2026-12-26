@@ -53,8 +53,8 @@ async function reasonSymbols(userId: string): Promise<string[]> {
 async function stockFills(userId: string, symbol: string, today: string, accountId?: string): Promise<(PlanFill & { price: number })[]> {
     const db = await connectToDatabase();
     // R60: the stock side's account is the Portfolio with role stock (IBKR before)
-    const rows = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { brokerOrderId: 1, effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
-    return rows.map((r) => ({ brokerOrderId: r.brokerOrderId, date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
+    const rows = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { brokerOrderId: 1, effectiveDate: 1, postedDate: 1, action: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
+    return rows.map((r) => ({ brokerOrderId: r.brokerOrderId, date: r.effectiveDate, postedDate: r.postedDate, action: r.action, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
 }
 
 async function holdingEvents(userId: string, symbol: string, from: string): Promise<HoldingEvent[]> {

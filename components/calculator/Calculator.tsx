@@ -211,8 +211,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         setGuideFailed(false);
         getOrderGuide(sym).then(g => {
             if (id !== request.current) return;
-            if (g.failed) setGuideFailed(true);
-            else setGuide(g);
+            setGuide(g);
+            setGuideFailed(!!g.failed);
         }).catch(() => { if (id === request.current) setGuideFailed(true); });
     }, [sym]);
     useEffect(() => { if (synced) loadGuide(); }, [synced, loadGuide, today]);
@@ -281,7 +281,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const checkKey = [next, sym, M, over, cap, planType, shareMode].join('|');
     const verified = checkKey === checked;
     const mismatch = !!guide && !guide.noPortfolio && !!cyc && (guide.next !== next || guide.activity?.asOf !== today);
-    const usable = !needsPick && (basket.length < 2 || allocation !== undefined || picked) && !!guide && !!cyc && !guide.noPortfolio && !mismatch && !choosing;
+    const usable = !guideFailed && !needsPick && (basket.length < 2 || allocation !== undefined || picked) && !!guide && !!cyc && !guide.noPortfolio && !mismatch && !choosing;
     const budget = useMemo(() => cyc && funding ? orderBudget({
         cycle: cyc, monthly: key => cents(st.month[key]), override: d => st.over[d] ? cents(st.over[d]) : null,
         cap, closed, funding, choices, ledger: usable ? guide : null, ladder: planType === 'ladder', verified,
@@ -532,7 +532,9 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         </div>
                     ) : guideFailed || mismatch ? (
                         <div className="card flex flex-col gap-2 p-4 text-sm text-down" role="alert" data-guard="budget_failed">
-                            {guide?.reinvestmentConflict ? t('reinvestmentConflict') : t('budgetFailed')}
+                            {guide?.reconciliationConflict
+                                ? <Link className="underline" href="/ledger">{t('reconciliationConflict')}</Link>
+                                : guide?.reinvestmentConflict ? t('reinvestmentConflict') : t('budgetFailed')}
                             <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
                         </div>
                     ) : !guide || !cyc || choosing || (basket.length > 1 && allocation === undefined && !picked) || (policy === undefined && M > 0 && P > 0) ? (

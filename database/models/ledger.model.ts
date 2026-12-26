@@ -50,12 +50,14 @@ CashFlowSchema.index({ userId: 1, account: 1, postedDate: 1 });
 export interface ILedgerImport {
     state?: 'pending' | 'complete' | 'failed' | 'recovered';
     through?: string;
+    requiredTradeRef?: string;
     userId: string; account: LedgerAccount; source: 'schwab_csv' | 'ibkr_flex'; fileName: string; fileSha256: string;
     added: number; skipped: number; warnings: string[]; createdAt: Date;
 }
 const ImportSchema = new Schema<ILedgerImport>({
     state: { type: String, enum: ['pending', 'complete', 'failed', 'recovered'] },
     through: String,
+    requiredTradeRef: String,
     userId: { type: String, required: true, index: true },
     // Rows written before R10 have no account: they were all Schwab CSV imports (see legacyImportFilter)
     account: { type: String, match: /^[A-Za-z0-9_-]{1,32}$/ },
