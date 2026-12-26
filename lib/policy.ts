@@ -196,6 +196,18 @@ export function allocationVsTargets(targets: EtfTarget[], values: Record<string,
     return rows.sort((a, b) => (b.gap ?? 0) - (a.gap ?? 0) || b.targetWeight - a.targetWeight);
 }
 
+// A held fund without a price makes the denominator unknown for every weight.
+// A genuinely unowned fund still has zero value.
+export function allocationForPositions(targets: EtfTarget[], positions: readonly {
+    symbol: string; qty: number; marketValueCents: number | null;
+}[]) {
+    const held = positions.filter(p => p.qty > 0 && targets.some(t => t.symbol === p.symbol));
+    const missing = held.filter(p => p.marketValueCents == null || !Number.isFinite(p.marketValueCents))
+        .map(p => p.symbol).sort();
+    if (missing.length) return { missing, rows: [] };
+    return { missing, rows: allocationVsTargets(targets, Object.fromEntries(held.map(p => [p.symbol, p.marketValueCents!]))) };
+}
+
 /**
  * The version in force at `now` and the changes still cooling off. The newest version (highest number) whose
  * effectiveAt has passed is in force. A change made later can come due earlier than one made before it (the cooling

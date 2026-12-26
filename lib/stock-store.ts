@@ -1,10 +1,14 @@
 import 'server-only';
-import { roleAccount } from '@/lib/portfolio';
+import { portfolioByRole, roleAccount } from '@/lib/portfolio';
+import { accountCash } from '@/lib/ledger/account-cash';
+import { legacyImportFilter, NONE_ID } from '@/lib/portfolio-rules';
+import { importState } from '@/lib/order-guard';
+import { fundStockOrders, type StockFunding } from '@/lib/stock-funding';
 // R26: what the stock order cards, the stock page's "my plan" panel, the review card and the calendar read. Server
 // only; every read is for one user.
 
 import { connectToDatabase } from '@/database/mongoose';
-import { fillModel } from '@/database/models/ledger.model';
+import { fillModel, ledgerImportModel } from '@/database/models/ledger.model';
 import { decisionModel } from '@/database/models/decision.model';
 import { calendarEventModel } from '@/database/models/events-calendar.model';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
@@ -45,10 +49,10 @@ async function reasonSymbols(userId: string): Promise<string[]> {
     return symbols.filter((s) => !basket.has(s));
 }
 
-async function stockFills(userId: string, symbol: string): Promise<(PlanFill & { price: number })[]> {
+async function stockFills(userId: string, symbol: string, today: string, accountId?: string): Promise<(PlanFill & { price: number })[]> {
     const db = await connectToDatabase();
     // R60: the stock side's account is the Portfolio with role stock (IBKR before)
-    const rows = await fillModel(db).find({ userId, account: await roleAccount(userId, 'stock'), symbol }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
+    const rows = await fillModel(db).find({ userId, account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
     return rows.map((r) => ({ date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
 }
 
@@ -78,6 +82,7 @@ export type StockCard = {
     pending: { version: number; effectiveAt: string; plan: StockPlan | null }[];
     reason: ReasonVersion | null;
     status: StockStatus;
+    funding?: StockFunding;
     reference: StockReference | null;
     upcoming: string[];
 };
@@ -101,10 +106,10 @@ export function pendingPlanChanges(versions: PolicyVersion[], now: Date, symbol:
 
 /** One stock's card: the plan in force (changes cooling off are listed, never used), the latest reason card, this
  *  week's status, the reference close and markup, and the buy dates ahead. */
-export async function readStockCard(userId: string, symbol: string, now = new Date(), withReference = true): Promise<StockCard> {
+export async function readStockCard(userId: string, symbol: string, now = new Date(), withReference = true, accountId?: string): Promise<StockCard> {
     const today = nowInNewYork(now).date;
     const [versions, reasons, fills, events, schedule] = await Promise.all([
-        readPolicyVersions(userId), readReasons(userId, symbol), stockFills(userId, symbol),
+        readPolicyVersions(userId), readReasons(userId, symbol), stockFills(userId, symbol, today, accountId),
         holdingEvents(userId, symbol, addDays(today, -7)), readPlanSchedule(userId),
     ]);
     const plan = settingsInForce(policyAt(versions, now).current).stockPlans.find((p) => p.symbol === symbol) ?? null;
@@ -127,7 +132,28 @@ export async function readStockCards(userId: string, now = new Date(), withRefer
         ...pending.flatMap((v) => v.settings.stockPlans.map((p) => p.symbol)),
         ...(await reasonSymbols(userId)),
     ]);
-    return Promise.all([...symbols].sort().map((s) => readStockCard(userId, s, now, withReference)));
+    if (!symbols.size) return [];
+    // Resolve the role once so the fills and funding cannot come from different accounts.
+    const account = await portfolioByRole(userId, 'stock');
+    const cards = await Promise.all([...symbols].sort().map((s) => readStockCard(userId, s, now, withReference, account?.id ?? NONE_ID)));
+    if (!cards.some(c => c.status.kind === 'order')) return cards;
+    if (!account) return fundStockOrders(cards, null, 0);
+    const today = nowInNewYork(now).date;
+    const reserve = account.cashReserveCents ?? 0;
+    try {
+        const db = await connectToDatabase();
+        const [balance, latest] = await Promise.all([
+            accountCash(db, userId, account.id, today),
+            account.source === 'manual' ? null : ledgerImportModel(db).findOne({
+                userId, ...legacyImportFilter(account.id), source: account.source,
+            }, { createdAt: 1 }).sort({ createdAt: -1 }).lean(),
+        ]);
+        const last = latest ? nowInNewYork(new Date(latest.createdAt)).date : null;
+        const fresh = account.source === 'manual' || importState(last, today).state === 'ok';
+        return fundStockOrders(cards, fresh ? balance.cash : null, reserve);
+    } catch {
+        return fundStockOrders(cards, null, reserve);
+    }
 }
 
 /** Stock buy dates ahead, per date, for the month calendar. */
@@ -149,7 +175,7 @@ export async function readStockReviews(userId: string, now = new Date()): Promis
     // One stock at a time cost a round of queries (and possibly a Tiingo fill) each on every Overview load; now they
     // run side by side, and a stock with nothing held asks for no daily bars at all
     const rows = await Promise.all(symbols.map(async (symbol): Promise<StockReview | null> => {
-        const fills = await stockFills(userId, symbol);
+        const fills = await stockFills(userId, symbol, nowInNewYork(now).date);
         if (averageCost(fills) === null) return null;
         const [last, ref] = await Promise.all([
             behaviorEventModel(db).findOne({ userId, type: 'stock_review', 'data.symbol': symbol }, { at: 1 }).sort({ at: -1 }).lean(),

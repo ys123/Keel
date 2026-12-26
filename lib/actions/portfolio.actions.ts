@@ -91,7 +91,7 @@ export async function getPortfolioTab(): Promise<PortfolioRow[]> {
         const { value, rows } = holdingsOf(v, prices);
         return {
             ...p,
-            records: v.entries.length + v.history.length,
+            records: v.entries.length + (v.pendingEntries?.length ?? 0) + v.history.length,
             accountValueCents: value.totals.accountValueCents,
             cashCents: value.cashCents,
             totalReturnCents: value.totals.totalReturnCents,
@@ -116,13 +116,15 @@ function readInput(input: PortfolioInput): { name: string; source: PortfolioSour
     if (input.reinvestmentMode === 'dca' && input.role !== 'etf') return 'invalid';
     if (input.rolloverMode !== undefined && !isRolloverMode(input.rolloverMode)) return 'invalid';
     if (input.cashReserveCents !== undefined && !validReserve(input.cashReserveCents)) return 'invalid';
-    if (input.role !== 'etf' && ((input.rolloverMode ?? 'off') !== 'off' || input.cashReserveCents)) return 'invalid';
+    if (input.role !== 'etf' && (input.rolloverMode ?? 'off') !== 'off') return 'invalid';
+    if (input.role === 'record' && input.cashReserveCents) return 'invalid';
     return {
         name, source: input.source, role: input.role,
         ...(input.reinvestmentMode === undefined ? {} : { reinvestmentMode: input.reinvestmentMode }),
         ...(input.rolloverMode === undefined ? {} : { rolloverMode: input.rolloverMode }),
         ...(input.cashReserveCents === undefined ? {} : { cashReserveCents: input.cashReserveCents }),
-        ...(input.role !== 'etf' || input.rolloverMode === 'off' ? { rolloverMode: 'off', cashReserveCents: 0 } : {}),
+        ...(input.role !== 'etf' ? { rolloverMode: 'off' as const } : {}),
+        ...(input.role === 'record' || (input.role === 'etf' && input.rolloverMode === 'off') ? { cashReserveCents: 0 } : {}),
     };
 }
 
@@ -156,6 +158,7 @@ export async function updatePortfolio(id: string, input: PortfolioInput): Promis
     const all = await getAllPortfolios(userId);
     const p = all.find((x) => x.id === String(id));
     if (!p) return { ok: false, error: 'notFound' };
+    if (p.role !== v.role && v.cashReserveCents === undefined) v.cashReserveCents = 0;
     if (!p.archivedAt && roleTaken(all, v.role, p.id)) {
         await recordAudit(userId, 'portfolio', 'update', 'role-taken');
         return { ok: false, error: 'roleTaken' };

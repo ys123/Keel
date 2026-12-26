@@ -158,6 +158,8 @@
     "ledger": "Ledger",
     "statement": "Schwab",
     "diff": "Difference",
+    "pendingEntries": "Pending entries",
+    "pendingEntriesHelp": "These rows are retained but excluded from current cash and holdings.",
     "entriesTitle": "Fills and cash movements",
     "entriesSub": "{count, plural, one {# entry} other {# entries}}, newest first",
     "importTitle": "Import Schwab CSV",
@@ -543,6 +545,9 @@
     "policyFailedRules": "Couldn't read your investment policy; refresh. No rules or orders are shown until it's read.",
     "noEtfPortfolio": "No ETF plan Portfolio yet: set one in Profile → Portfolio.",
     "noEtfPortfolioLink": "Go to Profile → Portfolio →",
+    "missingQuotes": "Missing quotes for {symbols}. Weight comparisons and automatic selection are paused.",
+    "allocationUnknown": "Portfolio weights are unavailable. Automatic selection is paused.",
+    "pickManually": "Select a symbol below or refresh the page after updating prices.",
     "policyFailed": "Couldn't read your investment policy, so no order is shown (the defaults are not used instead). Refresh; if it persists, check the container log.",
     "money": {
       "tooLarge": "Use at most nine digits before the decimal point.",
@@ -1540,6 +1545,10 @@
     "saveFailed": "Couldn't save the note. Try again."
   },
   "StockOrders": {
+    "short": "Orders through this week need {required}. Only {available} is available, leaving a {gap} shortfall. Orders for this week are paused.",
+    "unknownCash": "Stock portfolio cash is unverified. Check the portfolio role and latest entries.",
+    "checkCash": "View ledger",
+    "funding": "Available after reserving {reserve} is {available}. Orders through this week need {required}.",
     "title": "Stocks",
     "sub": "Bought in steps against your loss budget and reason card",
     "planLine": "Loss budget {budget} · cap {cap} at cost · {buys} buys",
@@ -1969,6 +1978,7 @@
       "all": "Include prior cash, net dividends and sale proceeds. Exclude early deposits for this month and dividends reserved for broker DRIP."
     },
     "reserve": "Keep in cash ($)",
+    "stockReserveHelp": "Include cash held for open orders and any other reserve. Keel cannot see live broker orders. Update this after fills post.",
     "reserveHelp": "Keep this amount out of orders while rollover is on. Enter 0 for none. This affects Keel only.",
     "reserveInvalid": "Enter a nonnegative amount with up to nine whole digits and two decimals.",
     "reinvestmentHelp": "Controls Keel accounting and order suggestions only; does not enable broker DRIP. Confirmed reinvestments always count separately. Reinvest with DCA is for the ETF portfolio and adds only booked net dividends in the current funding cycle, less reinvestments and other cash debits. Broker DRIP also reserves current-cycle dividends not yet reinvested. Prior balances follow the cash rollover setting.",

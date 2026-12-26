@@ -181,6 +181,11 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     );
     const recordPanels = (v: LedgerView, audit: Awaited<ReturnType<typeof getEntryAudit>>, stockAudit: Awaited<ReturnType<typeof getEntryAudit>> | null) => (
         <>
+            {v.pendingEntries?.length ? (
+                <Panel title={t('pendingEntries')} sub={t('pendingEntriesHelp')}>
+                    <EntryList entries={v.pendingEntries} marks={marks} portfolioName={v.portfolio.name} />
+                </Panel>
+            ) : null}
             <Panel title={t('entriesTitle')} sub={t('entriesSub', { count: v.entries.length })}>
                 <EntryList entries={v.entries} marks={marks} portfolioName={v.portfolio.name} />
             </Panel>

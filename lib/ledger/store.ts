@@ -21,14 +21,21 @@ export async function writeImport(userId: string, input: {
     const Fill = fillModel(db);
     const CashFlow = cashFlowModel(db);
     await Promise.all([Fill.init(), CashFlow.init()]); // unique indexes exist before the first write
-    const refs = input.rows.map((r) => r.sourceRef);
+    // CSV row hashes identify a transaction only within the destination Portfolio.
+    // Namespace new Schwab refs under the existing unique index. Read legacy refs
+    // too, without rewriting the ledger. Flex transaction IDs keep their scope.
+    const csv = input.source === 'schwab_csv';
+    const prefix = csv ? `portfolio:${input.account}:` : '';
+    const canonical = (ref: string) => prefix && ref.startsWith(prefix) ? ref.slice(prefix.length) : ref;
+    const refs = input.rows.flatMap(r => csv ? [r.sourceRef, prefix + r.sourceRef] : [r.sourceRef]);
+    const match = { userId, ...(csv && { account: input.account }), sourceRef: { $in: refs } };
     const [storedFills, storedFlows] = await Promise.all([
-        Fill.find({ userId, sourceRef: { $in: refs } }, { sourceRef: 1, account: 1, reinvestment: 1, symbol: 1, qty: 1, price: 1, amountCents: 1, effectiveDate: 1 }).lean(),
-        CashFlow.find({ userId, sourceRef: { $in: refs } }, { sourceRef: 1, account: 1, type: 1 }).lean(),
+        Fill.find(match, { sourceRef: 1, account: 1, reinvestment: 1, symbol: 1, qty: 1, price: 1, amountCents: 1, effectiveDate: 1 }).lean(),
+        CashFlow.find(match, { sourceRef: 1, account: 1, type: 1 }).lean(),
     ]);
-    const existing = new Set([...storedFills, ...storedFlows].map(r => r.sourceRef));
-    const oldFills = new Map(storedFills.map(r => [r.sourceRef, r]));
-    const oldFlows = new Map(storedFlows.map(r => [r.sourceRef, r]));
+    const existing = new Set([...storedFills, ...storedFlows].map(r => canonical(r.sourceRef)));
+    const oldFills = new Map(storedFills.map(r => [canonical(r.sourceRef), r]));
+    const oldFlows = new Map(storedFlows.map(r => [canonical(r.sourceRef), r]));
     const tags: string[] = [];
     for (const row of input.rows) {
         if (row.kind === 'fill' && row.reinvestment) {
@@ -36,7 +43,7 @@ export async function writeImport(userId: string, input: {
             const old = oldFills.get(row.sourceRef);
             if (old && old.account === input.account && !old.reinvestment) {
                 if (old.symbol !== row.symbol || old.qty !== row.qty || old.price !== row.price || old.amountCents !== row.amountCents || old.effectiveDate !== row.effectiveDate) throw new ReinvestmentImportConflict();
-                tags.push(row.sourceRef);
+                tags.push(old.sourceRef);
             }
         } else if (row.kind === 'cash_flow' && row.action === SCHWAB_REINVEST_DIVIDEND && row.type === 'distribution') {
             const old = oldFlows.get(row.sourceRef);
@@ -54,8 +61,8 @@ export async function writeImport(userId: string, input: {
     const importId = String(record._id);
     const strip = <T extends { kind: string }>(row: T) => { const { kind, ...rest } = row; void kind; return rest; };
     // R60: every row goes to the Portfolio the import is for (the parsers don't know the user's Portfolios)
-    const fills = fresh.filter((r) => r.kind === 'fill').map((r) => ({ ...strip(r), account: input.account, userId, importId }));
-    const flows = fresh.filter((r) => r.kind === 'cash_flow').map((r) => ({ ...strip(r), account: input.account, userId, importId }));
+    const fills = fresh.filter((r) => r.kind === 'fill').map((r) => ({ ...strip(r), sourceRef: prefix + r.sourceRef, account: input.account, userId, importId }));
+    const flows = fresh.filter((r) => r.kind === 'cash_flow').map((r) => ({ ...strip(r), sourceRef: prefix + r.sourceRef, account: input.account, userId, importId }));
     // ordered:false + the unique index: a concurrent import of the same rows can't double one. What actually went in
     // is counted from the insert, so the import record and the reply don't claim rows another import wrote first.
     const insert = async (m: typeof Fill | typeof CashFlow, docs: object[]): Promise<number> => {

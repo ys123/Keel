@@ -32,7 +32,8 @@ export type LedgerView = {
     /** R60: the Portfolio this ledger is (name, source, role) */
     portfolio: Portfolio;
     holdings: Holdings;
-    entries: LedgerEntry[];               // newest first
+    entries: LedgerEntry[];               // current snapshot, newest first
+    pendingEntries?: LedgerEntry[];        // still visible in history and export
     lastImport: { at: string; fileName: string; added: number; skipped: number; warnings: string[] } | null;
     statement: { asOf: string; positions: Record<string, number>; cashCents: number; createdAt: string } | null;
     reconcile: ReconcileResult | null;
@@ -101,7 +102,14 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
             sourceRef: c.sourceRef, source: c.source,
         })),
     ].sort((a, b) => (a.postedDate < b.postedDate ? 1 : a.postedDate > b.postedDate ? -1 : 0));
-    const holdings = deriveHoldings(entries);
+    const today = nowInNewYork().date;
+    const current: LedgerEntry[] = [];
+    const pendingEntries: LedgerEntry[] = [];
+    for (const row of entries) {
+        const pending = row.effectiveDate > today || (row.amountCents > 0 && row.postedDate > today);
+        (pending ? pendingEntries : current).push(row);
+    }
+    const holdings = deriveHoldings(current);
     const records: StatementRecord[] = statements.map((s) => ({
         asOf: s.asOf,
         createdAt: new Date(s.createdAt).toISOString(),
@@ -125,7 +133,8 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
         account,
         portfolio,
         holdings,
-        entries,
+        entries: current,
+        ...(pendingEntries.length ? { pendingEntries } : {}),
         lastImport: lastImport && {
             at: new Date(lastImport.createdAt).toISOString(), fileName: lastImport.fileName,
             added: lastImport.added, skipped: lastImport.skipped, warnings: lastImport.warnings,
@@ -220,6 +229,12 @@ export async function deleteActionRule(action: string): Promise<{ ok: true }> {
 export type ManualFillInput = { date: string; symbol: string; qty: number; price: number; fees: string; note?: string; account?: string; reinvestment?: boolean };
 export type ManualCashFlowInput = { date: string; type: string; amount: string; symbol?: string; note?: string; account?: string };
 
+function validManualDate(date: string) {
+    if (typeof date !== 'string' || !DATE.test(date) || date > nowInNewYork().date) return false;
+    const day = new Date(date + 'T00:00:00Z');
+    return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date;
+}
+
 const manualRef = () => `manual:${createHash('sha256').update(`${Date.now()}:${Math.random()}`).digest('hex').slice(0, 24)}`;
 
 // A manual sell is a negative quantity, and must say why (requirements §5, §8.5).
@@ -230,7 +245,7 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
     const price = Number(input?.price);
     const feesCents = input?.fees ? parseCents(input.fees) : 0;
     const note = String(input?.note ?? '').trim().slice(0, 500);
-    if (!DATE.test(input?.date ?? '') || !SYMBOL.test(symbol) || !Number.isFinite(qty) || qty === 0
+    if (!validManualDate(input?.date) || !SYMBOL.test(symbol) || !Number.isFinite(qty) || qty === 0
         || !Number.isFinite(price) || price <= 0 || feesCents === null || (qty < 0 && !note) || (input.reinvestment !== undefined && typeof input.reinvestment !== 'boolean') || (input.reinvestment && qty <= 0)) {
         return { ok: false, error: 'invalid' };
     }
@@ -251,7 +266,7 @@ export async function addManualCashFlow(input: ManualCashFlowInput): Promise<{ o
     const userId = await requireUserId();
     const amountCents = parseCents(input?.amount);
     const symbol = String(input?.symbol ?? '').trim().toUpperCase();
-    if (!DATE.test(input?.date ?? '') || !isCashFlowType(input?.type) || amountCents === null || amountCents === 0
+    if (!validManualDate(input?.date) || !isCashFlowType(input?.type) || amountCents === null || amountCents === 0
         || (symbol && !SYMBOL.test(symbol))) {
         return { ok: false, error: 'invalid' };
     }

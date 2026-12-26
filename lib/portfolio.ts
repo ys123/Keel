@@ -13,7 +13,7 @@ import { byOrder, DEFAULT_PORTFOLIOS, NONE_ID, type Portfolio, type PortfolioRol
 const toPortfolio = (r: Pick<IPortfolio, 'id' | 'name' | 'source' | 'role' | 'currency' | 'reinvestmentMode' | 'rolloverMode' | 'cashReserveCents' | 'order' | 'archivedAt'>): Portfolio => ({
     id: r.id, name: r.name, source: r.source, role: r.role, currency: 'USD', reinvestmentMode: reinvestmentMode(r.reinvestmentMode), order: r.order ?? 0,
     rolloverMode: r.role === 'etf' ? rolloverMode(r.rolloverMode) : 'off',
-    cashReserveCents: r.role === 'etf' ? r.cashReserveCents ?? 0 : 0,
+    cashReserveCents: r.role !== 'record' ? r.cashReserveCents ?? 0 : 0,
     archivedAt: r.archivedAt ? new Date(r.archivedAt).toISOString() : null,
 });
 

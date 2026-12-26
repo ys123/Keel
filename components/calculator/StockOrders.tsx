@@ -95,7 +95,9 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
     // An order: Amount (IBKR buys fractions by amount) and Limit = last close × (1 + markup), from lib/order-calc.ts
     const ref = card.reference;
     const stale = !ref || ref.freshness.stale;
-    const o = !stale ? orderFor(s.amountCents, ref.closeCents, 'amt', ref.markup) : null;
+    const funding = card.funding;
+    const funded = funding?.blocked === null;
+    const o = funded && !stale ? orderFor(s.amountCents, ref.closeCents, 'amt', ref.markup) : null;
     const whole = o?.ok ? Math.floor(s.amountCents / o.L) : 0;
     const localOpen = marketOpenAt(s.buyDate, timeZone);
     const notes: NoteLine[] = [
@@ -111,7 +113,14 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
             <div className="card flex flex-col gap-2.5 p-3.5">
                 {head}
                 <p className="text-[12px] text-faint">{t('when', { date: fmt(localOpen.date), index: s.index, count: s.count, time: localOpen.time, zone: timeZoneLabel(locale, timeZone) })}</p>
-                {stale ? (
+                {!funded ? (
+                    <p className="text-[13px] text-down" data-stock-guard={funding?.blocked ?? 'unknown'} role="alert">
+                        {funding?.blocked === 'short' && funding.available !== null
+                            ? t('short', { required: usd(funding.required), available: usd(funding.available), gap: usd(funding.required - funding.available) })
+                            : t('unknownCash')}
+                        {' '}<Link href="/ledger" className="underline">{t('checkCash')}</Link>
+                    </p>
+                ) : stale ? (
                     <p className="text-[13px] text-down">{t('stale')}</p>
                 ) : o?.ok ? (
                     <div className="grid grid-cols-[1fr_1fr_1.2fr] gap-2">
@@ -120,6 +129,9 @@ function StockCardView({ card, fmt }: { card: StockOrderCard; fmt: (s: string) =
                         <CopyField label="Limit $" value={(o.L / 100).toFixed(2)} big />
                     </div>
                 ) : null}
+                {funded && funding?.available != null && <p className="text-xs text-faint" data-stock-cash>
+                    {t('funding', { available: usd(funding.available), reserve: usd(funding.reserve), required: usd(funding.required) })}
+                </p>}
                 {pending}
             </div>
             <OrderNotes lines={notes} label={t('notesTitle')} />

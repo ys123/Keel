@@ -159,17 +159,21 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     // Target weights of the policy in force (R1): with several ETFs, the most underweight one
     const [allocation, setAllocation] = useState<AllocationView | null | undefined>(undefined);
     useEffect(() => { if (ready) fetchAllocation().then(setAllocation).catch(() => setAllocation(null)); }, [ready]);
-    const under = underweightHint(inForce, allocation?.rows ?? []);
+    const missing = allocation?.missing ?? [];
+    const incomplete = basket.length > 1 && (allocation === null || missing.length > 0 ||
+        (allocation !== undefined && allocation.version !== (ruled?.version ?? null)));
+    const under = incomplete ? null : underweightHint(inForce, allocation?.rows ?? []);
     // The symbol the card opens on, once both have loaded: with several ETFs and something held, the most
     // underweight; otherwise the policy's symbol. A symbol picked by hand before then is kept.
-    const picked = useRef(false);
+    const [picked, setPicked] = useState(false);
+    const needsPick = incomplete && !picked;
     const defaulted = useRef(false);
     useEffect(() => {
         if (defaulted.current || policy === undefined || allocation === undefined) return;
         defaulted.current = true;
-        if (picked.current) return;
+        if (picked || incomplete) return;
         setSt((s) => ({ ...s, sym: defaultSymbol(inForce, allocation?.rows ?? []) }));
-    }, [policy, allocation, inForce]);
+    }, [policy, allocation, inForce, picked, incomplete]);
     // R66: without a saved policy the defaults apply (order_settings.plan / mode are no longer read)
     const planType = inForce.orderType;
     const shareMode = inForce.shares;
@@ -273,7 +277,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const checkKey = [next, sym, M, over, cap, planType, shareMode].join('|');
     const verified = checkKey === checked;
     const mismatch = !!guide && !guide.noPortfolio && !!cyc && (guide.next !== next || guide.activity?.asOf !== today);
-    const usable = !!guide && !!cyc && !guide.noPortfolio && !mismatch && !choosing;
+    const usable = !needsPick && (basket.length < 2 || allocation !== undefined || picked) && !!guide && !!cyc && !guide.noPortfolio && !mismatch && !choosing;
     const budget = useMemo(() => cyc && funding ? orderBudget({
         cycle: cyc, monthly: key => cents(st.month[key]), override: d => st.over[d] ? cents(st.over[d]) : null,
         cap, closed, funding, choices, ledger: usable ? guide : null, ladder: planType === 'ladder', verified,
@@ -325,7 +329,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const pick = (raw: string) => {
         const s = raw.trim().toUpperCase();
         if (!SYM.test(s)) return toast.error(t('badSymbol'));
-        picked.current = true;
+        setPicked(true);
         update({ sym: s, recent: basket.includes(s) || st.recent.includes(s) ? st.recent : [s, ...st.recent].slice(0, 4) });
         setSymInput('');
     };
@@ -512,6 +516,9 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         })()}
                     </div>
                 </div>
+                {incomplete && <p className="text-sm text-down" role="status" data-guard="allocation_missing">
+                    {missing.length ? t('missingQuotes', { symbols: missing.join(', ') }) : t('allocationUnknown')}
+                </p>}
                 <div className="flex flex-col gap-2.5" aria-live="polite">
                     {policyFailed ? (
                         <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="policy_failed">
@@ -523,13 +530,15 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             {guide?.reinvestmentConflict ? t('reinvestmentConflict') : t('budgetFailed')}
                             <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
                         </div>
-                    ) : !guide || !cyc || choosing || (policy === undefined && M > 0 && P > 0) ? (
+                    ) : !guide || !cyc || choosing || (basket.length > 1 && allocation === undefined && !picked) || (policy === undefined && M > 0 && P > 0) ? (
                         <div className="card h-24 animate-pulse" aria-busy="true" />
                     ) : guide?.noPortfolio ? (
                         <div className="card flex flex-col gap-1.5 p-4 text-[14px]" data-guard="no_portfolio">
                             <p>{t('noEtfPortfolio')}</p>
                             <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
                         </div>
+                    ) : needsPick ? (
+                        <p className="card p-4 text-sm" data-guard="pick_symbol">{t('pickManually')}</p>
                     ) : gate?.kind === 'import_stale' ? staleImport : budget?.unavailable ? (
                         <div className="card space-y-2 p-4 text-sm" role="alert" data-guard="rollover_unavailable">
                             <p>{t('rolloverUnavailable')}</p>
@@ -667,7 +676,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={t('whichEtf')}>
                     {[...basket, ...st.recent.filter((s) => !basket.includes(s))].map((s) => (
-                        <button key={s} type="button" role="radio" aria-checked={s === sym} className={cn('btn btn-ghost mono h-8', s === sym && 'is-on')} onClick={() => { picked.current = true; update({ sym: s }); }}>{s}</button>
+                        <button key={s} type="button" role="radio" aria-checked={s === sym} className={cn('btn btn-ghost mono h-8', s === sym && 'is-on')} onClick={() => { setPicked(true); update({ sym: s }); }}>{s}</button>
                     ))}
                     <input className="mono h-8 w-24 rounded-md border border-input bg-transparent px-2 uppercase" placeholder={t('symbolPlaceholder')} maxLength={10} value={symInput}
                         onChange={(e) => setSymInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); pick(symInput); } }} aria-label={t('anySymbol')} />
