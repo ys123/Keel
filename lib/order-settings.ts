@@ -1,10 +1,11 @@
 // The weekly order's settings (R12): this month's amount per cycle, account cash typed on a last buy, the ETF on the
 // card, a close typed by hand, order type and share mode before a policy exists, extra NYSE closures, recent symbols.
-// Kept on the server per user so every browser shows the same order; the browser keeps only an offline copy.
+// Kept on the server per user so every browser shows the same order.
 // Pure functions here; the actions in lib/actions/order-settings.actions.ts store them.
 import { addDays, currentCycle, cycleOfDate, dayOfWeek, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 
 export type OrderSettings = {
+    revision?: number;
     month: Record<string, string>;   // cycle key -> monthly amount, dollars as typed
     over: Record<string, string>;    // buy date -> account cash typed on the last buy
     sym: string;
@@ -27,7 +28,7 @@ function record(raw: unknown, keyOk: (k: string) => boolean): Record<string, str
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(-MAX_ENTRIES)) {
         const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
-        if (keyOk(k) && AMOUNT_RE.test(s)) out[k] = s;
+        if (keyOk(k) && AMOUNT_RE.test(s)) out[k] = s.replace(/^\.(?=\d)/, '0.').replace(/\.$/, '');
     }
     return out;
 }

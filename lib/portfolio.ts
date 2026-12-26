@@ -71,7 +71,8 @@ export async function getPortfolios(userId: string): Promise<Portfolio[]> {
 
 /** The one Portfolio with this role (etf / stock), or null: the order cards then say to set one up in Profile. */
 export async function portfolioByRole(userId: string, role: Extract<PortfolioRole, 'etf' | 'stock'>): Promise<Portfolio | null> {
-    return (await getPortfolios(userId)).find((p) => p.role === role) ?? null;
+    const matches = (await getPortfolios(userId)).filter((p) => p.role === role);
+    return matches.length === 1 ? matches[0] : null;
 }
 
 export async function portfolioById(userId: string, id: string, opts: { archived?: boolean } = {}): Promise<Portfolio | null> {

@@ -2,7 +2,7 @@ import { capOf, DEFAULT_MARKUP, ladderFor, orderFor } from '@/lib/order-calc';
 import type { BoundaryChoices } from '@/lib/boundary';
 import type { Cycle, FundingSchedule } from '@/lib/nyse-calendar';
 import type { PolicySettings } from '@/lib/policy';
-import type { OrderSettings } from '@/lib/order-settings';
+import { sanitizeOrderSettings, type OrderSettings } from '@/lib/order-settings';
 import type { Reference } from '@/lib/market/reference';
 import { parseCents } from '@/lib/ledger/money';
 import { orderBudget } from '@/lib/order-budget';
@@ -13,6 +13,7 @@ import type { OrderGuide } from '@/lib/actions/order-settings.actions';
 export function countEtf(cycle: Cycle | null, settings: OrderSettings | null, policy: PolicySettings,
     funding: FundingSchedule, choices: BoundaryChoices, symbol: string, ref: Reference | null, guide?: OrderGuide) {
     if (!cycle || !settings || guide?.failed || guide?.noPortfolio) return 0;
+    settings = sanitizeOrderSettings(settings);
     const manual = parseCents(settings.manual[symbol]);
     if (manual && ref && Math.abs(manual / ref.closeCents - 1) > .1) return 0;
     const price = manual || (ref && !ref.freshness.stale ? ref.closeCents : 0);

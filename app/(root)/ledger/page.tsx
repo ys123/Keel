@@ -253,6 +253,13 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
         <AccountSwitchProvider initial={selected?.account ?? null} ids={ledgers.map((v) => v.account)}>
         <div className="flex flex-col gap-3">
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
+            {ledgers.map(v => (
+                <div key={v.account} className="empty:hidden text-sm">
+                    {v.incompleteImport && <p role="alert" className="text-warn">{t('incompleteBatch', { name: v.portfolio.name })}</p>}
+                    {v.missingBasis?.length && <p role="alert" className="text-warn">{t('missingBasis', { name: v.portfolio.name, symbols: v.missingBasis.join(', ') })}</p>}
+                    {!!v.receivableCents && <p>{t('receivable', { name: v.portfolio.name, amount: (v.receivableCents / 100).toFixed(2) })}</p>}
+                </div>
+            ))}
             {pendingChecks > 0 && <p className="text-sm text-warn" data-pending-checks>{t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks })}</p>}
             {!single && ledgers.length > 0 && (
                 <nav className="flex items-stretch gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">

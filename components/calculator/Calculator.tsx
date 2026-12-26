@@ -22,7 +22,7 @@ import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
 import { displayDay, timeZoneLabel } from '@/lib/display-time';
-import { DEFAULT_ORDER_SETTINGS, hasUserInput, marketOpenAt, sanitizeOrderSettings, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
+import { DEFAULT_ORDER_SETTINGS, marketOpenAt, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
 import { rulesLineState } from '@/lib/rules-line';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
 import { buyInfoFor } from '@/lib/calendar/month';
@@ -38,10 +38,9 @@ import { fetchAllocation, fetchBaseRates, fetchExposure, fetchOrderQuote, fetchR
 // The weekly order card (requirements §3.6, §9 "下单卡的界面要求"). The first screen is this week's order with
 // Symbol / Quantity / Limit as copy buttons; the only number typed in is this month's amount. Everything else is
 // worked out (buy dates, markup) or fetched (the At Close price). Inputs are kept on the server per user (R12), so
-// every browser shows the same order; this browser keeps a copy for offline use and the first load migrates it.
+// every browser shows the same order.
 
 type Settings = OrderSettings;
-const KEY = 'openstock.calculator.v1';
 const DEFAULTS: Settings = DEFAULT_ORDER_SETTINGS;
 const SYM = SYMBOL_RE;
 const usd = (c: number) => `${c < 0 ? '-' : ''}$${(Math.abs(c) / 100).toFixed(2)}`;
@@ -57,14 +56,6 @@ export function moneyProblem(v: string | undefined): null | 'notPositive' | 'not
     if (/^\d{10}/.test(s)) return 'tooLarge';
     if (/\.\d{3,}$/.test(s)) return 'tooManyDecimals';
     return null;
-}
-
-function loadLocal(): Settings {
-    try {
-        return sanitizeOrderSettings(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
-    } catch {
-        return DEFAULTS;
-    }
 }
 
 // The live price for the symbol on the card (T2): Tiingo's stream, else Finnhub's /quote once a minute when the stream
@@ -116,26 +107,39 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const [symInput, setSymInput] = useState('');
     const [today, setToday] = useState<string | null>(null);
 
-    // The browser copy first (instant, offline), then the server's. With nothing on the server yet, the browser copy
-    // is migrated up once. Every change is kept locally at once and saved to the server shortly after.
-    const [synced, setSynced] = useState(false);
-    useEffect(() => {
-        const local = loadLocal();
-        setSt(local);
-        setToday(nowInNewYork().date);
-        setReady(true);
-        getOrderSettings().then((server) => {
-            if (server) setSt(server);
-            else if (hasUserInput(local)) saveOrderSettings(local).catch(() => {});
-        }).catch(() => {}).finally(() => setSynced(true));
-    }, []);
-    useEffect(() => { if (ready) try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* storage off */ } }, [st, ready]);
+    // Never seed an account with a previous browser user's budget.
+    const synced = ready;
+    const [settingsFailed, setSettingsFailed] = useState(false);
+    const revision = useRef(0);
+    const saves = useRef(Promise.resolve());
     const dirty = useRef(false);
     useEffect(() => {
-        if (!synced || !dirty.current) return;
-        const timer = setTimeout(() => { dirty.current = false; saveOrderSettings(st).catch(() => toast.error(t('saveFailed'))); }, SAVE_DELAY_MS);
+        let active = true;
+        getOrderSettings().then((server) => {
+            if (!active) return;
+            revision.current = server?.revision ?? 0;
+            setSt(server ?? DEFAULTS);
+            setToday(nowInNewYork().date);
+            setReady(true);
+        }).catch(() => { if (active) setSettingsFailed(true); });
+        return () => { active = false; };
+    }, []);
+    useEffect(() => {
+        if (!ready || !dirty.current || settingsFailed) return;
+        const timer = setTimeout(() => {
+            dirty.current = false;
+            saves.current = saves.current.then(async () => {
+                if (revision.current < 0) return;
+                const result = await saveOrderSettings({ ...st, revision: revision.current });
+                if (!result.ok) throw new Error('Settings changed');
+                revision.current++;
+            }).catch(() => {
+                revision.current = -1;
+                setSettingsFailed(true);
+            });
+        }, SAVE_DELAY_MS);
         return () => clearTimeout(timer);
-    }, [st, synced, t]);
+    }, [st, ready, settingsFailed]);
     const update = (patch: Partial<Settings>) => { dirty.current = true; setSt((s) => ({ ...s, ...patch })); };
 
     // The investment policy in force (T11) decides the order type and share mode, and the ETF basket (R7). A change
@@ -383,6 +387,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         );
     })() : null;
 
+    if (settingsFailed) return <button type="button" className="card p-4" onClick={() => window.location.reload()}>{t('settingsReload')}</button>;
     if (!ready) return <div className="card h-64 animate-pulse" aria-busy="true" />;
 
     // Test report BUG-12: min=0 on a number input is not enforced while typing; say what is wrong under the field

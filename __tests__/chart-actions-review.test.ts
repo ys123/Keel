@@ -20,6 +20,7 @@ vi.mock('@/lib/market/daily-bars', () => ({
 }));
 vi.mock('@/lib/actions/finnhub.actions', () => ({ getEarningsDates: vi.fn(async () => []) }));
 vi.mock('@/lib/market/is-fund', () => ({ isFund: vi.fn(async () => true) }));
+vi.mock('@/lib/portfolio', () => ({ getPortfolios: async () => [{ id: 'schwab' }] }));
 vi.mock('@/database/mongoose', () => ({ connectToDatabase: vi.fn(async () => ({})) }));
 const query = (rows: unknown[]) => ({ sort: () => query(rows), lean: async () => rows });
 vi.mock('@/database/models/user-pref.model', () => ({ userPrefModel: () => ({ findOne: () => ({ lean: async () => ({ withholdingRate: 0.15 }) }) }) }));

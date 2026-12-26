@@ -41,6 +41,10 @@ const PortfolioSchema = new Schema<IPortfolio>(
 );
 PortfolioSchema.index({ userId: 1, id: 1 }, { unique: true });
 
+PortfolioSchema.index({ userId: 1, role: 1 }, {
+    unique: true, partialFilterExpression: { archivedAt: null, role: { $in: ['etf', 'stock'] } },
+});
+
 const compiled: Model<IPortfolio> = (models?.Portfolio as Model<IPortfolio>) || model<IPortfolio>('Portfolio', PortfolioSchema);
 
 export function portfolioModel(db: DbHandle): Model<IPortfolio> {

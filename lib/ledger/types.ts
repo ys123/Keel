@@ -15,6 +15,7 @@ export type EntrySource = 'schwab_csv' | 'ibkr_flex' | 'manual';
 // Dates are exchange-local YYYY-MM-DD. postedDate is when the broker booked it, effectiveDate the "as of" date
 // (the same unless the CSV says "as of"); XIRR later uses effectiveDate.
 export type FillRow = {
+    unsettled?: boolean;
     kind: 'fill';
     account: LedgerAccount;
     postedDate: string;
@@ -22,6 +23,7 @@ export type FillRow = {
     symbol: string;
     qty: number;          // negative for a sell
     price: number;
+    brokerOrderId?: string;
     feesCents: number;
     reinvestment?: boolean; // explicitly dividend-funded; absent on ordinary/legacy fills
     amountCents: number;  // the cash effect, as the broker states it (negative for a buy)

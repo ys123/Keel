@@ -74,6 +74,7 @@ export function flexDate(raw: string | undefined): string {
 }
 
 const num = (raw: string | undefined) => {
+    if (!raw?.trim()) return NaN;
     const n = Number(String(raw ?? '').replace(/,/g, ''));
     return Number.isFinite(n) ? n : NaN;
 };
@@ -175,9 +176,14 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const signed = (t.buySell ?? '').toUpperCase().startsWith('SELL') ? -Math.abs(qty) : Math.abs(qty);
         const commission = num(t.ibCommission);
         const reinvestment = drip;
-        const netCash = reinvestment && !t.netCash?.trim() ? NaN : num(t.netCash);
+        const netCash = num(t.netCash);
         const feesCents = Number.isFinite(commission) ? Math.abs(cents(commission)) : 0;
         const amountCents = Number.isFinite(netCash) ? cents(netCash) : -cents(signed * price) - feesCents;
+        if (!reinvestment && (!Number.isSafeInteger(amountCents) || (signed > 0 ? amountCents >= 0 : amountCents <= 0)
+            || price <= 0 || !t.symbol?.trim() || (t.netCash?.trim() && !Number.isFinite(netCash))
+            || (!Number.isFinite(netCash) && !Number.isFinite(commission)))) {
+            return { ok: false, reason: 'not-flex', got: 'incomplete or inconsistent trade' };
+        }
         // A malformed dividend-funded execution cannot simply be dropped while importing its cash credit.
         if (reinvestment && ((t.netCash?.trim() && !Number.isFinite(netCash)) || !Number.isSafeInteger(amountCents) || amountCents >= 0)) {
             return { ok: false, reason: 'bad-reinvestment' };
@@ -186,6 +192,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             kind: 'fill', account: 'ibkr', postedDate: flexDate(t.settleDateTarget) || date, effectiveDate: date,
             symbol: String(t.symbol ?? '').trim().toUpperCase(), qty: signed, price, feesCents,
             amountCents,
+            ...(t.ibOrderID?.trim() && t.ibOrderID !== '0' ? { brokerOrderId: t.ibOrderID } : {}),
             action: signed > 0 ? 'BUY' : 'SELL', description: t.description ?? '',
             ...(reinvestment ? { reinvestment: true } : {}),
             sourceRef: `ibkr:trade:${id}`, source: 'ibkr_flex',
@@ -291,6 +298,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     const marks: Record<string, number> = {}; // R41: the statement's period-end price, checked against the stored close
     let cashSum = 0;
     let cashSeen = false;
+    let cashIncomplete = false;
     let hasSnapshot = false;
     for (const end of ends) {
         if (/<OpenPositions[\s>/]/.test(end.body)) hasSnapshot = true;
@@ -305,10 +313,11 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const usd = elements(end.body, 'CashReportCurrency').filter((c) => c.currency === 'USD');
         const row = usd.find((c) => (c.levelOfDetail ?? '').toUpperCase() === 'CURRENCY') ?? usd[0];
         const ending = row ? num(row.endingCash) : NaN;
+        if (!Number.isFinite(ending)) cashIncomplete = true;
         if (Number.isFinite(ending)) { cashSum += ending; cashSeen = true; hasSnapshot = true; }
     }
     for (const k of Object.keys(positions)) positions[k] = Math.round(positions[k] * 1e6) / 1e6;
-    const statement = asOf && hasSnapshot ? { asOf, positions, cashCents: cashSeen ? cents(cashSum) : null, marks } : null;
+    const statement = asOf && hasSnapshot ? { asOf, positions, cashCents: cashSeen && !cashIncomplete ? cents(cashSum) : null, marks } : null;
 
     return { ok: true, rows, statement, warnings, accountIds };
 }

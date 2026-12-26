@@ -30,6 +30,7 @@ const FillSchema = new Schema<IFill>({
     symbol: { type: String, required: true },
     qty: { type: Number, required: true },
     price: { type: Number, required: true },
+    brokerOrderId: String,
     feesCents: { type: Number, default: 0, validate: Number.isInteger },
     reinvestment: { type: Boolean },
 }, { timestamps: true, collection: 'ledger_fills' });
@@ -47,10 +48,14 @@ CashFlowSchema.index({ userId: 1, account: 1, postedDate: 1 });
 
 // One row per import: when, which file, and what it added. The Profile card shows the latest.
 export interface ILedgerImport {
+    state?: 'pending' | 'complete' | 'failed' | 'recovered';
+    through?: string;
     userId: string; account: LedgerAccount; source: 'schwab_csv' | 'ibkr_flex'; fileName: string; fileSha256: string;
     added: number; skipped: number; warnings: string[]; createdAt: Date;
 }
 const ImportSchema = new Schema<ILedgerImport>({
+    state: { type: String, enum: ['pending', 'complete', 'failed', 'recovered'] },
+    through: String,
     userId: { type: String, required: true, index: true },
     // Rows written before R10 have no account: they were all Schwab CSV imports (see legacyImportFilter)
     account: { type: String, match: /^[A-Za-z0-9_-]{1,32}$/ },

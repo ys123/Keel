@@ -22,11 +22,11 @@ export const capOf = (P: number, mk: number) => Math.floor(P * (1 + mk) + 1e-6);
 /** One order for C cents at reference P cents (§3.6). mMin is the whole-share tightening floor. */
 export function orderFor(C: number, P: number, mode: ShareMode, mk: number, mMin = TIGHTEN_FLOOR): Order | OrderFail {
     const cap = capOf(P, mk);
-    if (!(C > 0) || !(P > 0)) return { ok: false, reason: 'empty', cap };
+    if (!Number.isSafeInteger(C) || C < 1 || !Number.isSafeInteger(P) || P < 1 || !Number.isSafeInteger(cap) || cap < 1) return { ok: false, reason: 'empty', cap };
     if (mode === 'amt') return { ok: true, mode, cap, L: cap, amount: C, reserved: C, est: C };
     if (mode === 'frac') {
         const qh = Math.floor((C * 100) / cap + 1e-9);
-        if (qh < 100) return { ok: false, reason: 'frac', cap };
+        if (qh < 100 || !Number.isSafeInteger(qh)) return { ok: false, reason: 'frac', cap };
         return { ok: true, mode, cap, L: cap, qh, reserved: Math.ceil((qh * cap) / 100 - 1e-9), est: Math.round((qh * P) / 100) };
     }
     const nCap = Math.floor(C / cap);
@@ -58,13 +58,14 @@ export function ladderFor(C: number, P: number, mode: ShareMode, mk: number, mMi
         const Ck = cs[k];
         const L = capOf(P, offsets[k]);
         let o: Order | null = null;
-        if (mode === 'amt') o = Ck > 0 ? { ok: true, mode, L, cap: L, amount: Ck, reserved: Ck, est: Ck } : null;
+        if (!Number.isSafeInteger(L) || L < 1) o = null;
+        else if (mode === 'amt') o = Ck > 0 ? { ok: true, mode, L, cap: L, amount: Ck, reserved: Ck, est: Ck } : null;
         else if (mode === 'frac') {
             const qh = Math.floor((Ck * 100) / L + 1e-9);
-            o = qh >= 100 ? { ok: true, mode, L, cap: L, qh, reserved: Math.ceil((qh * L) / 100 - 1e-9), est: Math.round((qh * L) / 100) } : null;
+            o = qh >= 100 && Number.isSafeInteger(qh) ? { ok: true, mode, L, cap: L, qh, reserved: Math.ceil((qh * L) / 100 - 1e-9), est: Math.round((qh * L) / 100) } : null;
         } else {
             const n = Math.floor(Ck / L);
-            o = n >= 1 ? { ok: true, mode, L, cap: L, n, nCap: n, tight: false, reserved: n * L, est: n * L } : null;
+            o = n >= 1 && Number.isSafeInteger(n) ? { ok: true, mode, L, cap: L, n, nCap: n, tight: false, reserved: n * L, est: n * L } : null;
         }
         if (o) legs.unshift({ ...o, leg: (k + 1) as 2 | 3, offset: offsets[k], C: Ck, merged: merged[k] });
         else { cs[k - 1] += Ck; merged[k - 1] = [...merged[k - 1], (k + 1) as 2 | 3, ...merged[k]].sort() as (2 | 3)[]; }

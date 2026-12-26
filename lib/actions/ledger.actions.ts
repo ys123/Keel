@@ -8,6 +8,7 @@ import {
 } from '@/database/models/ledger.model';
 import { requireUserId, requireUserIdForRead } from '@/lib/better-auth/auth';
 import { parseSchwabCsv, type ActionRules } from '@/lib/ledger/schwab-csv';
+import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { deriveHoldings, type Holdings, type ReconcileResult } from '@/lib/ledger/derive';
 import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
 import { markGaps, reconcileAt, reconcileHistory, reconciledThisMonth, HISTORY_ROWS, type HistoryRow, type MarkGap, type StatementRecord } from '@/lib/ledger/reconcile-history';
@@ -33,6 +34,9 @@ export type LedgerView = {
     portfolio: Portfolio;
     holdings: Holdings;
     entries: LedgerEntry[];               // current snapshot, newest first
+    incompleteImport?: boolean;
+    missingBasis?: string[];
+    receivableCents?: number;
     pendingEntries?: LedgerEntry[];        // still visible in history and export
     lastImport: { at: string; fileName: string; added: number; skipped: number; warnings: string[] } | null;
     statement: { asOf: string; positions: Record<string, number>; cashCents: number; createdAt: string } | null;
@@ -55,7 +59,10 @@ async function loadEntries(userId: string, account: LedgerAccount) {
         fillModel(db).find({ userId, account }).lean(),
         cashFlowModel(db).find({ userId, account }).lean(),
     ]);
-    return { db, fills, flows };
+    const blocked = await ledgerImportModel(db).find({ userId, account, state: { $in: ['pending', 'failed'] } }, { _id: 1 }).lean();
+    const ids = new Set(blocked.map(row => String(row._id)));
+    const visible = (row: { importId?: string }) => !row.importId || !ids.has(row.importId);
+    return { db, fills: fills.filter(visible), flows: flows.filter(visible), incompleteImport: ids.size > 0 };
 }
 
 /** R60: the user's Portfolio by id (archived ones too, so their records can still be read), else the ETF one, else the first. */
@@ -82,11 +89,11 @@ export async function getLedgers(): Promise<LedgerView[]> {
 
 async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerView> {
     const account = portfolio.id;
-    const { db, fills, flows } = await loadEntries(userId, account);
+    const { db, fills, flows, incompleteImport } = await loadEntries(userId, account);
     // Imports saved before R10 carry no account: they were all Schwab CSV files (the migrated ETF Portfolio's)
     const importFilter = { userId, ...legacyImportFilter(account) };
     const [lastImport, statements, rules] = await Promise.all([
-        ledgerImportModel(db).findOne(importFilter).sort({ createdAt: -1 }).lean(),
+        ledgerImportModel(db).findOne({ ...importFilter, state: { $nin: ['pending', 'failed', 'recovered'] } }).sort({ createdAt: -1 }).lean(),
         ledgerStatementModel(db).find({ userId, account }).sort({ asOf: -1, createdAt: -1 }).limit(HISTORY_ROWS).lean(),
         actionRuleModel(db).find({ userId, action: portfolio.source === 'ibkr_flex' ? /^ibkr:/ : { $not: /^ibkr:/ } }).sort({ action: 1 }).lean(),
     ]);
@@ -106,10 +113,23 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
     const current: LedgerEntry[] = [];
     const pendingEntries: LedgerEntry[] = [];
     for (const row of entries) {
-        const pending = row.effectiveDate > today || (row.amountCents > 0 && row.postedDate > today);
+        const unposted = row.amountCents > 0 && row.postedDate > today;
+        const pending = row.effectiveDate > today || (unposted && row.kind === 'cash_flow');
+        if (!pending && unposted && row.kind === 'fill') row.unsettled = true;
         (pending ? pendingEntries : current).push(row);
     }
     const holdings = deriveHoldings(current);
+    const receivableCents = current.reduce((n, r) => n + (r.kind === 'fill' && r.unsettled ? r.amountCents : 0), 0);
+    const quantities = new Map<string, number>();
+    const missing = new Set<string>();
+    for (const row of [...current].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) ||
+        (b.kind === 'fill' ? b.qty : 0) - (a.kind === 'fill' ? a.qty : 0))) {
+        if (row.kind !== 'fill') continue;
+        const qty = (quantities.get(row.symbol) ?? 0) + row.qty;
+        if (qty < -1e-8) missing.add(row.symbol);
+        quantities.set(row.symbol, qty);
+    }
+    const missingBasis = [...missing];
     const records: StatementRecord[] = statements.map((s) => ({
         asOf: s.asOf,
         createdAt: new Date(s.createdAt).toISOString(),
@@ -128,11 +148,14 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
             if (bar?.close) closes[symbol] = bar.close;
         }));
     }
-    const reconcile = stmt ? reconcileAt(entries, stmt) : null;
+    const reconcile = stmt && !incompleteImport ? reconcileAt(entries, stmt) : null;
     return {
         account,
         portfolio,
         holdings,
+        ...(incompleteImport && { incompleteImport }),
+        ...(missingBasis.length && { missingBasis }),
+        ...(receivableCents && { receivableCents }),
         entries: current,
         ...(pendingEntries.length ? { pendingEntries } : {}),
         lastImport: lastImport && {
@@ -250,9 +273,19 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
         return { ok: false, error: 'invalid' };
     }
     const amountCents = -Math.round(qty * price * 100) - Math.abs(feesCents);
-    if (!Number.isSafeInteger(amountCents) || (input.reinvestment && amountCents >= 0)) return { ok: false, error: 'invalid' };
+    if (!Number.isSafeInteger(amountCents) || (qty > 0 ? amountCents >= 0 : amountCents <= 0)) return { ok: false, error: 'invalid' };
     const target = await writeTarget(userId, input?.account);
     if (!target) return { ok: false, error: 'noPortfolio' };
+    if (qty < 0) {
+        const rows = await fillModel(await connectToDatabase()).find({ userId, account: target.id, symbol }, { effectiveDate: 1, qty: 1 }).lean();
+        const byDay = new Map<string, number>([[input.date, qty]]);
+        for (const r of rows) byDay.set(r.effectiveDate, (byDay.get(r.effectiveDate) ?? 0) + r.qty);
+        let held = 0;
+        for (const date of [...byDay.keys()].sort()) {
+            held += byDay.get(date)!;
+            if (held < -1e-8) return { ok: false, error: 'invalid' };
+        }
+    }
     await fillModel(await connectToDatabase()).create({
         userId, account: target.id, postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
         feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '', ...(input.reinvestment ? { reinvestment: true } : {}),
@@ -288,6 +321,7 @@ export async function deleteManualEntry(kind: 'fill' | 'cash_flow', id: string):
     const db = await connectToDatabase();
     const m = kind === 'fill' ? fillModel(db) : cashFlowModel(db);
     const res = await (m as ReturnType<typeof fillModel>).deleteOne({ _id: id, userId, source: 'manual' });
+    if (res.deletedCount && kind === 'fill') await behaviorEventModel(db).deleteMany({ userId, type: 'off_plan_fill', ref: id.toLowerCase() });
     if (!res.deletedCount) return { ok: false, error: 'notFound' };
     revalidate();
     return { ok: true };
@@ -302,7 +336,7 @@ export async function saveStatement(input: StatementInput): Promise<{ ok: true }
     const positions = (Array.isArray(input?.positions) ? input.positions : [])
         .map((p) => ({ symbol: String(p?.symbol ?? '').trim().toUpperCase(), qty: Number(String(p?.qty ?? '').trim()) }))
         .filter((p) => p.symbol || String(p.qty) !== '0');
-    if (!DATE.test(input?.asOf ?? '') || cashCents === null || positions.length > 50
+    if (!validManualDate(input?.asOf) || new Set(positions.map(p => p.symbol)).size !== positions.length || cashCents === null || positions.length > 50
         || positions.some((p) => !SYMBOL.test(p.symbol) || !Number.isFinite(p.qty) || p.qty < 0)) {
         return { ok: false, error: 'invalid' };
     }

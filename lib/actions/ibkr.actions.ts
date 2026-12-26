@@ -12,7 +12,7 @@ import { auth, requireUserId, requireUserIdForRead } from '@/lib/better-auth/aut
 import { isRateLimited } from '@/lib/rate-limit';
 import { encryptSecret, hasMasterKey, KEY_VERSION, secretAad } from '@/lib/secrets/crypto';
 import { sendFlexRequest, type FlexError } from '@/lib/ibkr/flex';
-import { IBKR_SECRET_PURPOSE, readIbkrCredentials, runIbkrSync, type IbkrSyncResult } from '@/lib/ibkr/sync';
+import { IBKR_SECRET_PURPOSE, ibkrPortfolioId, readIbkrCredentials, runIbkrSync, type IbkrSyncResult } from '@/lib/ibkr/sync';
 import { QUERY_ID_RE, TOKEN_RE, tokenState, type TokenState } from '@/lib/ibkr/token';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { recentAudit, recordAudit, type AuditRow } from '@/lib/audit';
@@ -122,10 +122,11 @@ export async function saveIbkrConnection(input: { token: string; queryId: string
             const res = await Conn.updateOne({ userId }, { $set: { queryId, expiresOn } });
             if (!res.matchedCount) return { ok: false, error: 'bad-token' };
         } else {
+            const portfolioId = await ibkrPortfolioId(userId);
             const encrypted = encryptSecret(token, secretAad(userId, IBKR_SECRET_PURPOSE));
             const res = await Conn.updateOne(
                 { userId },
-                { $set: { ...encrypted, keyVersion: KEY_VERSION, last4: token.slice(-4), queryId, expiresOn }, $setOnInsert: { paused: [] } },
+                { $set: { ...encrypted, keyVersion: KEY_VERSION, last4: token.slice(-4), queryId, expiresOn }, $setOnInsert: { paused: [], ...(portfolioId && { portfolioId }) } },
                 { upsert: true },
             );
             if (!res.upsertedCount) op = 'replace';

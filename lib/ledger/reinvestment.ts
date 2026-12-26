@@ -19,8 +19,8 @@ export const isReinvestment = (f: ReinvestmentTag): boolean => f.reinvestment ==
 /** Ledger cash flows that may fund this cycle's DCA. Tax adjustments are signed; withdrawals and other cash debits
  * conservatively reduce the pool. Other positive credits, sales and fresh deposits must not inflate it.
  * The caller supplies the broker's posted date (actual cash received), not an estimated ex-date. */
-export function dividendCashCredit(f: { type: string; symbol?: string; action?: string; amountCents: number }): number {
+export function dividendCashCredit(f: { type: string; symbol?: string; action?: string; amountCents: number }, mode: 'dca' | 'drip' = 'drip'): number {
     if (f.type === 'distribution') return f.amountCents;
-    if (f.amountCents < 0) return f.amountCents;
+    if (mode === 'dca' && f.amountCents < 0) return f.amountCents;
     return f.type === 'other' && !!f.symbol && /\bNRA\b|withholding|foreign tax/i.test(f.action ?? '') ? f.amountCents : 0;
 }

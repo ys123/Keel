@@ -65,9 +65,12 @@ export async function readReviewFills(userId: string): Promise<CycleFill[]> {
 /** /performance → "Each cycle" (R36). */
 export async function getCycleReview(): Promise<CycleReview> {
     const userId = await requireUserIdForRead();
-    const [fills, schedule, entries] = await Promise.all([readReviewFills(userId), readPlanSchedule(userId), readAnnualEntries(userId)]);
+    const [allFills, schedule, allEntries, active] = await Promise.all([readReviewFills(userId), readPlanSchedule(userId), readAnnualEntries(userId), getPortfolios(userId)]);
+    const ids = new Set(active.map(p => p.id));
+    const fills = allFills.filter(f => ids.has(f.account));
+    const entries = allEntries.filter(e => ids.has(e.account));
     const today = nowInNewYork().date;
-    const buys = fills.filter((f) => f.qty > 0 && !f.reinvestment);
+    const buys = fills.filter((f) => f.qty > 0 && f.amountCents < 0 && !f.reinvestment);
     const symbols = [...new Set(buys.map((f) => f.symbol))];
     const from = buys.reduce((m, f) => (f.date < m ? f.date : m), today);
     // slack before the first fill: its cycle's d1 can be up to a month earlier
@@ -109,7 +112,8 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
     const [withholding, rows, flows] = await Promise.all([
         readWithholding(userId),
         marketDailyBarModel(db).find({ symbol: { $in: symbols }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, high: 1, low: 1, close: 1, divCash: 1, splitFactor: 1 }).sort({ date: 1 }).lean(),
-        cashFlowModel(db).find({ userId, symbol: { $in: symbols } }, { symbol: 1, effectiveDate: 1, amountCents: 1, action: 1, type: 1 }).lean(),
+        cashFlowModel(db).find({ userId, account: { $in: (await getPortfolios(userId)).map(p => p.id) }, symbol: { $in: symbols },
+            effectiveDate: { $lte: nowInNewYork().date }, postedDate: { $lte: nowInNewYork().date } }, { symbol: 1, postedDate: 1, effectiveDate: 1, amountCents: 1, action: 1, type: 1 }).lean(),
     ]);
     const total = basket.reduce((s, b) => s + b.weight, 0);
     const perSymbol = basket.map((b) => {
@@ -117,8 +121,8 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
         const bars: SeriesBar[] = rows.filter((r) => r.symbol === symbol)
             .map((r) => ({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close, divCash: r.divCash || 0, splitFactor: r.splitFactor || 1 }));
         const mine: WithholdingFlow[] = flows.filter((c) => c.symbol?.toUpperCase() === symbol).flatMap((c): WithholdingFlow[] =>
-            c.type === 'distribution' ? [{ date: c.effectiveDate, amountCents: c.amountCents, kind: 'distribution' }]
-                : isWithholding(c.action ?? '') ? [{ date: c.effectiveDate, amountCents: c.amountCents, kind: 'withholding' }] : []);
+            c.type === 'distribution' ? [{ date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, kind: 'distribution' }]
+                : isWithholding(c.action ?? '') ? [{ date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, kind: 'withholding' }] : []);
         const points = buildSeries(bars, withholding, keepByExDate(keptPayments(mine), bars).keep);
         const r = new Map<string, number>();
         for (let i = 1; i < points.length; i++) r.set(points[i].date, points[i].trPost / points[i - 1].trPost - 1);
@@ -139,11 +143,13 @@ export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEnt
     const db = await connectToDatabase();
     const [fills, flows] = await Promise.all([
         fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, note: 1, reinvestment: 1 }).lean(),
-        cashFlowModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
+        cashFlowModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date },
+            $or: [{ amountCents: { $lte: 0 } }, { postedDate: { $lte: nowInNewYork().date } }, { postedDate: { $exists: false } }],
+        }, { account: 1, symbol: 1, postedDate: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
     ]);
     return [
         ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, note: f.note, reinvestment: f.reinvestment })),
-        ...flows.map((c) => ({ account: c.account as LedgerAccount, kind: 'cash_flow' as const, date: c.effectiveDate, amountCents: c.amountCents, symbol: (c.symbol ?? '').toUpperCase(), type: c.type, action: c.action })),
+        ...flows.map((c) => ({ account: c.account as LedgerAccount, kind: 'cash_flow' as const, date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, symbol: (c.symbol ?? '').toUpperCase(), type: c.type, action: c.action })),
     ];
 });
 
@@ -247,7 +253,7 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const userId = await requireUserIdForRead();
     const db = await connectToDatabase();
     const [raw, schedule, settings, versions, creds] = await Promise.all([
-        fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
+        fillModel(db).find({ userId, effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, amountCents: { $lt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
         readPlanSchedule(userId),
         readOrderSettings(userId),
         readPolicyVersions(userId).catch(() => []),

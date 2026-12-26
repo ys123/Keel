@@ -106,7 +106,7 @@ describe('R65 rows without Finnhub (B213)', () => {
     it('enrichRows keeps stored values the feed does not have', () => {
         const base = [{ symbol: 'A', name: 'Alpha', price: 10, change: 0, changePercent: 0, quoteTime: 0, closeDate: '2026-12-11', currency: 'USD' }];
         expect(enrichRows(base, [{ symbol: 'A', price: 0, name: 'A' }])).toEqual(base);
-        expect(enrichRows(base, [{ symbol: 'A', price: 11, change: 1, changePercent: 10, quoteTime: 5 }])[0]).toMatchObject({ price: 11, closeDate: undefined, name: 'Alpha' });
+        expect(enrichRows(base, [{ symbol: 'A', price: 11, change: 1, changePercent: 10, quoteTime: Date.parse("2026-12-14T15:00Z") / 1000 }])[0]).toMatchObject({ price: 11, closeDate: undefined, name: 'Alpha' });
     });
 });
 
@@ -115,7 +115,7 @@ describe('R65 named lists take the stream (B214)', () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [] })));
         await render(<WatchlistTable variant="list" listId="a1" listName="T" initialRows={[{ symbol: 'QQQI', name: 'NEOS', price: 52, change: 0, changePercent: 0, quoteTime: 0, closeDate: '2026-12-11', currency: 'USD' }]} />);
         expect(FakeSource.last?.url).toContain('symbols=QQQI');
-        await act(async () => { FakeSource.last!.emit('quotes', { QQQI: { c: 53.25, pc: 52, t: 1765900000 } }); });
+        await act(async () => { FakeSource.last!.emit('quotes', { QQQI: { c: 53.25, pc: 52, t: Date.parse("2026-12-14T15:00Z") / 1000 } }); });
         expect(host.querySelector('[data-price-cell]')!.textContent).toContain('53.25');
         expect(host.querySelector('[data-price-cell]')!.textContent).not.toContain('收盘');
     });

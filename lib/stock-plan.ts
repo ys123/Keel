@@ -66,7 +66,7 @@ export function buyDayOfWeek(monday: string, closed: ReadonlySet<string> = new S
     return null;
 }
 
-export type PlanFill = { date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
+export type PlanFill = { brokerOrderId?: string; date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
 export type HoldingEvent = { type: EventType; date: string; quote: string; url: string };
 
 export type StockStatus =
@@ -91,6 +91,7 @@ export function investedCost(fills: readonly PlanFill[]): number {
     let shares = 0;
     let cost = 0;
     for (const f of [...fills].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+        if (f.amountCents === 0) { shares += f.qty; continue; }
         if (f.qty > 0) { shares += f.qty; cost += -f.amountCents; }
         else if (f.qty < 0 && shares > 0) {
             const sold = Math.min(shares, -f.qty);
@@ -124,8 +125,11 @@ export function stockStatus(input: {
     const missing = [...(plan ? [] : ['plan' as const]), ...(hasReason ? [] : ['reason' as const])];
     if (!plan || missing.length) return { kind: 'needsSetup', missing };
     const start = weekStart(plan.startWeek);
-    const buys = fills.filter((f) => f.qty > 0 && !f.reinvestment && f.date >= start);
-    if (buys.length >= plan.totalBuys) return { kind: 'done', count: buys.length };
+    const buys = fills.filter((f) => f.qty > 0 && f.amountCents < 0 && !f.reinvestment && f.date >= start);
+    // A broker may split one order across executions. Without an order ID,
+    // count one purchase per trade date, while investedCost uses every leg.
+    const count = new Set(buys.map(f => f.brokerOrderId ? 'order:' + f.brokerOrderId : 'day:' + f.date)).size;
+    if (count >= plan.totalBuys) return { kind: 'done', count: count };
     const invested = investedCost(fills);
     const capCents = positionCapCents(plan);
     const amount = perBuyCents(plan, invested);
@@ -137,7 +141,7 @@ export function stockStatus(input: {
     const boughtThisWeek = buys.some((f) => weekStart(f.date) === monday);
     let day = boughtThisWeek ? null : buyDayOfWeek(monday, closed, monday === weekStart(today) ? today : undefined);
     if (!day) { monday = addDays(monday, 7); day = buyDayOfWeek(monday, closed); }
-    const order = (d: string) => ({ buyDate: d, index: buys.length + 1, count: plan.totalBuys, amountCents: amount });
+    const order = (d: string) => ({ buyDate: d, index: count + 1, count: plan.totalBuys, amountCents: amount });
 
     const held = holdingIn(events, monday);
     if (held.length) {

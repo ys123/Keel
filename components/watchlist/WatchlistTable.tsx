@@ -1,5 +1,7 @@
 "use client";
 
+import { nowInNewYork } from '@/lib/nyse-calendar';
+import { sessionClose } from '@/lib/chart/intraday';
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, Search, Star } from "lucide-react";
@@ -25,6 +27,14 @@ type Row = WatchlistRow;
 const SUGGESTIONS = ['AAPL', 'NVDA', 'MSFT', 'TSLA', 'AMZN'];
 
 /** Quotes, names, logos and market caps laid over the database rows (R65). A name from the feed that is just the ticker never replaces a stored one. */
+function newerQuote(row: Row, time?: number) {
+    if (!time || !Number.isFinite(time)) return !row.closeDate && !row.quoteTime;
+    if (time < (row.quoteTime ?? 0)) return false;
+    if (!row.closeDate) return true;
+    const ny = nowInNewYork(new Date(time * 1000));
+    return ny.date > row.closeDate || (ny.date === row.closeDate && ny.minutes >= sessionClose(row.closeDate));
+}
+
 export function enrichRows(base: Row[], fetched: Partial<Row>[]): Row[] {
     const by = new Map(fetched.filter((r) => r.symbol).map((r) => [r.symbol!, r]));
     return base.map((r) => {
@@ -32,7 +42,7 @@ export function enrichRows(base: Row[], fetched: Partial<Row>[]): Row[] {
         if (!f) return r;
         return {
             ...r,
-            ...(f.price ? { price: f.price, change: f.change ?? 0, changePercent: f.changePercent ?? 0, quoteTime: f.quoteTime ?? 0, closeDate: undefined } : {}),
+            ...(f.price && newerQuote(r, f.quoteTime) ? { price: f.price, change: f.change ?? 0, changePercent: f.changePercent ?? 0, quoteTime: f.quoteTime ?? 0, closeDate: undefined } : {}),
             ...(f.name && f.name !== r.symbol ? { name: f.name } : {}),
             ...(f.logo ? { logo: f.logo } : {}),
             ...(f.marketCap ? { marketCap: f.marketCap } : {}),
@@ -78,7 +88,7 @@ export default function WatchlistTable(props: { initialRows: Row[]; dividends?: 
 
     const rows = enrichRows(baseRows, fetched).map((r) => {
         const q = live[r.symbol];
-        return q?.c ? { ...r, price: q.c, change: q.d ?? r.change, changePercent: q.dp ?? r.changePercent, quoteTime: q.t ?? r.quoteTime, closeDate: undefined } : r;
+        return q?.c && newerQuote(r, q.t) ? { ...r, price: q.c, change: q.d ?? r.change, changePercent: q.dp ?? r.changePercent, quoteTime: q.t ?? r.quoteTime, closeDate: undefined } : r;
     });
     // R64: the page header's label says where these prices come from and how old the newest one is
     const newest = rows.reduce((m, r) => Math.max(m, r.quoteTime ?? 0), 0);
