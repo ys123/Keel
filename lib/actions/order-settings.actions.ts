@@ -20,7 +20,7 @@ import { buyWeekEnd } from '@/lib/calendar/month';
 import { cycleOfDate, cycleStart, nowInNewYork, shiftMonth, type FundingSchedule } from '@/lib/nyse-calendar';
 import { prefillAmount, sanitizeOrderSettings, SYMBOL_RE, weekBuyDate, type OrderSettings, type Prefill } from '@/lib/order-settings';
 import { portfolioByRole } from '@/lib/portfolio';
-import { legacyImportFilter, type PortfolioSource } from '@/lib/portfolio-rules';
+import { legacyImportFilter, MIGRATED_ETF_ID, type PortfolioSource } from '@/lib/portfolio-rules';
 
 export async function getOrderSettings(): Promise<OrderSettings | null> {
     const userId = await requireUserIdForRead();
@@ -74,6 +74,7 @@ export type OrderGuide = {
     cashReserveCents?: number;
     opening?: OpeningCash;
     reinvestmentConflict?: boolean;
+    reconciliationConflict?: boolean;
     next?: string;
     failed?: boolean;
 };
@@ -132,15 +133,16 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const needsImport = source !== 'manual';
         const [lastImportRow, balance, debits, marks, credits, conflict] = await Promise.all([
             needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source, state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' } }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean() : Promise.resolve(null),
-            accountCash(db, userId, account, today, mode !== 'off' && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
+            accountCash(db, userId, account, today, (mode !== 'off' || etf.reinvestmentMode === 'drip') && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
             fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
                 { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
-            behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lte: cyc?.next ?? today } },
+            behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lt: (cyc?.next ?? today) + '~' } },
                 { ref: 1, data: 1, _id: 0 }).lean(),
             etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' ? readDividendCredits(db, userId, account, from, today, etf.reinvestmentMode) : Promise.resolve([]),
             cashFlowModel(db).exists({ userId, account, $or: [{ action: SCHWAB_REINVEST_SHARES }, { action: SCHWAB_REINVEST_DIVIDEND, type: { $ne: 'distribution' } }] }),
         ]);
         if (conflict) return { ...empty, failed: true, reinvestmentConflict: true };
+        if (balance.unreconciled) return { ...empty, account, failed: true, reconciliationConflict: true };
         const { cash, opening } = balance;
         if ((cash !== null && !Number.isSafeInteger(cash)) || debits.some(f => !Number.isSafeInteger(f.amountCents)) || credits.some(c => !Number.isSafeInteger(c.amount))) {
             return { ...empty, failed: true };
@@ -150,8 +152,8 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
             buys: debits.filter(f => !f.reinvestment).map(f => ({ date: f.effectiveDate, symbol: f.symbol, spent: -f.amountCents })),
             reinvestments: debits.filter(f => f.reinvestment).map(f => ({ date: f.effectiveDate, spent: -f.amountCents })),
             dividendCredits: credits,
-            placed: marks.filter(m => !m.data?.account || m.data.account === account).map(m => ({
-                date: m.ref!, symbol: String(m.data?.symbol ?? ''), ladder: m.data?.ladder === true,
+            placed: marks.filter(m => (m.data?.account ?? MIGRATED_ETF_ID) === account).map(m => ({
+                date: m.ref!.slice(0, 10), symbol: String(m.data?.symbol ?? ''), ladder: m.data?.ladder === true,
                 carry: typeof m.data?.carry === 'number' && m.data.carry > 0 ? m.data.carry : 0,
             })),
         };
@@ -184,7 +186,7 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     if (date !== guideWindow(today, closed, funding, choices).buyDate) return { ok: false };
     const db = await connectToDatabase();
     const guide = await getOrderGuide(symbol);
-    if (guide.failed) return { ok: false };
+    if (guide.failed || guide.account !== etf.id) return { ok: false };
     if (carry > 0) {
         // A client cannot arbitrarily increase the new cycle's budget with a carry credit.
         const boundary = boundaryOf(date, closed, funding);
@@ -200,8 +202,11 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
             reinvestments: rows.filter(f => f.reinvestment).map(f => ({ date: f.effectiveDate, spent: -f.amountCents })) }, prev.dates[0], boundary.last) : 0;
         if (!Number.isSafeInteger(spent) || !Number.isSafeInteger(credit) || carry > principal + credit - spent) return { ok: false };
     }
+    // Legacy rows use the bare date. Keep them readable without mutating
+    // an old owner's mark after the ETF role moves to another portfolio.
+    if (guide.activity?.placed.some(p => p.date === date)) return { ok: true };
     await behaviorEventModel(db).updateOne(
-        { userId, type: 'order_placed', ref: date },
+        { userId, type: 'order_placed', ref: date + ':' + etf.id },
         { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol } } },
         { upsert: true },
     );

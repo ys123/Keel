@@ -4,6 +4,8 @@
 // Source: Tiingo's IEX stream first. When it has been silent for more than two minutes during regular hours, the
 // card asks Finnhub's /quote for its one symbol every 60 seconds instead, and says so.
 
+import { sessionClose } from '@/lib/chart/intraday';
+
 export const STREAM_SILENCE_MS = 2 * 60_000;
 export const FINNHUB_POLL_MS = 60_000;
 
@@ -26,5 +28,6 @@ export function shouldPollFinnhub(opts: { now: number; mountedAt: number; lastSt
     return opts.now - since > STREAM_SILENCE_MS;
 }
 
-/** Regular NYSE hours (09:30–16:00 New York on a trading day). */
-export const isRegularHours = (minutes: number, tradingDay: boolean) => tradingDay && minutes >= 9 * 60 + 30 && minutes < 16 * 60;
+/** Use the chart's session boundary, including shortened trading days. */
+export const isRegularHours = (minutes: number, tradingDay: boolean, day?: string) =>
+    tradingDay && minutes >= 9 * 60 + 30 && minutes < (day ? sessionClose(day) : 16 * 60);

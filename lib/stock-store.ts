@@ -1,3 +1,4 @@
+import { productCents } from '@/lib/ledger/money';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { portfolioByRole, roleAccount } from '@/lib/portfolio';
@@ -53,8 +54,8 @@ async function reasonSymbols(userId: string): Promise<string[]> {
 async function stockFills(userId: string, symbol: string, today: string, accountId?: string): Promise<(PlanFill & { price: number })[]> {
     const db = await connectToDatabase();
     // R60: the stock side's account is the Portfolio with role stock (IBKR before)
-    const rows = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { brokerOrderId: 1, effectiveDate: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
-    return rows.map((r) => ({ brokerOrderId: r.brokerOrderId, date: r.effectiveDate, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
+    const rows = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: accountId ?? await roleAccount(userId, 'stock'), symbol, effectiveDate: { $lte: today } }, { brokerOrderId: 1, effectiveDate: 1, postedDate: 1, action: 1, qty: 1, amountCents: 1, price: 1, reinvestment: 1 }).lean();
+    return rows.map((r) => ({ brokerOrderId: r.brokerOrderId, date: r.effectiveDate, postedDate: r.postedDate, action: r.action, qty: r.qty, amountCents: r.amountCents, price: r.price, reinvestment: r.reinvestment }));
 }
 
 async function holdingEvents(userId: string, symbol: string, from: string): Promise<HoldingEvent[]> {
@@ -72,7 +73,7 @@ async function stockReference(symbol: string, now = new Date()): Promise<StockRe
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
     return {
-        date: daily.bars[i].date, closeCents: Math.round(daily.bars[i].close * 100), markup: stockMarkup(daily.bars, i, window),
+        date: daily.bars[i].date, closeCents: productCents(1, daily.bars[i].close), markup: stockMarkup(daily.bars, i, window),
         newListing: i + 1 < NEW_LISTING_SESSIONS, gaps: gapsFromBars(daily.bars, i, window).length, window, freshness: assessFreshness(daily.bars[i].date, now),
     };
 }

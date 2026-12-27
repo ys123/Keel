@@ -23,7 +23,7 @@ export function pickSource({ streaming, marketOpen }: { streaming: boolean; mark
 
 export function marketOpenNow(now = new Date()): boolean {
     const ny = nowInNewYork(now);
-    return isRegularHours(ny.minutes, isTradingDay(ny.date));
+    return isRegularHours(ny.minutes, isTradingDay(ny.date), ny.date);
 }
 
 type Labels = {

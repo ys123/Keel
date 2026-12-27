@@ -16,9 +16,11 @@
 // is a missed buy. Its cost = (price of the next buy of that symbol − that day's L) × planned shares, cents; positive =
 // paid more for having missed. No later buy yet: pending. Net effect = Σ savings − Σ missed cost (pending left out).
 
+import { productCents } from '@/lib/ledger/money';
+import { addDays } from '@/lib/nyse-calendar';
 import { capOf, gapsFromBars, markupFromGaps, markupWindowOn, stockMarkup } from '@/lib/order-calc';
 
-export type QualityBar = { date: string; open: number; high: number; low: number; close: number };
+export type QualityBar = { date: string; open: number; high: number; low: number; close: number; splitFactor?: number };
 export type QualityFill = { id: string; account: string; symbol: string; date: string; qty: number; price: number };
 
 export type Comparison = { vsOpenPct: number | null; vsClosePct: number | null; typical: number | null; vsTypicalPct: number | null; vsIexPct: number | null };
@@ -54,7 +56,11 @@ export function recomputedLimit(bars: readonly QualityBar[], date: string, kind:
     let i = -1;
     for (let k = bars.length - 1; k >= 0; k--) if (bars[k].date < date) { i = k; break; }
     if (i < 0) return null;
-    const P = Math.round(bars[i].close * 100);
+    // A split on the fill date changes units, not the economics of yesterday's close.
+    const factor = bars[i + 1]?.date === date ? bars[i + 1].splitFactor ?? 1 : 1;
+    if (!Number.isFinite(factor) || factor <= 0) return null;
+    const P = productCents(1, bars[i].close / factor);
+    if (P <= 0) return null;
     const window = markupWindowOn(date);
     const markup = kind === 'stock' ? stockMarkup(bars, i, window) : markupFromGaps(gapsFromBars(bars, i, window));
     return { L: capOf(P, markup), markup, P };
@@ -92,7 +98,7 @@ export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonl
             const bar = days.get(f.date) ?? null;
             const iexVwap = iex.get(f.id) ?? null;
             const lim = recomputedLimit(bars, f.date, kindOf(f.symbol));
-            const withinLimit = lim ? Math.round(f.price * 100) <= lim.L : null;
+            const withinLimit = lim ? f.price <= lim.L / 100 : null;
             const plan = isPlan(f);
             return {
                 id: f.id, account: f.account, symbol: f.symbol, date: f.date, qty: f.qty, price: f.price, iexVwap,
@@ -137,8 +143,11 @@ export type MissedInput = {
 export function missedBuys(input: MissedInput): MissedBuy[] {
     const buys = input.fills.filter((f) => f.qty > 0).sort((a, b) => a.date.localeCompare(b.date));
     const out: MissedBuy[] = [];
-    for (const date of input.dates) {
-        const end = input.weekEnd(date);
+    for (const [i, date] of input.dates.entries()) {
+        // Two unmerged cycles can buy in the same week. A fill belongs to only one window.
+        const friday = input.weekEnd(date);
+        const following = input.dates[i + 1];
+        const end = following && following <= friday ? addDays(following, -1) : friday;
         if (buys.some((f) => f.date >= date && f.date <= end)) continue;
         const after = buys.find((f) => f.date > end);
         const symbol = after?.symbol ?? input.plannedSymbol(date);
@@ -147,7 +156,14 @@ export function missedBuys(input: MissedInput): MissedBuy[] {
         const amount = lim ? input.plannedAmount(date, lim.L) : null;
         if (amount === 0) continue; // whole shares: the plan had fewer buys than dates this cycle, and not this one
         const plannedShares = lim && amount !== null ? Math.floor(amount / lim.L) : null;
-        const costCents = next && lim && plannedShares !== null ? missedCostCents(Math.round(next.price * 100), lim.L, plannedShares) : null;
+        let costCents: number | null = null;
+        if (next && lim && plannedShares !== null) {
+            const units = (input.barsBySymbol[symbol] ?? []).reduce((factor, b) =>
+                b.date > date && b.date <= next.date ? factor * (b.splitFactor ?? 1) : factor, 1);
+            if (units > 0 && Number.isFinite(units)) {
+                costCents = productCents(plannedShares, next.price * units) - plannedShares * lim.L;
+            }
+        }
         out.push({
             date, symbol, limit: lim?.L ?? null, plannedShares, next: next ? { date: next.date, price: next.price } : null, costCents,
             status: costCents !== null ? 'done' : !next ? 'pending' : 'unknown',

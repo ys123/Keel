@@ -7,7 +7,7 @@ import { decryptSecret, secretAad } from '@/lib/secrets/crypto';
 import { fetchFlexStatement, maskToken, type FlexError } from '@/lib/ibkr/flex';
 import { parseFlexXml, type IbkrRules } from '@/lib/ibkr/parse';
 import { tokenState } from '@/lib/ibkr/token';
-import { ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
+import { FlexConflict, quarantineTrade, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
@@ -15,7 +15,7 @@ import { connectionPortfolioId } from '@/lib/portfolio-rules';
 
 export const IBKR_SECRET_PURPOSE = 'ibkr_flex';
 
-export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'unknownTypes' | 'badReinvestment' | 'reinvestmentConflict' | 'noPortfolio' | 'failed';
+export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'invalidTrade' | 'unknownTypes' | 'badReinvestment' | 'reinvestmentConflict' | 'noPortfolio' | 'failed';
 export type IbkrSyncResult =
     | { ok: true; added: number; skipped: number; warnings: string[] }
     | { ok: false; error: IbkrSyncError; unknown?: { action: string; count: number; example: string }[]; got?: string };
@@ -63,6 +63,7 @@ async function record(userId: string, ok: boolean, patch: { error?: string; adde
  */
 export async function runIbkrSync(userId: string, upload?: { fileName: string; xml: string }): Promise<IbkrSyncResult> {
     let xml = upload?.xml;
+    let account: string | null = null;
     let token: string | undefined;
     if (!upload) {
         const creds = await readIbkrCredentials(userId);
@@ -86,12 +87,17 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
             (await actionRuleModel(db).find({ userId, action: /^ibkr:/ }).lean()).map((r) => [r.action, r.type as CashFlowType]),
         );
         const parsed = parseFlexXml(xml ?? '', rules);
-        const account = await ibkrPortfolioId(userId);
+        account = await ibkrPortfolioId(userId);
         if (!account) {
             await record(userId, false, { error: 'noPortfolio' });
             return { ok: false, error: 'noPortfolio' };
         }
         if (!parsed.ok) {
+            if (parsed.reason === 'invalid-trade') {
+                if (parsed.ref) await quarantineTrade(userId, account, parsed.ref, xml ?? '');
+                await record(userId, false, { error: 'invalidTrade' });
+                return { ok: false, error: 'invalidTrade' };
+            }
             if (parsed.reason === 'unknown-types') {
                 await record(userId, false, { error: 'unknownTypes', paused: parsed.unknown });
                 return { ok: false, error: 'unknownTypes', unknown: parsed.unknown };
@@ -113,6 +119,11 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
         await record(userId, true, { added, paused: [], warnings: parsed.warnings });
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {
+        if (e instanceof FlexConflict && account) {
+            await quarantineTrade(userId, account, e.ref, xml ?? '');
+            await record(userId, false, { error: 'invalidTrade' });
+            return { ok: false, error: 'invalidTrade' };
+        }
         if (e instanceof ReinvestmentImportConflict) {
             await record(userId, false, { error: 'reinvestmentConflict' });
             return { ok: false, error: 'reinvestmentConflict' };

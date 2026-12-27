@@ -26,7 +26,7 @@ import { providerEventModel } from '@/database/models/provider-event.model';
 import { fillModel } from '@/database/models/ledger.model';
 import { watchlistModel } from '@/database/models/watchlist.model';
 import { readPolicySymbols } from '@/lib/policy-store';
-import { addDays } from '@/lib/nyse-calendar';
+import { addDays, isTradingDay } from '@/lib/nyse-calendar';
 import { assessFreshness, lastCompleteSession, type Freshness } from '@/lib/market/freshness';
 import { fetchTiingoHistory, getUnstoredDailyBars, getUnstoredLongBars } from '@/lib/market/tiingo';
 import { tiingoTicker, type TiingoError } from '@/lib/tiingo';
@@ -568,7 +568,7 @@ export async function getDailyBarsResult(rawSymbol: string, sinceDate?: string, 
                 .find({ symbol, ...(sinceDate ? { date: { $gte: sinceDate } } : {}) }, { _id: 0, symbol: 0 })
                 .sort({ date: 1 })
                 .lean();
-            const bars = rows.map((r) => toBar(r as unknown as Row));
+            const bars = rows.filter((r) => isTradingDay(r.date)).map((r) => toBar(r as unknown as Row));
             const lastDate = bars.at(-1)?.date ?? (await latestStoredDate(symbol));
             if (!lastDate) return null;
             return { bars, stored: true, freshness: assessFreshness(lastDate) };

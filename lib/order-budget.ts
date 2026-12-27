@@ -19,6 +19,7 @@ export type BudgetActivity = {
 };
 
 export type BudgetLedger = {
+    failed?: boolean;
     cashCents: number | null;
     importState: ImportState;
     activity?: BudgetActivity;
@@ -137,9 +138,9 @@ export function orderBudget(input: Inputs) {
     const source = incoming?.d1 === next && isMerged(incoming, choices) ? incoming : null;
     const ledger = input.ledger;
     const enabled = rolloverMode(ledger?.rolloverMode) !== 'off';
-    const opening = enabled ? ledger?.opening : undefined;
+    const opening = ledger?.opening?.start === dates[0] ? ledger.opening : undefined;
     const reserve = enabled ? ledger?.cashReserveCents ?? 0 : 0;
-    const unavailable = enabled && (!opening || opening.start !== dates[0] || !ledger?.activity ||
+    const unavailable = !!ledger?.failed || enabled && (!opening || opening.start !== dates[0] || !ledger?.activity ||
         ledger.activity.from > dates[0] || ledger.cashCents == null || ledger.importState.state !== 'ok' ||
         !validReserve(reserve) || ![opening.principal, opening.dividends, opening.other, opening.principal + opening.dividends + opening.other]
             .every(n => Number.isSafeInteger(n) && n >= 0));
@@ -148,10 +149,15 @@ export function orderBudget(input: Inputs) {
     // Release only what has already reduced the cash balance.
     const priorDrip = opening && ledger?.reinvestmentMode === 'drip' && ledger.activity
         ? Math.max(0, opening.dividends + Math.min(0, dividendBalance(ledger.activity, dates[0], next))) : 0;
-    const pool = enabled && ledger?.cashCents != null
+    const pool = ledger?.cashCents != null && (enabled || priorDrip > 0)
         ? { ...ledger, cashCents: Math.max(0, ledger.cashCents - reserve - priorDrip) } : ledger;
-    // Prior DRIP is already excluded from the shared cash pool.
-    const oldPool = enabled && pool?.reinvestmentMode === 'drip' ? { ...pool, reinvestmentMode: 'cash' as const } : pool;
+    // A carry cannot spend a dividend just paid on d1. The current leg
+    // computes its own reserve on the balance left after the capped carry.
+    const newDrip = pool?.reinvestmentMode === 'drip' && pool.activity
+        ? dividendCredit(pool.activity, dates[0], next) : 0;
+    const oldPool = pool?.reinvestmentMode === 'drip' && pool.cashCents != null
+        ? { ...pool, cashCents: Math.max(0, pool.cashCents - newDrip),
+            reinvestmentMode: opening ? 'cash' as const : pool.reinvestmentMode } : pool;
     const previous = source ? allocate(source.lastCycle.key, source.lastCycle.dates, source.last, { ...input, ledger: oldPool }) : null;
     if (source && previous?.done && previous.plan[source.last]) previous.plan[source.last].amount = 0;
     const carry = source && previous ? previous.plan[source.last]?.amount ?? 0 : 0;

@@ -61,7 +61,8 @@ export function evaluateGate(edges: number[], tests: number): GateResult {
     let t: number | null = null;
     if (weeks >= 2 && meanEdge !== null) {
         const sd = Math.sqrt(edges.reduce((s, x) => s + (x - meanEdge) ** 2, 0) / (weeks - 1));
-        t = sd > 0 ? meanEdge / (sd / Math.sqrt(weeks)) : null;
+        // A constant series can acquire a tiny nonzero deviation from summation alone.
+        t = Number.isFinite(sd) && sd > Number.EPSILON * Math.max(1, Math.abs(meanEdge)) ? meanEdge / (sd / Math.sqrt(weeks)) : null;
     }
     const passed = weeks >= MIN_WEEKS && meanEdge !== null && meanEdge >= MIN_EDGE && t !== null && t >= tNeeded;
     return { weeks, meanEdge, t, tNeeded, passed, status: passed ? 'passed' : weeks < MIN_WEEKS ? 'collecting' : 'failing' };

@@ -12,9 +12,12 @@ export function deriveHoldings(entries: readonly Entry[]): Holdings {
     let cashCents = 0;
     for (const e of entries) {
         if (!e.unsettled) cashCents += e.amountCents;
-        if (e.kind === 'fill' && e.symbol && e.qty) positions[e.symbol] = roundQty((positions[e.symbol] ?? 0) + e.qty);
+        if (e.kind === 'fill' && e.symbol && e.qty) positions[e.symbol] = (positions[e.symbol] ?? 0) + e.qty;
     }
-    for (const s of Object.keys(positions)) if (positions[s] === 0) delete positions[s];
+    for (const s of Object.keys(positions)) {
+        positions[s] = roundQty(positions[s]);
+        if (positions[s] === 0) delete positions[s];
+    }
     return { positions, cashCents };
 }
 
