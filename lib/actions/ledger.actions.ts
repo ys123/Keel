@@ -1,5 +1,6 @@
 'use server';
 
+import { LedgerChanged, ledgerVersion, checkLedgerVersion, ledgerWrite } from '@/lib/ledger/revision';
 import { createHash } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { connectToDatabase } from '@/database/mongoose';
@@ -89,7 +90,20 @@ export async function getLedgers(): Promise<LedgerView[]> {
 }
 
 async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerView> {
+    // A dashboard refresh often overlaps a just-completed import. Retry the
+    // complete view once. Never combine rows from two attempts.
+    try {
+        return await readLedgerSnapshot(userId, portfolio);
+    } catch (error) {
+        if (!(error instanceof LedgerChanged)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return readLedgerSnapshot(userId, portfolio);
+    }
+}
+
+async function readLedgerSnapshot(userId: string, portfolio: Portfolio): Promise<LedgerView> {
     const account = portfolio.id;
+    const version = await ledgerVersion(await connectToDatabase(), userId, account);
     const { db, fills, flows, incompleteImport } = await loadEntries(userId, account);
     // Imports saved before R10 carry no account: they were all Schwab CSV files (the migrated ETF Portfolio's)
     const importFilter = { userId, ...legacyImportFilter(account) };
@@ -98,6 +112,7 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
         ledgerStatementModel(db).find({ userId, account }).sort({ asOf: -1, createdAt: -1 }).limit(HISTORY_ROWS).lean(),
         actionRuleModel(db).find({ userId, action: portfolio.source === 'ibkr_flex' ? /^ibkr:/ : { $not: /^ibkr:/ } }).sort({ action: 1 }).lean(),
     ]);
+    await checkLedgerVersion(db, userId, account, version);
     const entries: LedgerEntry[] = [
         ...fills.map((f) => ({
             id: String(f._id), kind: 'fill' as const, postedDate: f.postedDate, effectiveDate: f.effectiveDate, symbol: f.symbol,
@@ -302,11 +317,11 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
             }
         }
         if (Date.now() >= until.getTime()) return { ok: false, error: 'failed' };
-        await fillModel(db).create({
+        await ledgerWrite(db, userId, target.id, async () => fillModel(db).create({
             userId, account: target.id, postedDate: input.date, effectiveDate: input.date, symbol, qty, price,
             feesCents: Math.abs(feesCents), amountCents, action: qty > 0 ? 'Buy' : 'Sell', description: '', ...(input.reinvestment ? { reinvestment: true } : {}),
             sourceRef: manualRef(), source: 'manual', note: note || undefined,
-        });
+        }));
     } finally {
         await locks.deleteOne({ _id: key, owner });
     }
@@ -324,11 +339,13 @@ export async function addManualCashFlow(input: ManualCashFlowInput): Promise<{ o
     }
     const target = await writeTarget(userId, input?.account);
     if (!target) return { ok: false, error: 'noPortfolio' };
-    await cashFlowModel(await connectToDatabase()).create({
-        userId, account: target.id, postedDate: input.date, effectiveDate: input.date, type: input.type, symbol,
+    const db = await connectToDatabase();
+    const type = input.type;
+    await ledgerWrite(db, userId, target.id, async () => cashFlowModel(db).create({
+        userId, account: target.id, postedDate: input.date, effectiveDate: input.date, type, symbol,
         amountCents, action: '', description: '', sourceRef: manualRef(), source: 'manual',
         note: String(input?.note ?? '').trim().slice(0, 500) || undefined,
-    });
+    }));
     revalidate();
     return { ok: true };
 }
@@ -339,7 +356,11 @@ export async function deleteManualEntry(kind: 'fill' | 'cash_flow', id: string):
     if ((kind !== 'fill' && kind !== 'cash_flow') || typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) return { ok: false, error: 'notFound' };
     const db = await connectToDatabase();
     const m = kind === 'fill' ? fillModel(db) : cashFlowModel(db);
-    const res = await (m as ReturnType<typeof fillModel>).deleteOne({ _id: id, userId, source: 'manual' });
+    const filter = { _id: id, userId, source: 'manual' as const };
+    const collection = m as ReturnType<typeof fillModel>;
+    const row = await collection.findOne(filter, { account: 1 }).lean();
+    if (!row) return { ok: false, error: 'notFound' };
+    const res = await ledgerWrite(db, userId, row.account, async () => collection.deleteOne(filter));
     if (res.deletedCount && kind === 'fill') await behaviorEventModel(db).deleteMany({ userId, type: 'off_plan_fill', ref: id.toLowerCase() });
     if (!res.deletedCount) return { ok: false, error: 'notFound' };
     revalidate();
@@ -362,9 +383,10 @@ export async function saveStatement(input: StatementInput): Promise<{ ok: true }
     // R60: a typed statement is for a Portfolio whose data is not pulled (an IBKR Flex one gets its statement from IBKR)
     const target = await writeTarget(userId, input?.account);
     if (!target || target.source === 'ibkr_flex') return { ok: false, error: 'noPortfolio' };
-    await ledgerStatementModel(await connectToDatabase()).create({
+    const db = await connectToDatabase();
+    await ledgerWrite(db, userId, target.id, async () => ledgerStatementModel(db).create({
         userId, account: target.id, asOf: input.asOf, cashCents, positions: positions.filter((p) => p.qty > 0),
-    });
+    }));
     revalidate();
     return { ok: true };
 }

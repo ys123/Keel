@@ -1,3 +1,4 @@
+import { ledgerVersion, checkLedgerVersion } from '@/lib/ledger/revision';
 import 'server-only';
 import type { connectToDatabase } from '@/database/mongoose';
 import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
@@ -9,6 +10,7 @@ import type { OpeningCash } from '@/lib/ledger/rollover';
 // totals cross the server boundary. Never feed a rollover back into the ledger.
 export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
     today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean }> {
+    const version = await ledgerVersion(db, userId, account);
     type Totals = { total: number; opening: number; principal: number; income: number };
     const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
     const debit = { $lt: ['$amountCents', 0] };
@@ -66,6 +68,7 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
             positions: Object.fromEntries(statement.positions.map(p => [p.symbol, p.qty])) });
         if (!check.ok || check.cash.diff !== 0) return { cash: null, unreconciled: true };
     }
+    await checkLedgerVersion(db, userId, account, version);
     const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
     // A matched zero statement is evidence of zero cash, even before the first ledger entry.
     const cash = fills || flows || statement ? sum('total') : null;

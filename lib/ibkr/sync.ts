@@ -7,7 +7,7 @@ import { decryptSecret, secretAad } from '@/lib/secrets/crypto';
 import { fetchFlexStatement, maskToken, type FlexError } from '@/lib/ibkr/flex';
 import { parseFlexXml, type IbkrRules } from '@/lib/ibkr/parse';
 import { tokenState } from '@/lib/ibkr/token';
-import { FlexConflict, quarantineTrade, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
+import { cashReviewRef, FlexConflict, quarantineTrade, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
@@ -15,7 +15,7 @@ import { connectionPortfolioId } from '@/lib/portfolio-rules';
 
 export const IBKR_SECRET_PURPOSE = 'ibkr_flex';
 
-export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'invalidTrade' | 'unknownTypes' | 'badReinvestment' | 'reinvestmentConflict' | 'noPortfolio' | 'failed';
+export type IbkrSyncError = FlexError | 'notConnected' | 'unreadable' | 'notFlex' | 'invalidTrade' | 'invalidCash' | 'unknownTypes' | 'badReinvestment' | 'reinvestmentConflict' | 'noPortfolio' | 'failed';
 export type IbkrSyncResult =
     | { ok: true; added: number; skipped: number; warnings: string[] }
     | { ok: false; error: IbkrSyncError; unknown?: { action: string; count: number; example: string }[]; got?: string };
@@ -93,6 +93,11 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
             return { ok: false, error: 'noPortfolio' };
         }
         if (!parsed.ok) {
+            if (parsed.reason === 'invalid-cash') {
+                await quarantineTrade(userId, account, parsed.ref ?? cashReviewRef(parsed.detail), xml ?? '');
+                await record(userId, false, { error: 'invalidCash' });
+                return { ok: false, error: 'invalidCash' };
+            }
             if (parsed.reason === 'invalid-trade') {
                 if (parsed.ref) await quarantineTrade(userId, account, parsed.ref, xml ?? '');
                 await record(userId, false, { error: 'invalidTrade' });
@@ -120,7 +125,6 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
         return { ok: true, added, skipped, warnings: parsed.warnings };
     } catch (e) {
         if (e instanceof FlexConflict && account) {
-            await quarantineTrade(userId, account, e.ref, xml ?? '');
             await record(userId, false, { error: 'invalidTrade' });
             return { ok: false, error: 'invalidTrade' };
         }

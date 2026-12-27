@@ -144,7 +144,7 @@
     "timeZoneTitle": "Display time zone"
   },
   "LedgerPage": {
-    "incompleteBatch": "{name} has an incomplete import. Its rows are hidden and orders paused. Reimport the complete report for the same period, including any corrected trades.",
+    "incompleteBatch": "{name} has an incomplete import. Its rows are hidden and orders paused. Reimport the full original batch, including any corrected trades or cash entries. Do not rely on the displayed balance until recovery.",
     "missingBasis": "{name} lacks opening positions or transfer cost for {symbols}. Returns are unverified and orders paused. Import the missing history.",
     "receivable": "{name} has ${amount} in unsettled sale proceeds included in assets, unavailable for orders.",
     "metaTitle": "Ledger",
@@ -492,6 +492,7 @@
     "rule4": "Start on the first trading day after day {day} of the month, then the first trading day each week. Use fewer dates if needed to afford a share. Divide verified remaining principal by remaining buys. The final buy uses the balance, leaving whole-share change in cash.",
     "rule5": "At Close is the last complete session's close, from Tiingo daily bars. A price you type wins until you press Refresh.",
     "stale": "Market data out of date: last updated {date} (Tiingo). No limit or quantity until it updates, or type the At Close price below.",
+    "liveUnavailable": "No fresh quote. The live comparison with the limit is paused.",
     "liveFills": "Now {price} · limit {limit} · fills at today's price",
     "liveAbove": "Now {price} is {pct}% over the limit {limit}: may not fill. The limit stays as the rules set it.",
     "liveViaTiingo": "live, Tiingo",
@@ -1493,6 +1494,7 @@
       "unreadable": "The saved token can't be read: save it again",
       "notFlex": "This is not an Activity Flex Query XML",
       "unknownTypes": "Unknown Cash Transactions types: nothing imported",
+      "invalidCash": "A USD cash entry is incomplete or conflicts with a corporate action. Orders are paused. Check the transaction ID, date and amount, then import the corrected Flex report with the matching cash entry.",
       "invalidTrade": "A trade or currency conversion is incomplete or inconsistent. Check IDs, dates, quantities, prices, fees and net cash, then import the corrected report.",
       "badReinvestment": "Invalid dividend reinvestment execution: nothing imported. Check quantity, price and net cash in the Flex report.",
       "reinvestmentConflict": "An earlier import conflicts with this reinvestment. Back up and reconcile the original statement before correcting it.",
