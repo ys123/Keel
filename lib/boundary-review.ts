@@ -29,11 +29,11 @@ export async function getBoundaryReview(): Promise<BoundaryAudit> {
         lastAmount: monthlyPlan(cents(settings.month[b.lastCycle.key]), b.lastCycle.dates, 0)[b.last]?.amount ?? 0,
         d1Amount: monthlyPlan(cents(settings.month[b.d1Cycle.key]), b.d1Cycle.dates, 0)[b.d1]?.amount ?? 0,
     }));
-    const bars: Record<string, { date: string; close: number; low: number }[]> = {};
+    const bars: Record<string, { date: string; close: number; low: number; splitFactor?: number }[]> = {};
     for (const symbol of [...new Set(rows.map((r) => r.symbol))]) {
         const from = rows.find((r) => r.symbol === symbol)!.last;
         const res = await getDailyBarsResult(symbol, from, { storedOnly: true }).catch(() => null);
-        bars[symbol] = (res?.bars ?? []).map((b) => ({ date: b.date, close: b.close, low: b.low }));
+        bars[symbol] = (res?.bars ?? []).map((b) => ({ date: b.date, close: b.close, low: b.low, splitFactor: b.splitFactor }));
     }
     return auditBoundaryWeeks(rows, bars);
 }

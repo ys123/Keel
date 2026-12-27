@@ -7,7 +7,9 @@ import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
 import { getBaseRates } from '@/lib/market/base-rates';
 import { REFERENCE_SYMBOL } from '@/lib/base-rates';
-import { addDays, nowInNewYork } from '@/lib/nyse-calendar';
+import { boundaryOf, withMerges } from '@/lib/boundary';
+import { readBoundaryChoices } from '@/lib/boundary-store';
+import { addDays, isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { planBuyDates } from '@/lib/plan-dates';
 import { readOrderSettings } from '@/lib/order-settings-store';
@@ -53,7 +55,7 @@ export async function readStoredBars(symbols: readonly string[], from: string): 
         .find({ symbol: { $in: [...symbols] }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, close: 1, splitFactor: 1 })
         .sort({ date: 1 }).lean();
     const out: Record<string, CycleBar[]> = {};
-    for (const r of rows) (out[r.symbol] ??= []).push({ date: r.date, open: r.open, close: r.close, splitFactor: r.splitFactor });
+    for (const r of rows) if (isTradingDay(r.date)) (out[r.symbol] ??= []).push({ date: r.date, open: r.open, close: r.close, splitFactor: r.splitFactor });
     return out;
 }
 
@@ -119,7 +121,7 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
     const total = basket.reduce((s, b) => s + b.weight, 0);
     const perSymbol = basket.map((b) => {
         const symbol = b.symbol.toUpperCase();
-        const bars: SeriesBar[] = rows.filter((r) => r.symbol === symbol)
+        const bars: SeriesBar[] = rows.filter((r) => r.symbol === symbol && isTradingDay(r.date))
             .map((r) => ({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close, divCash: r.divCash || 0, splitFactor: r.splitFactor || 1 }));
         const mine: WithholdingFlow[] = flows.filter((c) => c.symbol?.toUpperCase() === symbol).flatMap((c): WithholdingFlow[] =>
             c.type === 'distribution' ? [{ date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, kind: 'distribution' }]
@@ -211,10 +213,10 @@ async function readQualityBars(symbols: readonly string[], from: string): Promis
     if (!symbols.length) return {};
     const db = await connectToDatabase();
     const rows = await marketDailyBarModel(db)
-        .find({ symbol: { $in: [...symbols] }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, high: 1, low: 1, close: 1 })
+        .find({ symbol: { $in: [...symbols] }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, high: 1, low: 1, close: 1, splitFactor: 1 })
         .sort({ date: 1 }).lean();
     const out: Record<string, QualityBar[]> = {};
-    for (const r of rows) (out[r.symbol] ??= []).push({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close });
+    for (const r of rows) if (isTradingDay(r.date)) (out[r.symbol] ??= []).push({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close, splitFactor: r.splitFactor });
     return out;
 }
 
@@ -275,7 +277,10 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const firstBuy = schwab.reduce((m, f) => (f.date < m ? f.date : m), '9999-12-31');
     const done = lastCompleteSession();
     const fromCycle = firstBuy < '9999' ? cycleOf(firstBuy, schedule).d1 : '9999-12-31';
-    const plannedDates = planBuyDates(today, schedule).filter((d) => d >= fromCycle && lastTradingDayOfWeek(d) <= done);
+    const choices = await readBoundaryChoices(userId);
+    const weekEnd = (d: string) => lastTradingDayOfWeek(d, schedule.closed);
+    const plannedDates = planBuyDates(today, schedule).filter(d => d >= fromCycle && weekEnd(d) <= done &&
+        !(choices[d] === 'merge' && boundaryOf(d, schedule.closed, schedule.funding)?.last === d));
 
     const symbols = [...new Set([...fills.map((f) => f.symbol), ...plannedDates.map(plannedSymbol)])];
     const earliest = [firstBuy, ...fills.map((f) => f.date)].reduce((m, d) => (d < m ? d : m), today);
@@ -287,9 +292,11 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         const c = cycleOf(date, schedule);
         const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
         if (!(M > 0)) return null;
-        return monthlyPlan(M, buyDates(c.year, c.month, schedule.closed, schedule.funding), limitCents)[date]?.amount ?? 0;
+        const projected = withMerges((key, dates) => monthlyPlan(Math.round(Number(settings.month[key] || 0) * 100), dates, limitCents),
+            schedule.closed, schedule.funding, choices);
+        return projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
     };
-    const missed = missedBuys({ dates: plannedDates, weekEnd: lastTradingDayOfWeek, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount });
+    const missed = missedBuys({ dates: plannedDates, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount });
     const keyOf = new Map<string, string>();
     const cycleKey = (d: string) => {
         let k = keyOf.get(d);

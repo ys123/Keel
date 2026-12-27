@@ -14,7 +14,7 @@
 //                and what buying under the open saved (the /performance numbers, filtered).
 
 import { isWithholding, ledgerDay, transferValue, type ValueEntry } from '@/lib/ledger/value';
-import { roundQty } from '@/lib/ledger/money';
+import { productCents, roundQty } from '@/lib/ledger/money';
 
 export type Close = { date: string; close: number };
 export type HistoryPoint = { date: string; valueCents: number; investedCents: number };
@@ -61,7 +61,7 @@ export function valueHistory(entries: readonly ValueEntry[], closes: Readonly<Re
             while (k < list.length && list[k].date <= date) last.set(s, list[k++].close);
             cursor.set(s, k);
             const px = last.get(s) ?? fillPx.get(s);
-            if (px !== undefined) value += Math.round(q * px * 100);
+            if (px !== undefined) value += productCents(q, px);
         }
         out.push({ date, valueCents: value, investedCents: invested });
     }

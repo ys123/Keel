@@ -106,7 +106,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     const heldOf = (v: LedgerView) => symbolsOf(v).filter((s) => v.holdings.positions[s] !== 0);
     // R26: fills of planned stocks are audited as their own group, so they don't blend into the ETF result
     const isStock = new Set(stockSymbols);
-    const fillsOf = (v: LedgerView, stocks: boolean) => v.entries.flatMap((e) => (e.kind === 'fill' && e.price > 0 && isStock.has(e.symbol) === stocks ? [{ date: e.effectiveDate, symbol: e.symbol, price: e.price, qty: e.qty }] : []));
+    const fillsOf = (v: LedgerView, stocks: boolean) => v.entries.flatMap((e) => (e.kind === 'fill' && e.price > 0 && e.amountCents < 0 && !e.reinvestment && isStock.has(e.symbol) === stocks ? [{ date: e.effectiveDate, symbol: e.symbol, price: e.price, qty: e.qty }] : []));
     const stockAuditOf = (v: LedgerView) => {
         const fills = fillsOf(v, true);
         return fills.some((f) => f.qty > 0) ? getEntryAudit(fills) : Promise.resolve(null);

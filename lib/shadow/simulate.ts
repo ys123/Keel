@@ -10,6 +10,7 @@
 // rule, with a +0.5% limit. A leg fills at the open if the open is under its limit, else at its limit.
 // Its fill price is the amount-weighted average: total amount / total shares.
 
+import { productCents } from '@/lib/ledger/money';
 import { capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
 import { addDays, dayOfWeek, isTradingDay } from '@/lib/nyse-calendar';
 
@@ -18,7 +19,7 @@ export type LadderLeg = { leg: 1 | 2 | 3; weight: number; offset: number; limitC
 
 export const SWEEP_MARKUP = 0.005;
 
-const cents = (dollars: number) => Math.round(dollars * 100);
+const cents = (dollars: number) => productCents(1, dollars);
 export const weekStartOf = (date: string) => addDays(date, -((dayOfWeek(date) + 6) % 7));
 export function lastTradingDayOfWeek(date: string, closed?: ReadonlySet<string>): string {
     const monday = weekStartOf(date);
@@ -31,10 +32,8 @@ export function lastTradingDayOfWeek(date: string, closed?: ReadonlySet<string>)
 const split = (b: SimBar) => b.splitFactor ?? 1;
 const markupAt = (bars: SimBar[], i: number, date = bars[i]?.date) => {
     const n = markupWindowOn(date);
-    // Adjust only the open in each open/previous-close pair to yesterday's
-    // share units. Never use a later corporate action to change a prediction.
-    const recent = bars.slice(Math.max(0, i - n - 1), i).map(b => ({ open: b.open * split(b), close: b.close }));
-    return markupFromGaps(gapsFromBars(recent, recent.length - 1, n));
+    // Same raw bars and split-aware gaps as the order card, strictly before i.
+    return markupFromGaps(gapsFromBars(bars, i - 1, n));
 };
 
 export type Prediction = { predictedLimit: number; predictedLadder: LadderLeg[] };

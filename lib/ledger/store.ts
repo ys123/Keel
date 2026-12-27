@@ -95,8 +95,20 @@ export async function writeImport(userId: string, input: {
     const oldFills = new Map(storedFills.map(r => [canonical(r.sourceRef), r]));
     const oldFlows = new Map(storedFlows.map(r => [canonical(r.sourceRef), r]));
     const tags: string[] = [];
+    const transferPrices = new Map<string, number>();
     for (const row of input.rows) {
         const prior = oldFills.get(row.sourceRef) ?? oldFlows.get(row.sourceRef);
+        // The broker can supply a missing price on a later export. Accept only an
+        // otherwise identical, zero-cash transfer. Never replace a known price.
+        if (!csv && row.kind === 'fill' && prior && 'qty' in prior && prior.source === 'ibkr_flex' &&
+            row.sourceRef.startsWith('ibkr:transfer:') && /^TRANSFER\b/i.test(row.action) &&
+            prior.account === input.account && prior.action === row.action && prior.symbol === row.symbol &&
+            prior.effectiveDate === row.effectiveDate && prior.postedDate === row.postedDate &&
+            prior.qty === row.qty && prior.feesCents === row.feesCents && !prior.amountCents && !row.amountCents &&
+            prior.price === 0 && row.price > 0 && Number.isFinite(row.price)) {
+            transferPrices.set(row.sourceRef, row.price);
+            continue;
+        }
         if (!csv && prior && (prior.account !== input.account || prior.amountCents !== row.amountCents ||
             prior.effectiveDate !== row.effectiveDate || prior.symbol !== row.symbol ||
             (row.kind === 'fill' ? !('qty' in prior) || prior.qty !== row.qty || prior.price !== row.price : !('type' in prior)))) {
@@ -148,6 +160,10 @@ export async function writeImport(userId: string, input: {
     };
     try {
         const added = (await insert(Fill, fills)) + (await insert(CashFlow, flows));
+        for (const [sourceRef, price] of transferPrices) {
+            const result = await Fill.updateOne({ userId, account: input.account, sourceRef, price: { $in: [0, price] } }, { $set: { price } });
+            if (!result.matchedCount) throw new FlexConflict(sourceRef);
+        }
         if (tags.length) await Fill.updateMany({ userId, account: input.account, sourceRef: { $in: tags } }, { $set: { reinvestment: true } });
         if (input.statement && input.source === 'ibkr_flex') await writeStatement(userId, input.account, input.source, input.statement);
         const today = nowInNewYork().date;
@@ -162,7 +178,7 @@ export async function writeImport(userId: string, input: {
         }, { $set: { state: 'recovered' } });
         return { added, skipped: input.rows.length - added };
     } catch (error) {
-        await Imports.updateOne({ _id: record._id, state: 'pending' }, { $set: { state: 'failed' } }).catch(() => undefined);
+        await Imports.updateOne({ _id: record._id, state: 'pending' }, { $set: { state: 'failed', ...(error instanceof FlexConflict && { requiredTradeRef: error.ref }) } }).catch(() => undefined);
         throw error;
     }
 }

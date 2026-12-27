@@ -140,7 +140,9 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
                 a.qty += e.qty;
                 if (Math.abs(a.qty) < 1e-12) a.qty = 0;
                 a.costCents = a.qty === 0 ? 0 : a.costCents - removed;
-                if (transfer) depositsCents -= removed;
+                // The amount withdrawn is the declared transfer value, even when it
+                // differs from the cost removed from the position. No cash or realized sale.
+                if (transfer) depositsCents += transferValue(e) ?? -removed;
                 else if (a.qty >= 0) a.realizedCents += e.amountCents - removed;
             }
         } else if (e.type === 'deposit') {
@@ -169,7 +171,7 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
             const p = prices[symbol];
             const price = typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null;
             if (a.qty !== 0 && price === null) missingPrices.push(symbol);
-            const marketValueCents = a.qty === 0 ? 0 : price === null ? null : Math.round(a.qty * price * 100) || 0;
+            const marketValueCents = a.qty === 0 ? 0 : price === null ? null : productCents(a.qty, price);
             const unrealizedCents = marketValueCents === null ? null : marketValueCents - a.costCents;
             const totalReturnCents = unrealizedCents === null ? null : unrealizedCents + a.realizedCents + a.gross + a.tax;
             return {

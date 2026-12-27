@@ -12,7 +12,7 @@
 import { addDays, dayOfWeek } from '@/lib/nyse-calendar';
 
 export type AuditFill = { date: string; symbol: string; price: number; qty: number };
-export type AuditBar = { date: string; close: number; low: number };
+export type AuditBar = { date: string; close: number; low: number; splitFactor?: number };
 
 export const MIN_FILLS = 26;
 export const T_WORSE = -2;
@@ -42,9 +42,15 @@ export const isoWeekStart = (date: string) => addDays(date, -((dayOfWeek(date) +
 
 /** Worst dip over the h sessions after bar i, from `entry`: lowest low / entry - 1; null without h sessions after. */
 export function maeAt(bars: AuditBar[], i: number, h: number, entry: number): number | null {
-    if (i + h >= bars.length) return null;
-    let mn = Infinity;
-    for (let j = i + 1; j <= i + h; j++) if (bars[j].low < mn) mn = bars[j].low;
+    if (i < 0 || h <= 0 || i + h >= bars.length || !(entry > 0)) return null;
+    let mn = Infinity, units = 1;
+    for (let j = i + 1; j <= i + h; j++) {
+        // All later lows must be comparable to one share on the entry date.
+        units *= bars[j].splitFactor ?? 1;
+        const low = bars[j].low * units;
+        if (!(low > 0) || !Number.isFinite(low)) return null;
+        mn = Math.min(mn, low);
+    }
     return mn / entry - 1;
 }
 
@@ -53,7 +59,7 @@ export function stat(xs: number[]): Stat | null {
     const mean = xs.reduce((s, x) => s + x, 0) / xs.length;
     if (xs.length < 2) return { mean, t: null };
     const sd = Math.sqrt(xs.reduce((s, x) => s + (x - mean) ** 2, 0) / (xs.length - 1));
-    return { mean, t: sd > 0 ? mean / (sd / Math.sqrt(xs.length)) : null };
+    return { mean, t: Number.isFinite(sd) && sd > Number.EPSILON * Math.max(1, Math.abs(mean)) ? mean / (sd / Math.sqrt(xs.length)) : null };
 }
 
 /** `barsBySymbol`: daily bars per symbol, oldest first. Sells and zero-quantity rows are ignored. */

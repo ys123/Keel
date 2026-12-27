@@ -7,7 +7,7 @@
 // (negative), except in the year the account opened.
 
 import { addDays, isTradingDay } from '@/lib/nyse-calendar';
-import { roundQty } from '@/lib/ledger/money';
+import { productCents, roundQty } from '@/lib/ledger/money';
 import { isWithholding, transferValue } from '@/lib/ledger/value';
 import type { LedgerAccount } from '@/lib/ledger/types';
 import { xirr, type Flow } from '@/lib/review/xirr';
@@ -77,7 +77,7 @@ export function valueAt(entries: readonly AnnualEntry[], date: string, close: Cl
         if (!q) continue;
         const p = close(symbol, date);
         if (p === null || !(p > 0)) return null;
-        value += Math.round(q * p * 100);
+        value += productCents(q, p);
     }
     return value;
 }
@@ -139,7 +139,7 @@ export function annualReview(input: {
         const inYear = entries.filter((e) => e.date.slice(0, 4) === String(y));
         years.push({
             year: y, ytd, xirr: xirrBy,
-            depositsCents: inYear.filter(isDeposit).reduce((s, e) => s + e.amountCents, 0),
+            depositsCents: inYear.reduce((s, e) => s + (isDeposit(e) ? e.amountCents : transferValue(e) ?? 0), 0),
             endValueCents: valueAt(entries, to, input.close),
             ...distributionsOf(inYear),
             reinvestedCents: -inYear.filter(e => e.kind === 'fill' && e.reinvestment && (e.qty ?? 0) > 0 && e.amountCents < 0).reduce((s, e) => s + e.amountCents, 0),

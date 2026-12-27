@@ -1,3 +1,4 @@
+import { productCents } from '@/lib/ledger/money';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { portfolioByRole, roleAccount } from '@/lib/portfolio';
@@ -72,7 +73,7 @@ async function stockReference(symbol: string, now = new Date()): Promise<StockRe
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
     return {
-        date: daily.bars[i].date, closeCents: Math.round(daily.bars[i].close * 100), markup: stockMarkup(daily.bars, i, window),
+        date: daily.bars[i].date, closeCents: productCents(1, daily.bars[i].close), markup: stockMarkup(daily.bars, i, window),
         newListing: i + 1 < NEW_LISTING_SESSIONS, gaps: gapsFromBars(daily.bars, i, window).length, window, freshness: assessFreshness(daily.bars[i].date, now),
     };
 }

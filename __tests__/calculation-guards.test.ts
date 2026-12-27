@@ -8,6 +8,11 @@ import { valueLedger } from '@/lib/ledger/value';
 import { deriveHoldings } from '@/lib/ledger/derive';
 import { investedCost } from '@/lib/stock-plan';
 import { annualReview, periodFlows, valueAt } from '@/lib/review/annual';
+import { gapsFromBars, markupFromGaps } from '@/lib/order-calc';
+import { isRegularHours } from '@/lib/order-live';
+import { missedBuys, qualityRows } from '@/lib/review/fill-quality';
+import { maeAt, stat } from '@/lib/ledger/entry-audit';
+import { valueHistory } from '@/lib/ledger/dashboard';
 const closed = new Set<string>();
 it('no annualized rate can be inferred from zero elapsed time', () => {
     const value = xirr([{ date: '2026-12-22', cents: -10000 }, { date: '2026-12-22', cents: 10000 }]);
@@ -66,6 +71,66 @@ it('in-kind transfers change external capital without creating a sale or spendin
     const review = annualReview({ entries: rows, close: () => 20, today: '2026-12-10' });
     expect(periodFlows(rows, null, '2026-12-09', null, 2000).map(f => f.cents)).toEqual([-4000, 2000, 2000]);
     expect(review.years[0].sells).toEqual([]);
+    expect(review.years[0].depositsCents).toBe(2000);
     expect(review.sinceOpen.all?.xirr).toBeCloseTo(0);
     expect(annualReview({ entries: [{ ...rows[0], price: 0 }, rows[1]], close: () => 20, today: '2026-12-10' }).sinceOpen.all?.xirr).toBeNull();
+});
+
+
+const bar = (date: string, price = 100, splitFactor = 1) => ({ date, open: price, high: price, low: price, close: price, splitFactor });
+const trade = { id: 'a', symbol: 'AAA', qty: 50, price: 100.501, account: 'schwab', date: '2026-12-21' };
+
+it('sub-cent prices above the limit do not count towards limit savings', () => {
+    const [r] = qualityRows([trade], { AAA: [bar('2026-12-18'), bar(trade.date)] }, new Map(), () => 'etf');
+    expect(r.limit).toBe(10050);
+    expect(r.withinLimit).toBe(false);
+    expect(r.savingsCents).toBeNull();
+});
+
+it('a reverse split alone cannot change the opening gap percentile', () => {
+    const bars = Array.from({ length: 21 }, (_, i) => bar(String(i), i >= 10 ? 1000 : 100, i === 10 ? .1 : 1));
+    bars[3].open = 101.3;
+    expect(markupFromGaps(gapsFromBars(bars))).toBe(.003);
+});
+
+it('the split-day comparison uses the same units as that day’s fill', () => {
+    const [r] = qualityRows([{ ...trade, price: 50.26 }], { AAA: [bar('2026-12-18'), bar(trade.date, 50, 2)] }, new Map(), () => 'etf');
+    expect(r.limit).toBe(5025);
+    expect(r.withinLimit).toBe(false);
+});
+
+it('an unmerged boundary week cannot credit one fill to two planned buys', () => {
+    const rows = missedBuys({ dates: ['2027-02-08', '2027-02-09'], weekEnd: () => '2027-02-12', fills: [{ ...trade, date: '2027-02-09' }],
+        barsBySymbol: { AAA: [bar('2027-02-05')] }, plannedSymbol: () => 'AAA', plannedAmount: () => 50000 });
+    expect(rows.map(r => r.date)).toEqual(['2027-02-08']);
+});
+
+it('the order quote fallback respects the chart’s shortened trading session', () => {
+    expect(isRegularHours(779, true, '2026-12-24')).toBe(true);
+    expect(isRegularHours(780, true, '2026-12-24')).toBe(false);
+    expect(isRegularHours(780, true, '2026-12-23')).toBe(true);
+});
+
+it('a decimal half-cent close rounds the same way in valuation, history and annual review', () => {
+    const date = '2026-12-04';
+    const entry = { date, effectiveDate: date, postedDate: date, account: 'p', action: 'BUY', amountCents: -100, qty: 1, symbol: 'AAA', price: 1, kind: 'fill' as const };
+    expect(valueLedger([entry], { AAA: 1.005 }).totals.accountValueCents).toBe(1);
+    expect(valueAt([entry], date, () => 1.005)).toBe(1);
+    expect(valueHistory([entry], { AAA: [{ date, close: 1.005 }] }, [date])[0].valueCents).toBe(1);
+});
+
+it('a forward split must not create a 51% entry or boundary-week drawdown', () => {
+    const bars = [bar('2026-12-04'), { ...bar('2026-12-07', 50, 2), low: 49 }];
+    expect(maeAt(bars, 0, 1, 100)).toBeCloseTo(-.02, 10);
+});
+
+it('constant entry differences cannot provide a t statistic', () => {
+    expect(stat(Array(26).fill(-.01))?.t).toBeNull();
+});
+
+it('the cost of a miss compares the replacement fill in the original share units', () => {
+    const rows = missedBuys({ dates: ['2026-12-07'], weekEnd: () => '2026-12-11', fills: [{ ...trade, date: '2026-12-14', price: 50.25 }],
+        barsBySymbol: { AAA: [bar('2026-12-04'), bar('2026-12-07'), bar('2026-12-14', 50.25, 2)] },
+        plannedSymbol: () => 'AAA', plannedAmount: () => 10050 });
+    expect(rows[0].costCents).toBe(0);
 });

@@ -80,7 +80,7 @@ function useOrderLivePrice(symbol: string): { price: number; source: LiveSource 
             const ny = nowInNewYork();
             const now = Date.now();
             rerender((n) => n + 1); // re-check whether the streamed price is still fresh
-            if (!shouldPollFinnhub({ now, mountedAt, lastStreamAt: lastStreamAt.current, marketOpen: isRegularHours(ny.minutes, isTradingDay(ny.date)) })) return;
+            if (!shouldPollFinnhub({ now, mountedAt, lastStreamAt: lastStreamAt.current, marketOpen: isRegularHours(ny.minutes, isTradingDay(ny.date), ny.date) })) return;
             if (now - lastPoll < FINNHUB_POLL_MS) return;
             lastPoll = now;
             const q = await fetchOrderQuote(symbol).catch(() => null);

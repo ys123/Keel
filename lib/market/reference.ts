@@ -4,6 +4,7 @@ import 'server-only';
 // order card then asks for the close by hand. Bars more than one session old are returned but marked stale, and the
 // card shows "market data out of date" instead of a limit.
 
+import { productCents } from '@/lib/ledger/money';
 import { daysAgo, getDailyBarsResult, type DailyBar } from '@/lib/market/daily-bars';
 import { sessionClose } from '@/lib/chart/intraday';
 import { assessFreshness, type Freshness } from '@/lib/market/freshness';
@@ -30,12 +31,12 @@ export function lastCompleteIndex(bars: readonly Pick<DailyBar, 'date'>[], now =
     return i;
 }
 
-export function referenceFromBars(symbol: string, bars: readonly Pick<DailyBar, 'date' | 'open' | 'close'>[], freshness: Freshness, now = new Date()): Reference | null {
+export function referenceFromBars(symbol: string, bars: readonly (Pick<DailyBar, 'date' | 'open' | 'close'> & Partial<Pick<DailyBar, 'splitFactor'>>)[], freshness: Freshness, now = new Date()): Reference | null {
     const i = lastCompleteIndex(bars, now);
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
     const gaps = gapsFromBars(bars, i, window);
-    return { symbol, date: bars[i].date, closeCents: Math.round(bars[i].close * 100), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness: freshness.lastDate === bars[i].date ? freshness : assessFreshness(bars[i].date, now) };
+    return { symbol, date: bars[i].date, closeCents: productCents(1, bars[i].close), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness: freshness.lastDate === bars[i].date ? freshness : assessFreshness(bars[i].date, now) };
 }
 
 // Enough bars for MARKUP_WINDOW gaps plus the previous close, with room for holidays.

@@ -8,6 +8,7 @@ import { getOrderGuide } from '@/lib/actions/order-settings.actions';
 import { runIbkrSync } from '@/lib/ibkr/sync';
 import { readAnnualEntries } from '@/lib/review/store';
 import { valueLedger } from '@/lib/ledger/value';
+import { cardGate } from '@/lib/order-guard';
 import { orderBudget } from '@/lib/order-budget';
 import { orderFor } from '@/lib/order-calc';
 import { orderCycle } from '@/lib/boundary';
@@ -196,6 +197,8 @@ it('transfer out with no cash proceeds is not a sale at zero', async () => {
     expect(r.ok).toBe(true);
     expect(v.holdings.positions.AAA).toBe(1);
     expect(t.totals.realizedCents).toBe(0);
+    expect(t.totals.costCents).toBe(5050);
+    expect(t.depositsCents).toBe(-5000);
 });
 
 it('opposite FX pair directions, USD as quote currency', () => {
@@ -286,4 +289,27 @@ it('a share transfer without cost keeps the position visible and blocks orders',
     expect(v.holdings.positions.BBB).toBe(2);
     expect(v.missingBasis).toContain('BBB');
     await expect(accountCash(mongoose, user, 'ibkr', '2026-12-22')).rejects.toThrow('Unverified');
+});
+
+it('a reconciled empty statement establishes a real zero balance before the first import', async () => {
+    expect((await getOrderGuide('QQQI')).cashCents).toBeNull();
+    expect(await saveStatement({ cash: '0', positions: [], asOf: '2026-12-22', account: 'schwab' })).toEqual({ ok: true });
+    const guide = await getOrderGuide('QQQI');
+    expect(guide.cashCents).toBe(0);
+    expect(cardGate({ ...guide, reservedCents: 1 })?.kind).toBe('cash_short');
+});
+
+it('a corrected Flex transfer can complete its missing basis exactly once', async () => {
+    const data = upload('netCash="-101"');
+    data.xml = data.xml.replace('<Transfers/>', '<Transfers><Transfer transactionID="T8" type="ACATS" symbol="BBB" direction="IN" quantity="2" assetCategory="STK" currency="USD" date="20250106"/></Transfers>');
+    expect((await runIbkrSync(user, data)).ok).toBe(true);
+    const corrected = { ...data, xml: data.xml.replace('symbol="BBB"', 'symbol="BBB" transferPrice="31"') };
+    for (let i = 0; i < 2; i++) expect(await runIbkrSync(user, corrected)).toMatchObject({ ok: true, added: 0 });
+    const v = await getLedger('ibkr');
+    expect(v.holdings.positions.BBB).toBe(2);
+    expect(v.missingBasis ?? []).toEqual([]);
+    expect(valueLedger(v.entries, { AAA: 50, BBB: 31 }).depositsCents).toBe(6200);
+    expect((await accountCash(mongoose, user, 'ibkr', '2026-12-22')).cash).toBe(-10100);
+    expect((await runIbkrSync(user, { ...data, xml: corrected.xml.replace('transferPrice="31"', 'transferPrice="42"') })).ok).toBe(false);
+    expect(valueLedger((await getLedger('ibkr')).entries, {}).depositsCents).toBe(6200);
 });

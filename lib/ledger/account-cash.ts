@@ -67,7 +67,8 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
         if (!check.ok || check.cash.diff !== 0) return { cash: null, unreconciled: true };
     }
     const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
-    const cash = fills || flows ? sum('total') : null;
+    // A matched zero statement is evidence of zero cash, even before the first ledger entry.
+    const cash = fills || flows || statement ? sum('total') : null;
     if (!cycle) return { cash };
     const balance = Math.max(0, sum('opening'));
     const principal = Math.min(balance, Math.max(0, sum('principal')));
