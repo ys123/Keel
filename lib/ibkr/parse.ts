@@ -24,6 +24,7 @@ export type FlexParse =
     | { ok: true; rows: FlexRow[]; statement: FlexStatementSnapshot | null; warnings: string[]; accountIds: string[] }
     | { ok: false; reason: 'not-flex'; got: string }
     | { ok: false; reason: 'invalid-trade'; ref?: string }
+    | { ok: false; reason: 'invalid-cash'; ref?: string; detail: Pick<CashFlowRow, 'effectiveDate' | 'symbol' | 'action' | 'amountCents'> }
     | { ok: false; reason: 'bad-reinvestment' }
     | { ok: false; reason: 'unknown-types'; unknown: { action: string; count: number; example: string }[] };
 
@@ -140,7 +141,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     // ---- Trades ----
     for (const t of elements(xml, 'Trade')) {
         if (!detailOk(t, ['EXECUTION'])) continue;
-        const id = t.tradeID || t.transactionID;
+        const id = t.tradeID?.trim() || t.transactionID?.trim();
         const date = flexDate(t.tradeDate || t.dateTime);
         const drip = hasDripCode(t.notes, t.code, t.codes) && (t.currency ?? 'USD') === 'USD' && t.assetCategory !== 'CASH';
         if (drip && (!id || !date)) return { ok: false, reason: 'bad-reinvestment' };
@@ -186,7 +187,12 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         if (!Number.isFinite(qty) || qty === 0 || !Number.isFinite(price)) {
             return { ok: false, reason: 'invalid-trade', ref: id ? 'ibkr:trade:' + id : undefined };
         }
-        const signed = (t.buySell ?? '').toUpperCase().startsWith('SELL') ? -Math.abs(qty) : Math.abs(qty);
+        const side = t.buySell?.trim().toUpperCase();
+        if ((side !== 'BUY' && side !== 'SELL') || (side === 'BUY' && qty < 0) ||
+            (t.settleDateTarget?.trim() && !flexDate(t.settleDateTarget))) {
+            return { ok: false, reason: 'invalid-trade', ref: 'ibkr:trade:' + id };
+        }
+        const signed = side === 'SELL' ? -Math.abs(qty) : Math.abs(qty);
         const commission = num(t.ibCommission);
         const reinvestment = drip;
         const netCash = num(t.netCash);
@@ -216,8 +222,17 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     for (const c of elements(xml, 'CashTransaction')) {
         if (!detailOk(c, ['DETAIL'])) continue;
         const type = String(c.type ?? '').trim();
-        const id = c.transactionID;
-        if (!id) continue; // summary rows carry no id
+        const id = c.transactionID?.trim();
+        const date = flexDate(c.dateTime || c.reportDate || c.settleDate);
+        const amount = num(c.amount);
+        const symbol = String(c.symbol ?? '').trim().toUpperCase();
+        // SUMMARY rows were filtered above. Never discard a USD detail and
+        // then refresh the portfolio's spending authority without that debit.
+        if ((c.currency ?? 'USD') === 'USD' && (!id || !date || !Number.isSafeInteger(cents(amount)) ||
+            (c.settleDate?.trim() && !flexDate(c.settleDate)))) {
+            return { ok: false, reason: 'invalid-cash', ref: id ? 'ibkr:cash:' + id : undefined,
+                detail: { effectiveDate: date, symbol, action: type, amountCents: cents(amount) } };
+        }
         const known = KNOWN_TYPES[type] ?? rules[ibkrRuleKey(type)];
         if (!known || !isCashFlowType(known)) {
             const u = unknown.get(type) ?? { count: 0, example: c.description ?? '' };
@@ -225,14 +240,11 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             unknown.set(type, u);
             continue;
         }
-        const date = flexDate(c.dateTime || c.reportDate || c.settleDate);
         const what = `${type}${c.symbol ? ` ${c.symbol}` : ''}`;
         if ((c.currency ?? 'USD') !== 'USD') { warnings.push(note(date, what, c.amount, c.currency, 'only USD is booked')); continue; }
-        const amount = num(c.amount);
-        if (!Number.isFinite(amount) || !date) { warnings.push(note(date, `${what} #${id}`, c.amount, c.currency, 'no amount or date')); continue; }
         rows.push({
             kind: 'cash_flow', account: 'ibkr', postedDate: flexDate(c.settleDate) || date, effectiveDate: date, type: known,
-            symbol: String(c.symbol ?? '').trim().toUpperCase(), // withholding is tied to its ETF or stock, like a distribution
+            symbol, // withholding is tied to its ETF or stock, like a distribution
             amountCents: cents(amount), action: type, description: c.description ?? '',
             sourceRef: `ibkr:cash:${id}`, source: 'ibkr_flex',
         });
@@ -242,11 +254,30 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     }
 
     // ---- Corporate Actions ----
+    const movements = new Map(rows.filter(r => r.kind === 'cash_flow').map(r => [r.sourceRef, r]));
     for (const a of elements(xml, 'CorporateAction')) {
         if (!detailOk(a, ['DETAIL'])) continue;
-        const id = a.transactionID || a.actionID;
+        const id = a.transactionID?.trim() || a.actionID?.trim();
         const qty = num(a.quantity);
         const date = flexDate(a.reportDate || a.dateTime);
+        // Zero shares may still carry cash. Do not invent a second credit
+        // based on date/amount alone. Look for the broker's matching cash ID.
+        const proceeds = [a.proceeds?.trim(), a.amount?.trim()].find(value => value && num(value) !== 0);
+        if (qty === 0 && proceeds) {
+            const symbol = a.symbol?.trim().toUpperCase() ?? '';
+            const amountCents = cents(num(proceeds));
+            const ref = id ? 'ibkr:cash:' + id : undefined;
+            const cash = ref && movements.get(ref);
+            const usd = (a.currency ?? 'USD') === 'USD';
+            if (usd && cash && cash.amountCents === amountCents && cash.effectiveDate === date &&
+                (!cash.symbol || !symbol || cash.symbol === symbol)) continue;
+            if (usd && (cash || !Number.isSafeInteger(amountCents) || amountCents < 0)) {
+                return { ok: false, reason: 'invalid-cash', ref, detail: { effectiveDate: date, symbol, action: a.type ?? '', amountCents } };
+            }
+            warnings.push(note(date, `Corporate action ${a.type ?? ''} ${symbol}`, proceeds, a.currency,
+                usd ? 'cash only, verify against Cash Transactions before booking' : 'only USD is booked'));
+            continue;
+        }
         // 12-17 test report (BUG-08): a corporate action that can't be booked was skipped silently; now it is listed
         if (!id || !date || !Number.isFinite(qty) || qty === 0) {
             if (qty !== 0) warnings.push(note(date, `Corporate action ${a.type ?? ''} ${a.symbol ?? '?'} ${a.quantity ?? ''}`, a.proceeds ?? a.amount, a.currency, !id || !date ? 'no transactionID or date' : 'no quantity'));
@@ -260,6 +291,17 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             action: `CA ${a.type ?? ''}`.trim(), description: a.description ?? '',
             sourceRef: `ibkr:ca:${id}`, source: 'ibkr_flex',
         });
+    }
+
+    // A split is effective before that session's executions. Do not silently
+    // infer the ordering of an unidentified share change and a same-day sale.
+    const sales = new Set(rows.flatMap(r => r.kind === 'fill' && r.action === 'SELL' ? [r.effectiveDate + ':' + r.symbol] : []));
+    for (const r of rows) {
+        if (r.kind !== 'fill' || !/^CA\b/.test(r.action) || r.amountCents || !sales.has(r.effectiveDate + ':' + r.symbol)) continue;
+        if (!/^CA (?:FS|RS|SPLIT|FORWARD SPLIT|REVERSE SPLIT)$/i.test(r.action)) {
+            warnings.push(note(r.effectiveDate, r.action + ' ' + r.symbol, undefined, 'USD',
+                'verify the effective order of the share change and sale before relying on cost basis'));
+        }
     }
 
     // 12-17 test report (BUG-08): shares IBKR shows that the ledger never saw (0.0778 IBKR) come in by transfer or

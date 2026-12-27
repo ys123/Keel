@@ -1,7 +1,8 @@
+import { ledgerWrite } from '@/lib/ledger/revision';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { connectToDatabase } from '@/database/mongoose';
-import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
+import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel, type IFill, type ICashFlow } from '@/database/models/ledger.model';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { newRows } from '@/lib/ledger/derive';
 import { SCHWAB_REINVEST_DIVIDEND } from '@/lib/ledger/reinvestment';
@@ -16,10 +17,22 @@ export class FlexConflict extends Error {
     constructor(readonly ref: string) { super('Conflicting Flex transaction. Reconcile before retrying.'); }
 }
 
+// Only store a digest for a cash detail that arrived without its broker ID.
+// A later complete row must supply the missing ID and match the original facts.
+export function cashReviewRef(row: Pick<CashFlowRow, 'effectiveDate' | 'symbol' | 'action' | 'amountCents'>) {
+    const facts = JSON.stringify([row.effectiveDate, row.symbol, row.action, row.amountCents]);
+    return 'missing:cash:' + createHash('sha256').update(facts).digest('hex');
+}
+
 // A rejected trade cannot refresh the import date or leave a previous
 // successful import usable. Keep only its key and the file digest. A
 // corrected report must contain the affected execution to release it.
 export async function quarantineTrade(userId: string, account: LedgerAccount, ref: string, text: string) {
+    const db = await connectToDatabase();
+    return ledgerWrite(db, userId, account, () => quarantine(userId, account, ref, text));
+}
+
+async function quarantine(userId: string, account: LedgerAccount, ref: string, text: string) {
     const db = await connectToDatabase();
     const fileSha256 = createHash('sha256').update(text).digest('hex');
     await ledgerImportModel(db).updateOne(
@@ -38,11 +51,33 @@ function identity(r: Identity) {
 
 // Writes one import (Schwab CSV, IBKR Flex pull or uploaded IBKR XML) into the ledger. Rows already there (same
 // sourceRef: Schwab's row hash, IBKR's tradeID / transactionID) are skipped, so importing twice adds nothing.
-export async function writeImport(userId: string, input: {
+type ImportInput = {
     account: LedgerAccount; source: 'schwab_csv' | 'ibkr_flex'; fileName: string; text: string;
     statement?: Parameters<typeof writeStatement>[3];
     rows: (FillRow | CashFlowRow)[]; warnings: string[];
-}): Promise<{ added: number; skipped: number }> {
+};
+
+type EconomicRow = FillRow | CashFlowRow | IFill | ICashFlow;
+// One definition for a repeat within a file, across exports and after a
+// duplicate-key race. Descriptions may change without changing economics.
+function economicKey(r: EconomicRow, reinvestment?: boolean) {
+    return JSON.stringify([r.action, r.symbol, r.effectiveDate, r.postedDate, r.amountCents,
+        ...('qty' in r ? ['fill', r.qty, r.price, r.feesCents, reinvestment ?? !!r.reinvestment, r.brokerOrderId] : ['cash', r.type])]);
+}
+
+export async function writeImport(userId: string, input: ImportInput): Promise<{ added: number; skipped: number }> {
+    const db = await connectToDatabase();
+    return ledgerWrite(db, userId, input.account, async () => {
+        try {
+            return await writeBatch(userId, input);
+        } catch (error) {
+            if (error instanceof FlexConflict) await quarantine(userId, input.account, error.ref, input.text);
+            throw error;
+        }
+    });
+}
+
+async function writeBatch(userId: string, input: ImportInput) {
     const db = await connectToDatabase();
     const Fill = fillModel(db);
     const CashFlow = cashFlowModel(db);
@@ -84,8 +119,7 @@ export async function writeImport(userId: string, input: {
     if (!csv) {
         const seen = new Map<string, string>();
         for (const row of input.rows) {
-            const fields = JSON.stringify([row.kind, row.action, row.symbol, row.effectiveDate, row.postedDate, row.amountCents,
-                ...(row.kind === 'fill' ? [row.qty, row.price, row.feesCents, !!row.reinvestment, row.brokerOrderId] : [row.type])]);
+            const fields = economicKey(row);
             if (seen.has(row.sourceRef) && seen.get(row.sourceRef) !== fields) {
                 throw new FlexConflict(row.sourceRef);
             }
@@ -96,6 +130,7 @@ export async function writeImport(userId: string, input: {
     const oldFlows = new Map(storedFlows.map(r => [canonical(r.sourceRef), r]));
     const tags: string[] = [];
     const transferPrices = new Map<string, number>();
+    const delayed = new Map<string, { fill: boolean; from: string; to: string }>();
     for (const row of input.rows) {
         const prior = oldFills.get(row.sourceRef) ?? oldFlows.get(row.sourceRef);
         // The broker can supply a missing price on a later export. Accept only an
@@ -109,10 +144,20 @@ export async function writeImport(userId: string, input: {
             transferPrices.set(row.sourceRef, row.price);
             continue;
         }
-        if (!csv && prior && (prior.account !== input.account || prior.amountCents !== row.amountCents ||
-            prior.effectiveDate !== row.effectiveDate || prior.symbol !== row.symbol ||
-            (row.kind === 'fill' ? !('qty' in prior) || prior.qty !== row.qty || prior.price !== row.price : !('type' in prior)))) {
-            throw new FlexConflict(row.sourceRef);
+        if (!csv && prior) {
+            // A broker-confirmed DRIP tag may be added to the exact same trade.
+            // Removing it or changing any other economic field needs review.
+            const upgrade = row.kind === 'fill' && row.reinvestment ? true : undefined;
+            if (prior.account !== input.account || prior.source !== input.source ||
+                (oldFills.has(row.sourceRef) && oldFlows.has(row.sourceRef))) throw new FlexConflict(row.sourceRef);
+            // A delay of an otherwise identical credit can only reduce buying
+            // power. Never move a payment earlier on a stale or amended export.
+            if (row.amountCents > 0 && row.postedDate > prior.postedDate &&
+                economicKey({ ...prior, postedDate: row.postedDate }) === economicKey(row)) {
+                delayed.set(row.sourceRef, { fill: row.kind === 'fill', from: prior.postedDate, to: row.postedDate });
+                continue;
+            }
+            if (economicKey(prior, upgrade) !== economicKey(row)) throw new FlexConflict(row.sourceRef);
         }
         if (row.kind === 'fill' && row.reinvestment) {
             if (oldFlows.has(row.sourceRef)) throw new ReinvestmentImportConflict();
@@ -130,14 +175,23 @@ export async function writeImport(userId: string, input: {
     const skipped = input.rows.length - fresh.length;
     const Imports = ledgerImportModel(db);
     const fileSha256 = createHash('sha256').update(input.text).digest('hex');
-    const batch = { userId, account: input.account, source: input.source, fileSha256 };
+    // A reordered export can repair a torn CSV batch only if every occurrence
+    // and its economics match. Legacy batches still require the original file.
+    const rowsSha256 = csv ? createHash('sha256').update(JSON.stringify(input.rows.map(row =>
+        JSON.stringify([row.sourceRef, economicKey(row)])).sort())).digest('hex') : undefined;
+    const batch = { userId, account: input.account, source: input.source,
+        ...(rowsSha256 ? { $or: [{ rowsSha256 }, { rowsSha256: { $exists: false }, fileSha256 }] } : { fileSha256 }) };
     const priorIncomplete = await Imports.find({ ...batch, state: { $in: ['pending', 'failed'] } }, { _id: 1 }).lean();
+    const correctionRefs = csv ? [] : [...refs, ...input.rows.flatMap(row =>
+        row.kind === 'cash_flow' && row.sourceRef.startsWith('ibkr:cash:') ? [cashReviewRef(row)] : [])];
     const corrections = csv ? [] : await Imports.find({ userId, account: input.account, source: input.source,
-        state: 'failed', requiredTradeRef: { $in: refs } }, { _id: 1 }).lean();
+        state: 'failed', requiredTradeRef: { $in: correctionRefs } }, { _id: 1 }).lean();
     const record = await Imports.create({
         userId, account: input.account, source: input.source, fileName: String(input.fileName ?? '').slice(0, 200),
-        fileSha256, state: 'pending',
-        added: 0, skipped, warnings: [...(tags.length ? [`Identified ${tags.length} existing dividend reinvestment trade(s); amounts and holdings unchanged.`] : []), ...input.warnings].slice(0, 50),
+        fileSha256, rowsSha256, state: 'pending',
+        ...(delayed.size && { settlementChanges: [...delayed].map(([sourceRef, { from, to }]) => ({ sourceRef, from, to })) }),
+        added: 0, skipped, warnings: [
+            ...(tags.length ? [`Identified ${tags.length} existing dividend reinvestment trade(s); amounts and holdings unchanged.`] : []), ...input.warnings].slice(0, 50),
     });
     const importId = String(record._id);
     const strip = <T extends { kind: string }>(row: T) => { const { kind, ...rest } = row; void kind; return rest; };
@@ -160,6 +214,28 @@ export async function writeImport(userId: string, input: {
     };
     try {
         const added = (await insert(Fill, fills)) + (await insert(CashFlow, flows));
+        // Another worker may have passed the preflight simultaneously.
+        // Verify which rows actually won, including collisions across collections.
+        if (!csv && fresh.length) {
+            const filter = { userId, sourceRef: { $in: fresh.map(r => r.sourceRef) } };
+            const [trades, movements] = await Promise.all([Fill.find(filter).lean(), CashFlow.find(filter).lean()]);
+            const winners = new Map<string, EconomicRow>();
+            for (const winner of [...trades, ...movements]) {
+                if (winners.has(winner.sourceRef)) throw new FlexConflict(winner.sourceRef);
+                winners.set(winner.sourceRef, winner);
+            }
+            for (const row of fresh) {
+                const winner = winners.get(row.sourceRef);
+                if (!winner || winner.account !== input.account || winner.source !== input.source ||
+                    economicKey(winner) !== economicKey(row)) throw new FlexConflict(row.sourceRef);
+            }
+        }
+        for (const [sourceRef, { fill, from, to }] of delayed) {
+            const filter = { userId, account: input.account, sourceRef, postedDate: { $in: [from, to] }, amountCents: { $gt: 0 } };
+            const patch = { $set: { postedDate: to } };
+            const result = fill ? await Fill.updateOne(filter, patch) : await CashFlow.updateOne(filter, patch);
+            if (!result.matchedCount) throw new FlexConflict(sourceRef);
+        }
         for (const [sourceRef, price] of transferPrices) {
             const result = await Fill.updateOne({ userId, account: input.account, sourceRef, price: { $in: [0, price] } }, { $set: { price } });
             if (!result.matchedCount) throw new FlexConflict(sourceRef);

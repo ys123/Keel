@@ -10,7 +10,7 @@ import type { AllocationView } from '@/lib/market/allocation';
 import { recordRegret, type RegretPrompt } from '@/lib/actions/behavior.actions';
 import type { PolicyState } from '@/lib/actions/policy.actions';
 import { useLiveQuotes } from '@/hooks/useLiveQuotes';
-import { compareLive, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM_SILENCE_MS, type LiveSource } from '@/lib/order-live';
+import { compareLive, freshOrderQuote, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM_SILENCE_MS, type LiveSource } from '@/lib/order-live';
 import type { Reference } from '@/lib/market/reference';
 import type { BaseRates } from '@/lib/base-rates';
 import type { ExposureView } from '@/lib/market/exposure';
@@ -68,10 +68,6 @@ function useOrderLivePrice(symbol: string): { price: number; source: LiveSource 
     const [, rerender] = useState(0);
 
     useEffect(() => {
-        if (streamed?.src === 'tiingo' && streamed.c) lastStreamAt.current = Date.now();
-    }, [streamed?.c, streamed?.t, streamed?.src]);
-
-    useEffect(() => {
         lastStreamAt.current = null;
         const mountedAt = Date.now();
         let lastPoll = 0;
@@ -84,16 +80,25 @@ function useOrderLivePrice(symbol: string): { price: number; source: LiveSource 
             if (now - lastPoll < FINNHUB_POLL_MS) return;
             lastPoll = now;
             const q = await fetchOrderQuote(symbol).catch(() => null);
-            if (q && !cancelled) setFinnhub({ symbol, price: q.c, at: now });
+            if (!cancelled) setFinnhub(q && freshOrderQuote(q.c, q.t, 3 * FINNHUB_POLL_MS)
+                ? { symbol, price: q.c, at: q.t } : null);
         };
         const timer = setInterval(tick, 15_000);
         return () => { cancelled = true; clearInterval(timer); };
     }, [symbol]);
 
-    const streamFresh = lastStreamAt.current !== null && Date.now() - lastStreamAt.current <= STREAM_SILENCE_MS;
-    if (streamed?.src === 'tiingo' && streamed.c && streamFresh) return { price: streamed.c, source: 'tiingo' };
-    if (finnhub && finnhub.symbol === symbol && Date.now() - finnhub.at <= 3 * FINNHUB_POLL_MS) return { price: finnhub.price, source: 'finnhub' };
-    if (streamed?.src === 'tiingo' && streamed.c) return { price: streamed.c, source: 'tiingo' };
+    useEffect(() => {
+        if (streamed?.src === 'tiingo' && streamed.t && freshOrderQuote(streamed.c, streamed.t, STREAM_SILENCE_MS)) {
+            lastStreamAt.current = streamed.t * 1000;
+        }
+    }, [symbol, streamed?.c, streamed?.t, streamed?.src]);
+
+    if (streamed?.src === 'tiingo' && streamed.c && freshOrderQuote(streamed.c, streamed.t, STREAM_SILENCE_MS)) {
+        return { price: streamed.c, source: 'tiingo' };
+    }
+    if (finnhub?.symbol === symbol && freshOrderQuote(finnhub.price, finnhub.at, 3 * FINNHUB_POLL_MS)) {
+        return { price: finnhub.price, source: 'finnhub' };
+    }
     return null;
 }
 
@@ -260,6 +265,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     };
 
     const live = useOrderLivePrice(sym);
+    const session = nowInNewYork();
+    const awaitingQuote = !live && isRegularHours(session.minutes, isTradingDay(session.date), session.date);
     const r = ref[sym];
     const fetched = r && r !== 'loading' ? r : null;
     const manual = st.manual[sym];
@@ -455,7 +462,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 ? t('liveFills', { price: usd(liveCmp.priceCents), limit: usd(liveCmp.limitCents) })
                 : t('liveAbove', { price: usd(liveCmp.priceCents), limit: usd(liveCmp.limitCents), pct: (liveCmp.pct * 100).toFixed(2) }))
                 + ` · ${live!.source === 'tiingo' ? t('liveViaTiingo') : t('liveViaFinnhub')}`,
-        } : null,
+        } : awaitingQuote && topLimit ? { key: 'live', text: t('liveUnavailable') } : null,
         rate && rate.touch21 !== null && rate.medianMae21 !== null ? {
             key: 'baseRates',
             text: rate.estimate

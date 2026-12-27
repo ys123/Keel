@@ -4,6 +4,7 @@
 // is an audit row. The holdings and Cash Position shown come from the ledger, worked out by the same functions as the
 // ledger page; nothing here edits a record.
 
+import { ledgerWrite } from '@/lib/ledger/revision';
 import { isRolloverMode, validReserve, type RolloverMode } from '@/lib/ledger/rollover';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
@@ -265,12 +266,12 @@ export async function deletePortfolio(id: string, confirmName?: string): Promise
     const filter = { userId, account: p.id };
     // The migrated ETF Portfolio also owns the imports saved before R10, which carry no account
     await markPortfoliosMigrated(userId);
-    const [f, c, s] = await Promise.all([
+    const [f, c, s] = await ledgerWrite(db, userId, p.id, () => Promise.all([
         fillModel(db).deleteMany(filter),
         cashFlowModel(db).deleteMany(filter),
         ledgerStatementModel(db).deleteMany(filter),
         ledgerImportModel(db).deleteMany({ userId, ...legacyImportFilter(p.id) }),
-    ]);
+    ]));
     await portfolioModel(db).deleteOne({ userId, id: p.id });
     await recordAudit(userId, 'portfolio', 'delete', 'ok');
     revalidate();

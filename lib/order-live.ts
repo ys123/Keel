@@ -4,6 +4,7 @@
 // Source: Tiingo's IEX stream first. When it has been silent for more than two minutes during regular hours, the
 // card asks Finnhub's /quote for its one symbol every 60 seconds instead, and says so.
 
+import { isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { sessionClose } from '@/lib/chart/intraday';
 
 export const STREAM_SILENCE_MS = 2 * 60_000;
@@ -31,3 +32,15 @@ export function shouldPollFinnhub(opts: { now: number; mountedAt: number; lastSt
 /** Use the chart's session boundary, including shortened trading days. */
 export const isRegularHours = (minutes: number, tradingDay: boolean, day?: string) =>
     tradingDay && minutes >= 9 * 60 + 30 && minutes < (day ? sessionClose(day) : 16 * 60);
+
+// The transport can serve cached quotes. Only exchange time (seconds) is
+// evidence of freshness, including immediately after a poll or reconnect.
+export function freshOrderQuote(price: number | undefined, seconds: number | undefined, maxAge: number, now = Date.now()) {
+    if (!price || price <= 0 || !Number.isFinite(price) || !seconds || !Number.isFinite(seconds)) return false;
+    const at = seconds * 1000;
+    if (at > now || now - at > maxAge) return false;
+    const current = nowInNewYork(new Date(now));
+    const quote = nowInNewYork(new Date(at));
+    return quote.date === current.date && isRegularHours(current.minutes, isTradingDay(current.date), current.date)
+        && isRegularHours(quote.minutes, true, quote.date);
+}

@@ -1,5 +1,6 @@
 'use server';
 
+import { LedgerChanged, ledgerVersion, checkLedgerVersion, ledgerWrite } from '@/lib/ledger/revision';
 import { revalidatePath } from 'next/cache';
 import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
@@ -105,6 +106,8 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const [settings, etf] = await Promise.all([readOrderSettings(userId), portfolioByRole(userId, 'etf')]);
         if (!etf) return { ...empty, noPortfolio: true };
         const account = etf.id;
+        // Include prefill, marks, fills and dividends in the same read as cash.
+        const version = await ledgerVersion(db, userId, account);
         const [{ funding, closed }, choices] = await Promise.all([readPlanSchedule(userId, settings), readBoundaryChoices(userId)]);
         const today = nowInNewYork().date;
         // A merged boundary week (R17): the card's cycle and this week's order move to d1
@@ -143,6 +146,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         ]);
         if (conflict) return { ...empty, failed: true, reinvestmentConflict: true };
         if (balance.unreconciled) return { ...empty, account, failed: true, reconciliationConflict: true };
+        await checkLedgerVersion(db, userId, account, version);
         const { cash, opening } = balance;
         if ((cash !== null && !Number.isSafeInteger(cash)) || debits.some(f => !Number.isSafeInteger(f.amountCents)) || credits.some(c => !Number.isSafeInteger(c.amount))) {
             return { ...empty, failed: true };
@@ -185,6 +189,8 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     const today = nowInNewYork().date;
     if (date !== guideWindow(today, closed, funding, choices).buyDate) return { ok: false };
     const db = await connectToDatabase();
+    const version = await ledgerVersion(db, userId, etf.id).catch(() => null);
+    if (version === null) return { ok: false };
     const guide = await getOrderGuide(symbol);
     if (guide.failed || guide.account !== etf.id) return { ok: false };
     if (carry > 0) {
@@ -205,11 +211,15 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     // Legacy rows use the bare date. Keep them readable without mutating
     // an old owner's mark after the ETF role moves to another portfolio.
     if (guide.activity?.placed.some(p => p.date === date)) return { ok: true };
-    await behaviorEventModel(db).updateOne(
+    const marked = await ledgerWrite(db, userId, etf.id, async () => behaviorEventModel(db).updateOne(
         { userId, type: 'order_placed', ref: date + ':' + etf.id },
         { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol } } },
         { upsert: true },
-    );
+    ), version).catch(error => {
+        if (error instanceof LedgerChanged) return null;
+        throw error;
+    });
+    if (!marked) return { ok: false };
     revalidatePath('/plan');
     return { ok: true };
 }

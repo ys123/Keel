@@ -53,10 +53,14 @@ export function nyseHolidays(y: number): Record<string, Holiday> {
 
 export const holidayOn = (s: string): Holiday | null => nyseHolidays(Number(s.slice(0, 4)))[s] ?? null;
 
+// Exchange-wide days of mourning. Keep actual missing sessions distinct
+// from announced closures for the shadow strategy's gap checks.
+const exceptionalClosures = new Set(['2018-12-05', '2025-01-09']);
+
 export function isTradingDay(s: string, extraClosed: ReadonlySet<string> = new Set()): boolean {
     const w = dayOfWeek(s);
     // NYSE national day of mourning (outside the recurring holiday rules).
-    return w !== 0 && w !== 6 && s !== '2025-01-09' && !holidayOn(s) && !extraClosed.has(s);
+    return w !== 0 && w !== 6 && !exceptionalClosures.has(s) && !holidayOn(s) && !extraClosed.has(s);
 }
 
 export const nextTradingDay = (s: string, extraClosed?: ReadonlySet<string>) => {

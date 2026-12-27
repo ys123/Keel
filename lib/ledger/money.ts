@@ -51,5 +51,20 @@ export function parsePrice(raw: string | undefined | null): number | null {
 
 export const roundQty = (q: number) => Math.round(q * 1e6) / 1e6;
 
+// Average cost of a sale or transfer, rounded once to cents. Convert both
+// quantities to the same microshare units as holdings before dividing. This
+// keeps half-cent ties exact even after summing many fractional executions.
+export function removedBasis(costCents: number, sold: number, held: number): number {
+    if (sold <= 0 || held <= 0) return 0;
+    if (sold >= held) return costCents;
+    const total = Math.round(held * 1e6);
+    const units = Math.round(sold * 1e6);
+    if (!Number.isSafeInteger(costCents) || !Number.isSafeInteger(total) || total === 0) {
+        return Math.round(costCents * (sold / held));
+    }
+    const denominator = BigInt(total);
+    return Number((BigInt(costCents) * BigInt(units) + denominator / BigInt(2)) / denominator);
+}
+
 export const formatCents = (cents: number) =>
     `${cents < 0 ? '-' : ''}$${(Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

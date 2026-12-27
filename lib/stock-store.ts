@@ -1,3 +1,4 @@
+import { ledgerVersion, checkLedgerVersion } from '@/lib/ledger/revision';
 import { productCents } from '@/lib/ledger/money';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
@@ -137,13 +138,14 @@ export async function readStockCards(userId: string, now = new Date(), withRefer
     if (!symbols.size) return [];
     // Resolve the role once so the fills and funding cannot come from different accounts.
     const account = await portfolioByRole(userId, 'stock');
+    const db = await connectToDatabase();
+    const version = account ? await ledgerVersion(db, userId, account.id).catch(() => null) : null;
     const cards = await Promise.all([...symbols].sort().map((s) => readStockCard(userId, s, now, withReference, account?.id ?? NONE_ID)));
     if (!cards.some(c => c.status.kind === 'order')) return cards;
-    if (!account) return fundStockOrders(cards, null, 0);
+    if (!account || version === null) return fundStockOrders(cards, null, account?.cashReserveCents ?? 0);
     const today = nowInNewYork(now).date;
     const reserve = account.cashReserveCents ?? 0;
     try {
-        const db = await connectToDatabase();
         const [balance, latest] = await Promise.all([
             accountCash(db, userId, account.id, today),
             account.source === 'manual' ? null : ledgerImportModel(db).findOne({
@@ -151,6 +153,7 @@ export async function readStockCards(userId: string, now = new Date(), withRefer
                 state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' },
             }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean(),
         ]);
+        await checkLedgerVersion(db, userId, account.id, version);
         const uploaded = latest ? nowInNewYork(new Date(latest.createdAt)).date : null;
         const last = uploaded && latest?.through && latest.through < uploaded ? latest.through : uploaded;
         const fresh = account.source === 'manual' || importState(last, today).state === 'ok';

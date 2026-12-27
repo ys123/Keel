@@ -5,7 +5,7 @@
 // the cost as of the shares sold. Withholding is any cash movement whose Action names it (Schwab writes
 // "NRA Tax Adj"); a positive adjustment (a refund) counts against it.
 
-import { productCents, roundQty } from '@/lib/ledger/money';
+import { productCents, removedBasis, roundQty } from '@/lib/ledger/money';
 
 export type ValueEntry = {
     unsettled?: boolean;
@@ -82,8 +82,12 @@ export function transferValue(e: { kind: string; action?: string; amountCents: n
     return Number.isSafeInteger(amount) ? amount : null;
 }
 
+// A split changes the units in which that session's trades are reported.
+// In particular a reverse split is a negative quantity, not an end-of-day sale.
+const shareAdjustment = (r: ValueEntry) => r.kind === 'fill' && r.amountCents === 0 && /^CA\b/.test(r.action);
 const byDate = (a: ValueEntry, b: ValueEntry) =>
-    ledgerDay(a).localeCompare(ledgerDay(b)) || (b.qty ?? 0) - (a.qty ?? 0)
+    ledgerDay(a).localeCompare(ledgerDay(b)) || Number(shareAdjustment(b)) - Number(shareAdjustment(a))
+    || (b.qty ?? 0) - (a.qty ?? 0)
     || a.postedDate.localeCompare(b.postedDate) || a.amountCents - b.amountCents;
 
 type Acc = { qty: number; costCents: number; realizedCents: number; gross: number; tax: number; bought: number };
@@ -117,7 +121,7 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
         if (e.kind === 'fill') {
             if (!symbol || !e.qty) return;
             const a = get(symbol);
-            if (e.amountCents === 0 && /^CA\b/.test(e.action)) {
+            if (shareAdjustment(e)) {
                 a.qty += e.qty;
                 return;
             }
@@ -136,7 +140,7 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
                 a.bought += -e.amountCents;
             } else {
                 const sold = Math.min(-e.qty, Math.max(0, a.qty));
-                const removed = a.qty > 0 ? Math.round((a.costCents * sold) / a.qty) : 0;
+                const removed = removedBasis(a.costCents, sold, a.qty);
                 a.qty += e.qty;
                 if (Math.abs(a.qty) < 1e-12) a.qty = 0;
                 a.costCents = a.qty === 0 ? 0 : a.costCents - removed;
