@@ -71,6 +71,7 @@ export type OrderGuide = {
     noPortfolio?: boolean;
     activity?: BudgetActivity;
     reinvestmentMode?: ReinvestmentMode;
+    reinvestmentModeMismatch?: boolean;
     rolloverMode?: RolloverMode;
     cashReserveCents?: number;
     opening?: OpeningCash;
@@ -166,7 +167,8 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const uploaded = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
         const lastImport = uploaded && lastImportRow?.through && lastImportRow.through < uploaded ? lastImportRow.through : uploaded;
         const imports = needsImport ? importState(lastImport, today) : { state: 'ok' as const, days: null };
-        return { account, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode), activity, next: cyc?.next };
+        return { account, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode),
+            reinvestmentModeMismatch: etf.reinvestmentMode !== 'drip' && debits.some(f => f.reinvestment), activity, next: cyc?.next };
     } catch {
         return { ...empty, failed: true };
     }

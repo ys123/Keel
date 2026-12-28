@@ -26,7 +26,7 @@ import { providerEventModel } from '@/database/models/provider-event.model';
 import { fillModel } from '@/database/models/ledger.model';
 import { watchlistModel } from '@/database/models/watchlist.model';
 import { readPolicySymbols } from '@/lib/policy-store';
-import { addDays, isTradingDay } from '@/lib/nyse-calendar';
+import { addDays, isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { assessFreshness, lastCompleteSession, type Freshness } from '@/lib/market/freshness';
 import { fetchTiingoHistory, getUnstoredDailyBars, getUnstoredLongBars } from '@/lib/market/tiingo';
 import { tiingoTicker, type TiingoError } from '@/lib/tiingo';
@@ -226,16 +226,27 @@ const toBar = (r: Row): DailyBar => ({
     fetchedAt: r.fetchedAt instanceof Date ? r.fetchedAt.toISOString() : String(r.fetchedAt),
 });
 
-async function latestStoredDate(symbol: string): Promise<string | null> {
-    const db = await connectToDatabase();
-    const row = await marketDailyBarModel(db).findOne({ symbol }, { date: 1 }).sort({ date: -1 }).lean();
-    return row?.date ?? null;
+function needsCorrection(row: { date: string; fetchedAt?: Date | string }, now: Date) {
+    const fetched = new Date(row.fetchedAt ?? '');
+    if (!Number.isFinite(fetched.getTime())) return true;
+    const cur = nowInNewYork(now);
+    const prior = nowInNewYork(fetched);
+    return (cur.date > row.date || (cur.date === row.date && cur.minutes >= 1200)) &&
+        (prior.date < row.date || (prior.date === row.date && prior.minutes < 1200));
 }
 
-async function storeBars(symbol: string, bars: readonly DailyBar[], replace: boolean) {
+async function latestStoredDate(symbol: string): Promise<string | null> {
+    return (await latestRow(symbol))?.date ?? null;
+}
+
+async function latestRow(symbol: string) {
+    const db = await connectToDatabase();
+    return marketDailyBarModel(db).findOne({ symbol }, { date: 1, fetchedAt: 1 }).sort({ date: -1 }).lean();
+}
+
+async function storeBars(symbol: string, bars: readonly DailyBar[]) {
     const db = await connectToDatabase();
     const Bars = marketDailyBarModel(db);
-    if (replace) await Bars.deleteMany({ symbol });
     if (!bars.length) return;
     await Bars.bulkWrite(bars.map((b) => ({
         updateOne: {
@@ -294,7 +305,7 @@ async function forgetUnknownViewed(symbol: string) {
 }
 
 // Brings a stored symbol's bars up to the last complete session. Ten years on first sight; afterwards from the day
-// after the newest stored bar. A split in the new rows changes every older adjClose, so the whole history is
+// a week before the newest stored bar. A split in the new rows changes every older adjClose, so the whole history is
 // fetched again and replaced. Failures leave the store as it was and are noted with their reason.
 async function syncSymbol(symbol: string, limit?: RequestLimit, now = new Date()): Promise<SyncOutcome> {
     if (!tiingoTicker(symbol)) {
@@ -305,9 +316,10 @@ async function syncSymbol(symbol: string, limit?: RequestLimit, now = new Date()
         await noteAttempt(symbol, now, 'notFound');
         return { status: 'failed', reason: 'notFound' };
     }
-    const latest = await latestStoredDate(symbol);
+    const row = await latestRow(symbol);
+    const latest = row?.date;
     const expected = lastCompleteSession(now);
-    if (latest && latest >= expected) return { status: 'current' };
+    if (latest && latest >= expected && !needsCorrection(row!, now)) return { status: 'current' };
     const tried = lastAttempt.get(symbol);
     if (tried && now.getTime() - tried < RETRY_AFTER_MS) return { status: 'throttled' };
     if (limit && limit.left <= 0) return { status: 'budget' };
@@ -316,7 +328,7 @@ async function syncSymbol(symbol: string, limit?: RequestLimit, now = new Date()
     const today = now.toISOString().slice(0, 10);
     const backfillFrom = `${Number(today.slice(0, 4)) - BACKFILL_YEARS}${today.slice(4)}`;
     // Only finished sessions are stored: a row for a session still trading (or not yet final) would otherwise stay
-    // in the store for good, since the next sync starts after the newest stored date.
+    // in the store for good, since the next sync starts the correction window.
     const complete = (bars: DailyBar[]) => bars.filter((b) => b.date <= expected);
     const fetch = async (from: string) => {
         if (limit) limit.left--;
@@ -325,31 +337,42 @@ async function syncSymbol(symbol: string, limit?: RequestLimit, now = new Date()
         if (limit && !res.ok && res.error === 'budget') limit.left++;
         return res;
     };
-    const failed = async (error: TiingoError | 'budget'): Promise<SyncOutcome> => {
+    const failed = async (error: TiingoError | 'budget' | 'noData'): Promise<SyncOutcome> => {
         if (error === 'budget') {
             lastAttempt.delete(symbol); // not the symbol's fault: the next run tries again at once
             return { status: 'budget' };
         }
-        const reason = reasonOf(error);
+        const reason = error === 'noData' ? error : reasonOf(error);
         await noteAttempt(symbol, now, reason);
         if (!latest && (reason === 'notFound' || reason === 'noData')) await forgetUnknownViewed(symbol);
         return { status: 'failed', reason };
     };
-    const history = await fetch(latest ? addDays(latest, 1) : backfillFrom);
+    const from = latest ? addDays(latest, -7) : backfillFrom;
+    const history = await fetch(from);
     if (!history.ok) return failed(history.error);
     const fresh = complete(history.bars);
-    if (latest && fresh.some((b) => b.splitFactor !== 1)) {
+    // Compare the overlap so that a corrected or withdrawn split also refreshes
+    // adjusted history, without re-fetching it on every sync after a split.
+    const prior = latest ? await marketDailyBarModel(await connectToDatabase())
+        .find({ symbol, date: { $gte: from } }, { date: 1, splitFactor: 1 }).sort({ date: 1 }).lean() : [];
+    const known = new Map(prior.map(r => [r.date, r.splitFactor ?? 1]));
+    const changed = fresh.filter(b => (known.get(b.date) ?? 1) !== (b.splitFactor ?? 1));
+    if (latest && changed.length) {
         if (limit && limit.left <= 0) return failed('budget');
         const full = await fetch(backfillFrom);
         if (!full.ok) return failed(full.error);
         const bars = complete(full.bars);
-        if (bars.length) await storeBars(symbol, bars, true);
+        const replacements = new Map(bars.map(b => [b.date, b.splitFactor]));
+        if (!bars.length || changed.some(b => replacements.get(b.date) !== b.splitFactor) ||
+            prior.some(b => !replacements.has(b.date))) return failed('noData');
+        // Never delete known bars before a replacement has been validated and written.
+        await storeBars(symbol, bars);
         await noteAttempt(symbol, now, null, bars.at(-1)?.date ?? null, bars.length > 0);
         return { status: 'stored' };
     }
-    await storeBars(symbol, fresh, false);
-    await noteAttempt(symbol, now, latest || fresh.length ? null : 'noData', fresh.at(-1)?.date ?? latest, !latest && fresh.length > 0);
-    if (!latest && !fresh.length) await forgetUnknownViewed(symbol);
+    if (!fresh.length || (latest && fresh.at(-1)!.date < latest)) return failed('noData');
+    await storeBars(symbol, fresh);
+    await noteAttempt(symbol, now, null, fresh.at(-1)!.date, !latest);
     if (fresh.some((b) => b.date >= expected)) lastAttempt.delete(symbol);
     return latest || fresh.length ? { status: 'stored' } : { status: 'failed', reason: 'noData' };
 }
@@ -467,7 +490,7 @@ export function syncStoredBars(now = new Date(), trigger: 'cron' | 'manual' = 'c
 async function recordFillRun(out: SyncBarsResult, trigger: 'cron' | 'manual', at: Date) {
     try {
         const db = await connectToDatabase();
-        await providerEventModel(db).create({ provider: 'tiingo', job: 'sync-bars', ...(trigger === 'manual' ? { trigger } : {}), ok: out.failed === 0, added: out.added, failed: out.failed, request: false, at });
+        await providerEventModel(db).create({ provider: 'tiingo', job: 'sync-bars', ...(trigger === 'manual' ? { trigger } : {}), ok: out.failed === 0 && (!out.stoppedBy || out.stoppedBy === 'budget'), added: out.added, failed: out.failed, request: false, at });
     } catch { /* log only */ }
 }
 
@@ -482,7 +505,7 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
     const latest = await getStoredLatest(symbols, { count: false });
     const expected = lastCompleteSession(now);
     const behind = symbols
-        .filter((s) => !latest[s] || latest[s]!.date < expected)
+        .filter((s) => !latest[s] || latest[s]!.date < expected || needsCorrection(latest[s]!, now))
         .sort((a, b) => (latest[a]?.date ?? '').localeCompare(latest[b]?.date ?? '') || a.localeCompare(b));
     const { key, plan } = await getBackgroundTiingoCredentials();
     const maxRequests = tiingoLimits(plan).syncMaxRequests;
@@ -492,6 +515,7 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
     if (behind.length && !key) {
         out.remaining = behind.length;
         out.stoppedBy = 'invalidKey';
+        await recordFillRun(out, trigger, now);
         console.warn('[sync-bars] no Tiingo key: set TIINGO_API_KEY in .env or save one in Profile → API keys');
         return out;
     }
@@ -509,6 +533,7 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
             const s = behind[i];
             const r = await ensureBars(s, limit, now);
             if (r.status === 'budget') { out.stoppedBy ??= 'budget'; stop = true; continue; }
+            if (r.status === 'throttled') continue;
             done.add(i);
             if (r.status === 'stored') { if (latest[s]) out.updated++; else out.added++; }
             else if (r.status === 'failed') {
@@ -533,6 +558,7 @@ async function syncStoredBarsOnce(now: Date, trigger: 'cron' | 'manual'): Promis
             const r = await fillVolume(s, limit, now).catch((): VolumeOutcome => 'failed');
             if (r === 'budget') { out.stoppedBy ??= 'budget'; stop = true; }
             else if (r === 'filled') out.volumeFilled++;
+            else if (r === 'failed') out.failed++;
             else if (typeof r === 'object') { out.stoppedBy ??= r.stop; stop = true; }
         }
     };

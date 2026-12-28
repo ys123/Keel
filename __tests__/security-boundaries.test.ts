@@ -19,7 +19,7 @@ vi.mock('@/lib/market/finnhub-client', () => ({
 
 import { auth, getSession } from '@/lib/better-auth/auth';
 import { POST as login } from '@/app/api/auth/[...all]/route';
-import { signInWithEmail } from '@/lib/actions/auth.actions';
+import { signInWithEmail, signUpWithEmail, requestPasswordResetEmail } from '@/lib/actions/auth.actions';
 import { isRateLimited } from '@/lib/rate-limit';
 import { fetchOrderQuote } from '@/lib/actions/calculator.actions';
 import { searchStocksForPalette } from '@/lib/actions/search.actions';
@@ -130,3 +130,19 @@ it('allows same-origin beacons, then prevents writes and provider calls after si
     expect(await searchStocksForPalette('SCHD')).toEqual({ ok: false, reason: 'signed_out' });
     expect(fetchJSON).not.toHaveBeenCalled();
 }, 30_000);
+
+it('shares one registration budget across the UI and HTTP', async () => {
+    await isRateLimited('sign-up:email:' + account.email, 3, 3600, 2);
+    expect(await signUpWithEmail({ ...account, fullName: 'Fixture' })).toMatchObject({ success: true });
+    const response = await login(request('/api/auth/sign-up/email', { ...account, name: 'Fixture' }));
+    expect(response.status).toBe(429);
+    expect(await signUpWithEmail({ ...account, fullName: 'Fixture' })).toMatchObject({ error: 'tooManyAttempts' });
+});
+
+it('enforces the same reset budget on both entry points', async () => {
+    vi.stubEnv('NODEMAILER_EMAIL', 'test@example.invalid');
+    vi.stubEnv('NODEMAILER_PASSWORD', 'fixture');
+    await isRateLimited('reset:email:' + account.email, 3, 3600, 3);
+    expect((await login(request('/api/auth/request-password-reset', { email: account.email }))).status).toBe(429);
+    expect(await requestPasswordResetEmail(account)).toMatchObject({ error: 'tooManyAttempts' });
+});

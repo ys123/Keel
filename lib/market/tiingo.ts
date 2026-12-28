@@ -127,7 +127,7 @@ async function get(path: string, params: Record<string, string>, ttl: number | (
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     // A plan-dependent lifetime goes in the key, so switching Starter to Power in Profile takes effect at once instead
     // of after the old (15-minute) entry runs out
-    const key = `${fingerprint(apiKey)}:${typeof ttl === 'function' ? `${plan}:` : ''}${url.pathname}${url.search}`;
+    const key = `${fingerprint(apiKey)}:${ttlMs}:${typeof ttl === 'function' ? `${plan}:` : ''}${url.pathname}${url.search}`;
     const hit = cache.get(key);
     if (hit && hit.until > Date.now()) return hit.outcome;
     const pending = inFlight.get(key);
@@ -226,10 +226,10 @@ export async function getTiingoIntraday(symbol: string, day: string): Promise<{ 
 
 // A same-day daily row may already report an ex-date or split. Only use those fields, never
 // the provisional close or volume. The shared budget and cache also apply to this optional lookup.
-export async function watchAdjustment(symbol: string, day: string) {
+export async function watchAdjustment(symbol: string, day: string, ttlMs = 3600_000) {
     const ticker = tiingoTicker(symbol);
     if (!ticker) return undefined;
-    const got = await get(`/tiingo/daily/${encodeURIComponent(ticker)}/prices`, { startDate: day, endDate: day }, 3600_000);
+    const got = await get(`/tiingo/daily/${encodeURIComponent(ticker)}/prices`, { startDate: day, endDate: day }, ttlMs);
     if (!got.ok || !Array.isArray(got.body)) return undefined;
     const row = got.body.find(r => typeof r?.date === 'string' && r.date.slice(0, 10) === day);
     if (!Number.isFinite(row?.divCash) || row.divCash < 0 || !Number.isFinite(row.splitFactor) || row.splitFactor <= 0) return undefined;

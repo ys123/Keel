@@ -53,6 +53,8 @@ export interface ILedgerImport {
     through?: string;
     requiredTradeRef?: string;
     rowsSha256?: string;
+    accountScopeDigest?: string;
+    reclassified?: number;
     review?: { scope: string; keys: string[]; excluded: string[]; prefix?: number };
     creditReview?: string;
     creditDecisions?: { incoming: string; prior: string; choice: 'same' | 'distinct' }[];
@@ -67,6 +69,8 @@ const ImportSchema = new Schema<ILedgerImport>({
     through: String,
     requiredTradeRef: String,
     rowsSha256: String,
+    accountScopeDigest: String,
+    reclassified: Number,
     review: { type: new Schema({ scope: String, keys: [String], excluded: [String], prefix: Number }, { _id: false }), default: undefined },
     creditReview: String,
     creditDecisions: { type: [{ incoming: String, prior: String, choice: String, _id: false }], default: undefined },
@@ -103,11 +107,11 @@ const StatementSchema = new Schema<ILedgerStatement>({
 
 // The user's own classification of a Schwab Action, or of an IBKR Cash Transactions type (stored as "ibkr:<type>"),
 // that the importer doesn't know.
-export interface ILedgerActionRule { userId: string; action: string; type: (typeof CASH_FLOW_TYPES)[number] }
+export interface ILedgerActionRule { userId: string; action: string; type: (typeof CASH_FLOW_TYPES)[number] | 'buy' | 'sell' | 'share_adjustment' }
 const ActionRuleSchema = new Schema<ILedgerActionRule>({
     userId: { type: String, required: true },
     action: { type: String, required: true },
-    type: { type: String, enum: [...CASH_FLOW_TYPES], required: true },
+    type: { type: String, enum: [...CASH_FLOW_TYPES, 'buy', 'sell', 'share_adjustment'], required: true },
 }, { timestamps: true, collection: 'ledger_action_rules' });
 ActionRuleSchema.index({ userId: 1, action: 1 }, { unique: true });
 

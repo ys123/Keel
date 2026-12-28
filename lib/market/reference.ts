@@ -8,13 +8,16 @@ import { productCents } from '@/lib/ledger/money';
 import { daysAgo, getDailyBarsResult, type DailyBar } from '@/lib/market/daily-bars';
 import { sessionClose } from '@/lib/chart/intraday';
 import { assessFreshness, type Freshness } from '@/lib/market/freshness';
-import { gapsFromBars, markupFromGaps, markupWindowOn, MARKUP_HISTORY_DAYS } from '@/lib/order-calc';
-import { nowInNewYork } from '@/lib/nyse-calendar';
+import { sessionReference, type SessionAdjustment, gapsFromBars, markupFromGaps, markupWindowOn, MARKUP_HISTORY_DAYS } from '@/lib/order-calc';
+import { watchAdjustment } from '@/lib/market/tiingo';
+import { isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 
 export type Reference = {
     symbol: string;
     date: string;
     closeCents: number;
+    adjustment?: SessionAdjustment;
+    adjustmentUnknown?: boolean;
     markup: number;
     gaps: number;
     /** The look-back window in force (R55): the markup used `gaps` of at most `window` opening gaps */
@@ -31,16 +34,31 @@ export function lastCompleteIndex(bars: readonly Pick<DailyBar, 'date'>[], now =
     return i;
 }
 
-export function referenceFromBars(symbol: string, bars: readonly (Pick<DailyBar, 'date' | 'open' | 'close'> & Partial<Pick<DailyBar, 'splitFactor'>>)[], freshness: Freshness, now = new Date()): Reference | null {
+export async function orderAdjustment(symbol: string, last: string | undefined, now = new Date()) {
+    const { date } = nowInNewYork(now);
+    if (!last || date <= last || !isTradingDay(date)) return undefined;
+    try { return await watchAdjustment(symbol, date, 300_000); } catch { return undefined; }
+}
+
+export function referenceFromBars(symbol: string, bars: readonly (Pick<DailyBar, 'date' | 'open' | 'close'> & Partial<Pick<DailyBar, 'splitFactor' | 'divCash'>>)[], freshness: Freshness, now = new Date(), action?: SessionAdjustment): Reference | null {
     const i = lastCompleteIndex(bars, now);
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
     const gaps = gapsFromBars(bars, i, window);
-    return { symbol, date: bars[i].date, closeCents: productCents(1, bars[i].close), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness: freshness.lastDate === bars[i].date ? freshness : assessFreshness(bars[i].date, now) };
+    const day = nowInNewYork(now).date;
+    const pending = day > bars[i].date && isTradingDay(day);
+    const a = pending && action?.day === day ? action : undefined;
+    const price = sessionReference(bars[i].close, a?.split, a?.dividend);
+    if (!price) return null;
+    return { symbol, date: bars[i].date, closeCents: productCents(1, price),
+        ...(a && (a.split !== 1 || a.dividend > 0) && { adjustment: a }), ...(pending && !a && { adjustmentUnknown: true }), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness: freshness.lastDate === bars[i].date ? freshness : assessFreshness(bars[i].date, now) };
 }
 
 // Enough bars for MARKUP_WINDOW gaps plus the previous close, with room for holidays.
 export async function getReference(symbol: string): Promise<Reference | null> {
     const daily = await getDailyBarsResult(symbol, daysAgo(MARKUP_HISTORY_DAYS));
-    return daily && daily.bars.length ? referenceFromBars(symbol, daily.bars, daily.freshness) : null;
+    if (!daily?.bars.length) return null;
+    const now = new Date();
+    return referenceFromBars(symbol, daily.bars, daily.freshness, now,
+        await orderAdjustment(symbol, daily.bars[lastCompleteIndex(daily.bars, now)]?.date, now));
 }

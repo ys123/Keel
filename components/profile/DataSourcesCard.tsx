@@ -61,6 +61,7 @@ export default function DataSourcesCard({ status }: { status: MarketDataStatus }
                     </div>
                     <p className="text-[12px] text-faint tabular-nums">{t('storageCounts', { stored: st.stored, updated: st.updatedToday })} · {t('marketDataHow', { date: status.expected })}</p>
                     <p className="text-[12px] text-faint" data-testid="fill-run">{t('fillRun')} · <CronLastRun at={status.lastFillRunAt} usual={tCron('barsTime')} /></p>
+                    {status.lastFillRunFailed && <p className="text-amber-400 text-sm" data-testid="fill-run-failed">{t('fillFailed')}</p>}
                     {status.usage && (
                         <p className={`text-[12px] tabular-nums ${status.usage.warn ? 'text-warn' : 'text-faint'}`} data-testid="storage-usage">
                             {t('storageUsage', { docs: status.usage.docs.toLocaleString(locale), size: bytes(status.usage.storageBytes), index: bytes(status.usage.indexBytes) })}

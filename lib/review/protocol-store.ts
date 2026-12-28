@@ -33,6 +33,7 @@ export async function syncProtocolSnapshot(userId: string, constants: unknown = 
             const d = r.data as { version: number; constants: ProtocolConstants };
             return { version: d.version, at: new Date(r.at).toISOString(), constants: d.constants, changed: [] as string[] };
         })
+        .filter((v, i, all) => all.findIndex(x => x.version === v.version) === i)
         .sort((a, b) => a.version - b.version)
         .map((v, i, all) => (i === 0 ? v : { ...v, changed: changedKeys(all[i - 1].constants, v.constants) }));
     const versions = await read();
@@ -42,7 +43,9 @@ export async function syncProtocolSnapshot(userId: string, constants: unknown = 
     const own = (constants as { version?: unknown } | null)?.version;
     const version = last ? last.version + 1 : typeof own === 'number' && own >= 1 ? own : 1;
     try {
-        await Events.create({ userId, type: 'rule_change', at: now, ref: `review-protocol:v${version}`, data: { setting: SETTING, version, constants } });
+        await Events.init().catch(() => console.warn('[review] check event indexes for duplicate references'));
+        const key = { userId, type: 'rule_change' as const, ref: 'review-protocol:v' + version };
+        await Events.updateOne(key, { $setOnInsert: { ...key, at: now, data: { setting: SETTING, version, constants } } }, { upsert: true });
     } catch (e) {
         // Two page loads at once: the unique (userId, type, ref) index lets one of them write
         if ((e as { code?: number }).code !== 11000) throw e;

@@ -12,7 +12,7 @@ import { getDailyBarsResult } from '@/lib/market/daily-bars';
 import { getEarningsDates } from '@/lib/actions/finnhub.actions';
 import { isFund } from '@/lib/market/is-fund';
 import { volatilityRatio, REFERENCE_SYMBOL } from '@/lib/base-rates';
-import { isWithholding, valueLedger, type ValueEntry } from '@/lib/ledger/value';
+import { distributionDay, isWithholding, valueLedger, type ValueEntry } from '@/lib/ledger/value';
 import { addDays, nowInNewYork } from '@/lib/nyse-calendar';
 import {
     BAND_LOOKBACK, DEFAULT_WITHHOLDING, buildSeries, dividendMarkers, splitAdjusted, splitMarkers, stdev, validWithholding,
@@ -113,8 +113,8 @@ async function readMarketPart(userId: string, symbol: string) {
         cashFlowModel(db).find({ userId, ...await visibleEntries(userId), symbol, $or: [{ amountCents: { $lte: 0 } }, { postedDate: { $lte: today } }, { postedDate: { $exists: false } }], account: { $in: (await getPortfolios(userId)).map(p => p.id) }, effectiveDate: { $lte: today } }, { postedDate: 1, effectiveDate: 1, amountCents: 1, action: 1, type: 1 }).lean(),
     ]);
     const distributions: DistributionFlow[] = flows.flatMap((c): DistributionFlow[] =>
-        c.type === 'distribution' ? [{ date: c.effectiveDate, amountCents: c.amountCents, kind: 'distribution' }]
-            : isWithholding(c.action ?? '') ? [{ date: c.effectiveDate, amountCents: c.amountCents, kind: 'withholding' }] : []);
+        c.type === 'distribution' ? [{ date: distributionDay(c), amountCents: c.amountCents, kind: 'distribution' }]
+            : isWithholding(c.action ?? '') ? [{ date: distributionDay(c), amountCents: c.amountCents, kind: 'withholding' }] : []);
     const kept = keepByExDate(keptPayments(distributions), bars);
     const first = bars[0].date;
     const earnings = fund ? [] : await getEarningsDates(symbol, first < addDays(today, -365 * 5) ? addDays(today, -365 * 5) : first, addDays(today, 120));

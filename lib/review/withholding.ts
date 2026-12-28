@@ -40,7 +40,7 @@ export function keptPayments(flows: readonly WithholdingFlow[]): KeptPayment[] {
         const total = inYear.reduce((s, p) => s + p.grossCents, 0);
         if (total > 0) for (const p of inYear) p.adjustCents = (adjust * p.grossCents) / total;
     }
-    for (const p of out) p.keep = Math.max(0, (p.grossCents + p.withheldCents + p.adjustCents) / p.grossCents);
+    for (const p of out) p.keep = Math.min(1, Math.max(0, (p.grossCents + p.withheldCents + p.adjustCents) / p.grossCents));
     return out;
 }
 

@@ -14,14 +14,14 @@ import { deriveHoldings, type Holdings, type ReconcileResult } from '@/lib/ledge
 import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
 import { markGaps, reconcileAt, reconcileHistory, reconciledThisMonth, HISTORY_ROWS, type HistoryRow, type MarkGap, type StatementRecord } from '@/lib/ledger/reconcile-history';
 import { nowInNewYork } from '@/lib/nyse-calendar';
-import { isCashFlowType, isLedgerAccount, type CashFlowType, type FillRow, type CashFlowRow, type LedgerAccount } from '@/lib/ledger/types';
+import { isCashFlowType, isLedgerAccount, type FillRow, type CashFlowRow, type LedgerAccount } from '@/lib/ledger/types';
 import { orderedEntries, transferValue } from '@/lib/ledger/value';
 import { parseCents, productCents } from '@/lib/ledger/money';
 import { SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES } from '@/lib/ledger/reinvestment';
 import { settlementEvidence } from '@/lib/ledger/settlement-evidence';
 import { CreditReview, type CreditCandidate, type CreditResponse } from '@/lib/ledger/credit-review';
 import { holdRejectedImport } from '@/lib/ledger/import-review';
-import { ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
+import { ClassificationConflict, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
 import { legacyImportFilter, type Portfolio } from '@/lib/portfolio-rules';
 
@@ -52,7 +52,7 @@ export type LedgerView = {
     history: HistoryRow[];
     markGaps: MarkGap[];
     reconciledThisMonth: boolean;
-    rules: { action: string; type: CashFlowType }[];
+    rules: { action: string; type: ActionRules[string] }[];
 };
 
 const MAX_FILE_BYTES = 2_000_000;
@@ -216,7 +216,7 @@ export async function getLedgerSummary(): Promise<{ lastImportAt: string | null;
 }
 
 export type ImportResult =
-    | { ok: true; added: number; skipped: number; warnings: string[] }
+    | { ok: true; added: number; skipped: number; updated?: number; warnings: string[] }
     | { ok: false; error: LedgerError; problems?: { line: number; problem: string }[] }
     | { ok: false; error: 'creditReview'; token: string; candidates: CreditCandidate[] }
     | { ok: false; error: 'unknownActions'; unknown: { action: string; count: number; example: string }[] };
@@ -250,20 +250,24 @@ export async function importSchwabCsv(fileName: string, text: string, portfolioI
         if (!parsed.ok) {
             if (parsed.reason !== 'no-header') {
                 await holdRejectedImport(userId, target.id, 'schwab_csv', text,
-                    parsed.reason === 'bad-rows' ? new Set(parsed.problems.map(p => p.line)) : undefined);
+                    new Set(parsed.reason === 'bad-rows' ? parsed.problems.map(p => p.line) : parsed.invalidLines));
                 revalidate();
             }
             if (parsed.reason === 'unknown-actions') return { ok: false, error: 'unknownActions', unknown: parsed.unknown };
             if (parsed.reason === 'bad-rows') return { ok: false, error: 'badRows', problems: parsed.problems.slice(0, 20) };
             return { ok: false, error: 'noHeader' };
         }
-        const { added, skipped } = await writeImport(userId, { account: target.id, source: 'schwab_csv', fileName, text, review, rows: parsed.rows, warnings: parsed.warnings });
+        const { added, skipped, updated } = await writeImport(userId, { account: target.id, source: 'schwab_csv', fileName, text, review, rows: parsed.rows, warnings: parsed.warnings });
         revalidate();
-        return { ok: true, added, skipped, warnings: parsed.warnings };
+        return { ok: true, added, skipped, ...(updated && { updated }), warnings: parsed.warnings };
     } catch (e) {
         if (e instanceof CreditReview) {
             revalidate();
             return { ok: false, error: 'creditReview', token: e.token, candidates: e.candidates };
+        }
+        if (e instanceof ClassificationConflict) {
+            await holdRejectedImport(userId, target.id, 'schwab_csv', text);
+            revalidate();
         }
         if (e instanceof ReinvestmentImportConflict) return { ok: false, error: 'reinvestmentConflict' };
         console.error('Ledger import failed:', e instanceof Error ? e.message : e);
@@ -274,7 +278,7 @@ export async function importSchwabCsv(fileName: string, text: string, portfolioI
 export async function setActionRule(action: string, type: string): Promise<{ ok: true } | { ok: false; error: LedgerError }> {
     const userId = await requireUserId();
     const clean = String(action ?? '').trim().slice(0, 80);
-    if (!clean || !isCashFlowType(type) || ['Buy', 'Sell', SCHWAB_REINVEST_SHARES, SCHWAB_REINVEST_DIVIDEND].includes(clean)) return { ok: false, error: 'invalid' };
+    if (!clean || (!isCashFlowType(type) && (clean.startsWith('ibkr:') || !['buy', 'sell', 'share_adjustment'].includes(type))) || ['Buy', 'Sell', SCHWAB_REINVEST_SHARES, SCHWAB_REINVEST_DIVIDEND].includes(clean)) return { ok: false, error: 'invalid' };
     const db = await connectToDatabase();
     await actionRuleModel(db).updateOne({ userId, action: clean }, { $set: { type } }, { upsert: true });
     revalidate();

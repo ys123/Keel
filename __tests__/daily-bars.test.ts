@@ -102,12 +102,21 @@ describe('the bars store', () => {
         expect(h.fetchHistory).toHaveBeenCalledTimes(1); // current: no request
     });
 
-    it('asks only for the days after the newest stored bar', async () => {
+    it('checks a seven-day overlap for corrected bars', async () => {
         h.rows = [{ ...bar('2026-12-02', 49), symbol: 'QQQI' }];
         h.fetchHistory.mockResolvedValue({ ok: true, bars: [bar('2026-12-03', 50), bar('2026-12-04', 51)] });
         const result = await getDailyBarsResult('QQQI', '2026-12-03');
-        expect(h.fetchHistory).toHaveBeenCalledWith('QQQI', '2026-12-03', false);
+        expect(h.fetchHistory).toHaveBeenCalledWith('QQQI', '2026-11-25', false);
         expect(result?.bars.map((b) => b.date)).toEqual(['2026-12-03', '2026-12-04']);
+    });
+
+    it('replaces a provisional close once after the correction window opens', async () => {
+        h.rows = [{ ...bar('2026-12-04', 60), symbol: 'QQQI' }];
+        vi.setSystemTime(new Date('2026-12-05T01:30:00Z'));
+        h.fetchHistory.mockResolvedValue({ ok: true, bars: [{ ...bar('2026-12-04', 61), fetchedAt: new Date().toISOString() }] });
+        await getDailyBarsResult('QQQI');
+        expect((await getDailyBarsResult('QQQI'))?.bars.at(-1)?.close).toBe(61);
+        expect(h.fetchHistory).toHaveBeenCalledTimes(1);
     });
 
     it('fetches the whole history again after a split', async () => {

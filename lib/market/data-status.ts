@@ -73,15 +73,16 @@ export type MarketDataStatus = {
     keys: { tiingo: KeySource; alphavantage: KeySource; finnhub: KeySource };
     /** R64: when the daily-bar fill (router crontab → /api/market/sync-bars) last ran; null = never in the last 30 days. A "Pull now" run doesn't count. */
     lastFillRunAt: string | null;
+    lastFillRunFailed?: boolean;
     /** R72: storage taken by the stored bars; null when the database didn't say. */
     usage: StorageUsage | null;
 };
 
-async function lastFillRun(): Promise<string | null> {
+async function lastFillRun() {
     try {
         const db = await connectToDatabase();
-        const row = await providerEventModel(db).findOne({ provider: 'tiingo', job: 'sync-bars', trigger: { $exists: false } }, { at: 1, _id: 0 }).sort({ at: -1 }).lean();
-        return row ? new Date(row.at).toISOString() : null;
+        const row = await providerEventModel(db).findOne({ provider: 'tiingo', job: 'sync-bars', trigger: { $exists: false } }, { at: 1, ok: 1, _id: 0 }).sort({ at: -1 }).lean();
+        return row ? { at: new Date(row.at).toISOString(), failed: row.ok === false } : null;
     } catch {
         return null;
     }
@@ -133,7 +134,8 @@ export async function getMarketDataStatus(userId: string, query: StoredSymbolsQu
         health,
         tiingoUsage: getTiingoUsage(Date.now(), plan),
         keys: { tiingo, alphavantage, finnhub },
-        lastFillRunAt,
+        lastFillRunAt: lastFillRunAt?.at ?? null,
+        lastFillRunFailed: lastFillRunAt?.failed ?? false,
         usage,
     };
 }

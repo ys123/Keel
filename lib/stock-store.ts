@@ -1,4 +1,5 @@
 import { ledgerVersion, checkLedgerVersion } from '@/lib/ledger/revision';
+import { sessionReference } from '@/lib/order-calc';
 import { productCents } from '@/lib/ledger/money';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
@@ -20,7 +21,7 @@ import { readPolicyVersions } from '@/lib/policy-store';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { addDays, nowInNewYork } from '@/lib/nyse-calendar';
 import { daysAgo, getDailyBarsResult } from '@/lib/market/daily-bars';
-import { lastCompleteIndex } from '@/lib/market/reference';
+import { lastCompleteIndex, orderAdjustment } from '@/lib/market/reference';
 import { gapsFromBars, markupWindowOn, MARKUP_HISTORY_DAYS, NEW_LISTING_SESSIONS, stockMarkup } from '@/lib/order-calc';
 import { assessFreshness, type Freshness } from '@/lib/market/freshness';
 import { HOLDING_EVENTS, averageCost, investedCost, needsReview, stockStatus, upcomingStockBuys, type HoldingEvent, type PlanFill, type StockPlan, type StockStatus } from '@/lib/stock-plan';
@@ -67,14 +68,17 @@ async function holdingEvents(userId: string, symbol: string, from: string): Prom
 
 export type StockReference = { date: string; closeCents: number; markup: number; newListing: boolean; gaps: number; window: number; freshness: Freshness };
 
-async function stockReference(symbol: string, now = new Date()): Promise<StockReference | null> {
+async function stockReference(symbol: string, now = new Date(), forOrder = true): Promise<StockReference | null> {
     const daily = await getDailyBarsResult(symbol, daysAgo(MARKUP_HISTORY_DAYS)).catch(() => null);
     if (!daily?.bars.length) return null;
     const i = lastCompleteIndex(daily.bars, now);
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
+    const action = forOrder ? await orderAdjustment(symbol, daily.bars[i].date, now) : undefined;
+    const value = sessionReference(daily.bars[i].close, action?.split, action?.dividend);
+    if (!value) return null;
     return {
-        date: daily.bars[i].date, closeCents: productCents(1, daily.bars[i].close), markup: stockMarkup(daily.bars, i, window),
+        date: daily.bars[i].date, closeCents: productCents(1, value), markup: stockMarkup(daily.bars, i, window),
         newListing: i + 1 < NEW_LISTING_SESSIONS, gaps: gapsFromBars(daily.bars, i, window).length, window, freshness: assessFreshness(daily.bars[i].date, now),
     };
 }
@@ -186,7 +190,7 @@ export async function readStockReviews(userId: string, now = new Date()): Promis
         if (averageCost(fills) === null) return null;
         const [last, ref] = await Promise.all([
             behaviorEventModel(db).findOne({ userId, type: 'stock_review', 'data.symbol': symbol }, { at: 1 }).sort({ at: -1 }).lean(),
-            stockReference(symbol, now),
+            stockReference(symbol, now, false),
         ]);
         const hit = needsReview({ fills, closeCents: ref?.closeCents ?? null, lastReviewAt: last ? new Date(last.at) : null, now });
         if (!hit) return null;

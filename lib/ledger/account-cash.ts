@@ -23,10 +23,14 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     // Deposits from the first of the month can already be in prefillAmount,
     // even when the first scheduled buy falls much later in that month.
     const deposit = { $eq: ['$type', 'deposit'] };
-    const oldFlow = { $and: [before, { $or: [debit, { $not: [deposit] },
-        { $and: [{ $lt: ['$effectiveDate', cycle?.month] }, { $lt: [posted, cycle?.month] }] }] }] };
     const income = { $or: [{ $eq: ['$type', 'distribution'] }, { $and: [{ $eq: ['$type', 'other'] },
         { $regexMatch: { input: { $ifNull: ['$action', ''] }, regex: WITHHOLDING_PATTERN } }] }] };
+    // Reserve debits immediately in total cash. Attribute distributions and
+    // taxes to opening cash only if posted before the boundary, just as in
+    // the in-cycle dividend credits. A late tax must not reduce both pools.
+    const oldFlow = { $and: [before, { $or: [{ $not: [income] }, { $lt: [posted, cycle?.start] }] },
+        { $or: [debit, { $not: [deposit] },
+            { $and: [{ $lt: ['$effectiveDate', cycle?.month] }, { $lt: [posted, cycle?.month] }] }] }] };
     const drip = { $eq: ['$reinvestment', true] };
     const sumIf = (...conditions: object[]) => ({ $sum: { $cond: [{ $and: conditions }, '$amountCents', 0] } });
     const [[fills], [flows]] = await Promise.all([

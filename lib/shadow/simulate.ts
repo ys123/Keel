@@ -11,10 +11,10 @@
 // Its fill price is the amount-weighted average: total amount / total shares.
 
 import { productCents } from '@/lib/ledger/money';
-import { capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
+import { sessionReference, type SessionAdjustment, capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
 import { addDays, dayOfWeek, isTradingDay } from '@/lib/nyse-calendar';
 
-export type SimBar = { date: string; open: number; low: number; close: number; splitFactor?: number };
+export type SimBar = { date: string; open: number; low: number; close: number; splitFactor?: number; divCash?: number };
 export type LadderLeg = { leg: 1 | 2 | 3; weight: number; offset: number; limitCents: number };
 
 export const SWEEP_MARKUP = 0.005;
@@ -36,10 +36,10 @@ const markupAt = (bars: SimBar[], i: number, date = bars[i]?.date) => {
     return markupFromGaps(gapsFromBars(bars, i - 1, n));
 };
 
-export type Prediction = { predictedLimit: number; predictedLadder: LadderLeg[] };
+export type Prediction = { referenceSplit?: number; predictedLimit: number; predictedLadder: LadderLeg[] };
 
 /** What is known before the open of the buy date: the rule's limit and the ladder's legs. */
-export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySet<string>): Prediction | null {
+export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySet<string>, action?: SessionAdjustment): Prediction | null {
     if (!isTradingDay(buyDate, closed)) return null;
     // `before` = index of the first bar on or after the buy date: the bar before it is the last close known before
     // the buy date's open. With no bar from the buy date on yet, the newest bar counts only when it is the session
@@ -50,11 +50,15 @@ export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySe
     for (let d = addDays(bars[before - 1].date, 1); d < buyDate; d = addDays(d, 1)) {
         if (isTradingDay(d, closed)) return null;
     }
-    const P = cents(bars[before - 1].close);
+    // Only announced adjustments are available before the open.
+    const a = action?.day === buyDate ? action : undefined;
+    const P = cents(sessionReference(bars[before - 1].close, a?.split, a?.dividend));
+    if (P <= 0) return null;
     const mk = markupAt(bars, before, buyDate);
     const predictedLimit = capOf(P, mk);
     return {
         predictedLimit,
+        ...(a && a.split !== 1 && { referenceSplit: a.split }),
         predictedLadder: [
             { leg: 1, weight: LADDER_WEIGHTS[0], offset: mk, limitCents: predictedLimit },
             { leg: 2, weight: LADDER_WEIGHTS[1], offset: LADDER_LOW_OFFSETS[0], limitCents: capOf(P, LADDER_LOW_OFFSETS[0]) },
@@ -75,13 +79,15 @@ export type WeekFills = { ruleFill: number; shadowFill: number };
 export function settleWeek(bars: SimBar[], buyDate: string, saved?: Prediction, closed?: ReadonlySet<string>): WeekFills | null {
     const i = bars.findIndex(b => b.date === buyDate);
     if (i < 1 || !isTradingDay(buyDate, closed)) return null;
-    const plan = saved ?? predictWeek(bars, buyDate, closed);
+    const plan = saved ?? predictWeek(bars, buyDate, closed, {
+        day: buyDate, split: split(bars[i]), dividend: bars[i].divCash ?? 0,
+    });
     if (!plan || plan.predictedLadder.length !== 3 || plan.predictedLimit <= 0) return null;
     const last = lastTradingDayOfWeek(buyDate, closed);
     // Require every session up to the sweep and any subsequent retries.
     // Stop at the first hole. A hole after all fills does not invalidate them.
     const units: number[] = [];
-    let factor = 1;
+    let factor = 1 / (plan.referenceSplit ?? 1);
     let lastIdx = -1;
     let next = buyDate;
     let end = i;
@@ -105,7 +111,8 @@ export function settleWeek(bars: SimBar[], buyDate: string, saved?: Prediction, 
     const standing = (j: number, limit: number) => execute(j, Math.floor(limit / units[j] + 1e-9));
     function retry(from: number, sweep: boolean): number | null {
         for (let j = from; j < end; j++) {
-            const prev = cents(bars[j - 1].close / split(bars[j]));
+            const prev = cents(sessionReference(bars[j - 1].close, split(bars[j]), bars[j].divCash));
+            if (!prev) return null;
             const filled = execute(j, capOf(prev, sweep ? SWEEP_MARKUP : markupAt(bars, j)));
             if (filled !== null) return filled;
         }

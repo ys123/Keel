@@ -4,7 +4,7 @@ import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db'
 import { ensurePortfolios } from '@/lib/portfolio';
 import { valueLedger } from '@/lib/ledger/value';
 import { investedCost } from '@/lib/stock-plan';
-import { confirmImportReview, importSchwabCsv, getLedger, saveStatement } from '@/lib/actions/ledger.actions';
+import { confirmImportReview, importSchwabCsv, getLedger, saveStatement, setActionRule } from '@/lib/actions/ledger.actions';
 import { getOrderGuide } from '@/lib/actions/order-settings.actions';
 import { runIbkrSync } from '@/lib/ibkr/sync';
 import { accountCash } from '@/lib/ledger/account-cash';
@@ -230,4 +230,70 @@ it('R02 old Schwab transactions are not evidence of a new debit', async () => {
     expect((await getOrderGuide('QQQI')).cashCents).toBeNull();
     await csv(debit.replace('one', 'other'));
     expect((await getOrderGuide('QQQI')).cashCents).toBe(2000);
+});
+
+it('distinguishes a complete relabelled export from an ambiguous execution on its own', async () => {
+    const fill = '12/21/2026,Buy,ZZZ,original,2,15,,-30';
+    expect(await csv(top, fill)).toMatchObject({ added: 2 });
+    const renamed = fill.replace('original', 'reissued');
+    expect(await csv(renamed, top.replace('Fund', 'ACH'))).toMatchObject({ ok: true, added: 0, skipped: 2 });
+    expect((await getOrderGuide('QQQI')).cashCents).toBe(7000);
+    const other = fill.replace('original', 'independent');
+    const result = await csv(other);
+    if (result.ok || result.error !== 'creditReview') throw Error('expected review');
+    expect((await getOrderGuide('QQQI')).cashCents).toBeNull();
+    const accepted = await importSchwabCsv('sim.csv', header + '\n' + other, 'schwab', { token: result.token, choices: ['distinct'] });
+    expect(accepted).toMatchObject({ added: 1 });
+    expect((await getOrderGuide('QQQI')).cashCents).toBe(4000);
+});
+
+it('resolves only unclassified occurrences alongside an older deposit, then reclassifies in place', async () => {
+    const journal = '12/21/2026,Journal,,sample,,,,20';
+    await csv(top);
+    expect(await csv(top, journal)).toMatchObject({ error: 'unknownActions' });
+    await setActionRule('Journal', 'other');
+    expect(await csv(top, journal)).toMatchObject({ added: 1, skipped: 1 });
+    expect((await getOrderGuide('QQQI')).cashCents).toBe(12000);
+    await setActionRule('Journal', 'deposit');
+    expect(await csv(top, journal)).toMatchObject({ added: 0, updated: 1 });
+    expect((await getOrderGuide('QQQI')).cashCents).toBe(12000);
+});
+
+it('books a zero-cash share distribution once and preserves both real occurrences', async () => {
+    const shares = '12/21/2026,Stock Dividend,ZZZ,bonus,0.125,,,0';
+    await csv(top, shares, shares);
+    expect(await csv(shares, shares, top)).toMatchObject({ added: 0, skipped: 3 });
+    const ledger = await getLedger('schwab');
+    expect(ledger.holdings).toMatchObject({ cashCents: 10000, positions: { ZZZ: 0.25 } });
+});
+
+it('flags missing reinvestment codes and quarantines a materially inconsistent dollar trade', async () => {
+    const invalid = report(buy().replace('netCash="-100"', 'netCash="-150"'));
+    expect((await runIbkrSync(user, invalid)).ok).toBe(false);
+    expect(await available()).toBeNull();
+    const recovered = await runIbkrSync(user, report(buy()));
+    expect(recovered).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.stringMatching(/Notes/)]) });
+    expect(await available()).toBe(40000);
+});
+
+it('remembers scope changes on manual Flex uploads without persisting raw identifiers', async () => {
+    expect((await runIbkrSync(user, report(''))).ok).toBe(true);
+    const changed = report('');
+    changed.xml = changed.xml.replace('accountId="SIM"', 'accountId="SIM-OTHER"');
+    const warning = expect.stringMatching(/account list changed/);
+    expect(await runIbkrSync(user, changed)).toMatchObject({ ok: true, warnings: expect.arrayContaining([warning]) });
+    expect(await runIbkrSync(user, changed)).toMatchObject({ ok: true, warnings: expect.not.arrayContaining([warning]) });
+    expect(JSON.stringify(await ledgerImportModel(mongoose).find({ userId: user }).lean())).not.toContain('SIM-OTHER');
+});
+
+it('compares the net debit after USD tax without treating tax as a trade mismatch', async () => {
+    const full = report(buy().replace('netCash="-100"', 'netCash="-102" taxes="-2" notes=""'));
+    expect(await runIbkrSync(user, full)).toMatchObject({ ok: true, warnings: [] });
+    expect(await available()).toBe(39800);
+});
+
+it('attributes a late withholding debit only once across the opening boundary', async () => {
+    await csv(top, '12/18/2026,Non-Qualified Div,AAA,pay,,,,5', '12/21/2026 as of 12/18/2026,NRA Tax Adj,AAA,tax,,,,-1');
+    const balance = await accountCash(mongoose, user, 'schwab', day, { start: '2026-12-21', month: '2026-12-01' });
+    expect(balance).toMatchObject({ cash: 10400, opening: { dividends: 500 } });
 });

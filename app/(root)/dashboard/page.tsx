@@ -17,7 +17,7 @@ import { DEFAULT_WITHHOLDING } from '@/lib/chart/series';
 import Account from '@/components/overview/Account';
 import { cachedHistory } from '@/lib/overview/account-history';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
-import { lastCompleteIndex, referenceFromBars } from '@/lib/market/reference';
+import { lastCompleteIndex, orderAdjustment, referenceFromBars } from '@/lib/market/reference';
 import { sumTotals, valueLedger } from '@/lib/ledger/value';
 import { getIbkrStatus } from '@/lib/actions/ibkr.actions';
 import { getStoredLatest, storedSeries } from '@/lib/market/daily-bars';
@@ -73,7 +73,7 @@ export default async function Dashboard() {
     // Use the same cards as /plan without fetching quotes or base rates for a count.
     const [guide, cards] = await Promise.all([getOrderGuide(symbol), readStockCards(userId, new Date(), false).catch(() => [])]);
     const rows = bars[symbol] ?? [];
-    const ref = referenceFromBars(symbol, rows, assessFreshness(rows.at(-1)?.date ?? null));
+    const ref = referenceFromBars(symbol, rows, assessFreshness(rows.at(-1)?.date ?? null), new Date(), await orderAdjustment(symbol, rows.at(-1)?.date));
     // After the buy day, cycle.next may already be in another week or funding cycle.
     const week = guide.buyDate && cycleOfDate(guide.buyDate, new Set(orderSettings?.closed), funding.schedule);
     const thisWeek = week && guide.buyDate ? { ...week, next: guide.buyDate } : cycle;

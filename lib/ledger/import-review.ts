@@ -44,6 +44,10 @@ function flexProofs(xml: string): Proof[] {
     return result;
 }
 
+export function csvProofKey(r: LedgerRow) {
+    return fingerprint(r.effectiveDate, r.postedDate, r.action.replace(/^CA /, ''), r.symbol, r.amountCents);
+}
+
 function csvProofs(text: string, invalidLines?: Set<number>): Proof[] {
     const table = parseCsv(text);
     const normal = (v: string) => v.trim().toLowerCase();
@@ -96,7 +100,7 @@ export function resolveReviews<T extends Pick<ILedgerImport, 'fileSha256' | 'rev
     const scope = csv ? 'csv' : scopeOf(text);
     const ids = new Set(rows.map(r => 'id:' + digest(r.sourceRef)));
     const proofs = csv ? rows.map(r => ({
-        key: fingerprint(r.effectiveDate, r.postedDate, r.action, r.symbol, r.amountCents), ref: r.sourceRef,
+        key: csvProofKey(r), ref: r.sourceRef,
     })) : flexProofs(flexDocument(text) ?? '');
     for (const hold of holds) {
         const review = hold.review;

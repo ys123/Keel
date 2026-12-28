@@ -11,9 +11,10 @@ import type { CashFlowType, LedgerRow } from '@/lib/ledger/types';
 export const SCHWAB_COLUMNS = ['Date', 'Action', 'Symbol', 'Description', 'Quantity', 'Price', 'Fees & Comm', 'Amount'] as const;
 type Column = (typeof SCHWAB_COLUMNS)[number];
 
-export const KNOWN_ACTIONS: Record<string, 'buy' | 'sell' | CashFlowType> = {
+export const KNOWN_ACTIONS: ActionRules = {
     'Buy': 'buy',
     'Sell': 'sell',
+    'Stock Dividend': 'share_adjustment',
     'MoneyLink Transfer': 'deposit',
     'Wire Received': 'deposit',
     'Non-Qualified Div': 'distribution',
@@ -22,12 +23,12 @@ export const KNOWN_ACTIONS: Record<string, 'buy' | 'sell' | CashFlowType> = {
     'NRA Tax Adj': 'other',
 };
 
-export type ActionRules = Record<string, CashFlowType>; // the user's own classifications for other Actions
+export type ActionRules = Record<string, CashFlowType | 'buy' | 'sell' | 'share_adjustment'>; // the user's own classifications for other Actions
 
 export type SchwabParseResult =
     | { ok: true; rows: LedgerRow[]; skippedLines: number; warnings: string[] }
     | { ok: false; reason: 'no-header' }
-    | { ok: false; reason: 'unknown-actions'; unknown: { action: string; count: number; example: string }[] }
+    | { ok: false; reason: 'unknown-actions'; invalidLines: number[]; unknown: { action: string; count: number; example: string }[] }
     | { ok: false; reason: 'bad-rows'; problems: { line: number; problem: string }[] };
 
 const toIso = (mdY: string) => {
@@ -60,6 +61,7 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
     const rows: LedgerRow[] = [];
     const warnings: string[] = [];
     const problems: { line: number; problem: string }[] = [];
+    const unclassified: number[] = [];
     const unknown = new Map<string, { count: number; example: string }>();
     const seen = new Map<string, number>();
     let skippedLines = headerAt; // title lines above the header
@@ -79,6 +81,7 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
         if (!kind) {
             const u = unknown.get(action) ?? { count: 0, example: `${col(r, 'Date')} ${action} ${col(r, 'Symbol')} ${col(r, 'Amount')}`.trim() };
             u.count++;
+            unclassified.push(line);
             unknown.set(action, u);
             return;
         }
@@ -95,7 +98,16 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
         const sourceRef = `schwab:v2:${createHash('sha256').update(fingerprint).digest('hex').slice(0, 32)}#${n}`;
         const base = { account: 'schwab' as const, ...dates, action, description: col(r, 'Description'), sourceRef, source: 'schwab_csv' as const };
 
-        if (kind === 'buy' || kind === 'sell') {
+        if (kind === 'share_adjustment') {
+            const qty = parseQty(col(r, 'Quantity'));
+            const symbol = col(r, 'Symbol').toUpperCase();
+            if (!symbol || !qty || !Number.isFinite(qty) || amountCents !== 0 || (col(r, 'Fees & Comm') && parseCents(col(r, 'Fees & Comm')) !== 0)) {
+                problems.push({ line, problem: 'A share adjustment needs a quantity, a symbol and zero cash and fees' });
+                return;
+            }
+            warnings.push('Line ' + line + ': shares recorded as a quantity adjustment, without cash.');
+            rows.push({ kind: 'fill', ...base, action: 'CA ' + action, symbol, qty, price: 0, feesCents: 0, amountCents });
+        } else if (kind === 'buy' || kind === 'sell') {
             const qty = parseQty(col(r, 'Quantity'));
             const price = parsePrice(col(r, 'Price'));
             const feesCents = parseCents(col(r, 'Fees & Comm')) ?? 0;
@@ -114,13 +126,17 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
             }
             rows.push({ kind: 'fill', ...base, symbol, qty: signed, price, feesCents: Math.abs(feesCents), amountCents, ...(reinvestment ? { reinvestment: true } : {}) });
         } else {
-            if (action === SCHWAB_REINVEST_DIVIDEND && !col(r, 'Symbol')) { problems.push({ line, problem: `${action} needs a symbol` }); return; }
+            if (col(r, 'Quantity') && parseQty(col(r, 'Quantity')) !== 0 && !Object.hasOwn(KNOWN_ACTIONS, action)) {
+                problems.push({ line, problem: 'Quantity present. Choose buy, sell or share adjustment before importing.' });
+                return;
+            }
+            if ((action === SCHWAB_REINVEST_DIVIDEND || /\bNRA\b|withholding|foreign tax/i.test(action)) && !col(r, 'Symbol')) { problems.push({ line, problem: `${action} needs a symbol` }); return; }
             rows.push({ kind: 'cash_flow', ...base, type: kind, symbol: col(r, 'Symbol').toUpperCase(), amountCents });
         }
     });
 
     if (unknown.size) {
-        return { ok: false, reason: 'unknown-actions', unknown: [...unknown].map(([action, u]) => ({ action, ...u })) };
+        return { ok: false, reason: 'unknown-actions', invalidLines: [...unclassified, ...problems.map(p => p.line)], unknown: [...unknown].map(([action, u]) => ({ action, ...u })) };
     }
     if (problems.length) return { ok: false, reason: 'bad-rows', problems };
     return { ok: true, rows, skippedLines, warnings };
