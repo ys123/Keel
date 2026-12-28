@@ -36,7 +36,7 @@
     "dotenv": "^17.2.3",
     "lightweight-charts": "5.3.0",
     "lucide-react": "^0.544.0",
-    "mongodb": "~7.9.0",
+    "mongodb": "~8.0.0",
     "mongoose": "^9.13.4",
     "next": "^15.5.29",
     "next-intl": "^4.14.9",
