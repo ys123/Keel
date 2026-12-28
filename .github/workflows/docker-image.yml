@@ -6,24 +6,43 @@
 name: Docker image (arm64)
 
 on:
+  pull_request:
+    branches: [strip-marketing]
   push:
     branches: [strip-marketing]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: docker-image-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          cache-from: type=gha,scope=arm64
+
   checks:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/ci.yml
 
   publish:
     needs: checks
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4

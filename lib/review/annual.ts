@@ -158,7 +158,7 @@ function distributionsOf(inYear: readonly AnnualEntry[]) {
     for (const e of inYear) {
         if (e.kind !== 'cash_flow') continue;
         if (e.type === 'distribution') gross += e.amountCents;
-        else if (e.symbol && isWithholding(e.action ?? '')) withheld -= e.amountCents;
+        else if (isWithholding(e.action ?? '')) withheld -= e.amountCents;
     }
     return { distributionsNetCents: gross - withheld, distributionsGrossCents: gross, withheldCents: withheld, withheldRate: gross > 0 ? withheld / gross : null };
 }

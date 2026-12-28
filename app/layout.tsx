@@ -1,17 +1,24 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, IBM_Plex_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import {Toaster} from "@/components/ui/sonner";
 import "./globals.css";
 
-const jakarta = Plus_Jakarta_Sans({
+// Latin subsets distributed under the OFL. A build never needs a font service.
+const jakarta = localFont({
+  src: "./fonts/jakarta.woff2",
+  weight: "200 800",
+  display: "swap",
   variable: "--font-jakarta",
-  subsets: ["latin"],
 });
 
-const plexMono = IBM_Plex_Mono({
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/plex-400.woff2", weight: "400" },
+    { path: "./fonts/plex-500.woff2", weight: "500" },
+    { path: "./fonts/plex-600.woff2", weight: "600" },
+  ],
+  display: "swap",
   variable: "--font-plex-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {

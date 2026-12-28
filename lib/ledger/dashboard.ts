@@ -126,7 +126,7 @@ export function dividendsByMonth(entries: readonly ValueEntry[], months: readonl
     for (const e of entries) {
         const m = ledgerDay(e).slice(0, 7);
         if (!map.has(m) || e.kind !== 'cash_flow') continue;
-        if (e.type === 'distribution' || (e.symbol && isWithholding(e.action))) map.set(m, map.get(m)! + e.amountCents);
+        if (e.type === 'distribution' || isWithholding(e.action)) map.set(m, map.get(m)! + e.amountCents);
     }
     return months.map((m) => ({ month: m, netCents: map.get(m)! }));
 }

@@ -2,6 +2,7 @@ import 'server-only';
 import { connectToDatabase } from '@/database/mongoose';
 import { shadowPredictionModel } from '@/database/models/shadow-prediction.model';
 import { getDailyBarsResult } from '@/lib/market/daily-bars';
+import { orderAdjustment } from '@/lib/market/reference';
 import { lastCompleteSession } from '@/lib/market/freshness';
 import { isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { DEFAULT_SCHEDULE, shadowBuyDates, type PlanSchedule } from '@/lib/plan-dates';
@@ -45,17 +46,20 @@ export async function syncShadow(schedule: PlanSchedule = DEFAULT_SCHEDULE): Pro
             for (const r of rows) {
                 if (r.settledAt || !r.predictedLimit || !r.predictedLadder) continue;
                 open.set(r.weekStart, { buyDate: r.buyDate, plan: {
-                    predictedLimit: r.predictedLimit, predictedLadder: r.predictedLadder as LadderLeg[],
+                    referenceSplit: r.referenceSplit, predictedLimit: r.predictedLimit, predictedLadder: r.predictedLadder as LadderLeg[],
                 } });
             }
             for (const buyDate of dates) {
                 const weekStart = weekStartOf(buyDate);
                 if (have.has(weekStart)) continue;
-                const p = predictWeek(bars, buyDate, schedule.closed);
+                const historical = bars.find(b => b.date === buyDate);
+                const adjustment = historical ? { day: buyDate, split: historical.splitFactor ?? 1, dividend: historical.divCash ?? 0 }
+                    : buyDate === nowInNewYork().date ? await orderAdjustment(symbol, bars.at(-1)?.date) : undefined;
+                const p = predictWeek(bars, buyDate, schedule.closed, adjustment);
                 if (!p) continue;
                 const res = await Shadow.updateOne(
                     { signal, symbol, weekStart },
-                    { $setOnInsert: { buyDate, predictedLimit: p.predictedLimit, predictedLadder: p.predictedLadder, ruleFillPrice: null, shadowFillPrice: null, createdAt: new Date(), settledAt: null } },
+                    { $setOnInsert: { buyDate, referenceSplit: p.referenceSplit, predictedLimit: p.predictedLimit, predictedLadder: p.predictedLadder, ruleFillPrice: null, shadowFillPrice: null, createdAt: new Date(), settledAt: null } },
                     { upsert: true },
                 );
                 if (res.upsertedCount) open.set(weekStart, { buyDate, plan: p }); // else another request recorded it first: settle it next read

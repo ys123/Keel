@@ -35,7 +35,15 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npm run lint
-      - name: Tests with coverage (no threshold yet; summary only)
+      - name: Check maintenance scripts
+        run: shellcheck -S error scripts/backup-mongo.sh scripts/restore-check.sh scripts/sync-bars.sh scripts/ibkr-sync.sh
+      - name: Production dependency advisories
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+      - name: Tests with coverage
         run: npx vitest run --coverage --coverage.reporter=text-summary
       - name: Build
         run: npm run build
+      - name: Browser navigation smoke test
+        continue-on-error: true
+        run: npx tsx scripts/e2e-clicks.ts 1

@@ -3,7 +3,7 @@
 import { isAPIError } from 'better-auth/api';
 import { auth } from "@/lib/better-auth/auth";
 import { headers } from "next/headers";
-import { isClientRateLimited, isRateLimited, signUpLimitPerIp } from "@/lib/rate-limit";
+import { isClientRateLimited } from "@/lib/rate-limit";
 import { getTranslations } from "next-intl/server";
 
 export const signUpWithEmail = async ({ email, password, fullName }: SignUpFormData) => {
@@ -11,18 +11,13 @@ export const signUpWithEmail = async ({ email, password, fullName }: SignUpFormD
     if (typeof fullName !== 'string' || !fullName.trim() || fullName.length > 80) {
         return { success: false, error: t('signUpFailed') };
     }
-    // Each sign-up creates an account. Per client, and per address like sign-in
-    if (await isClientRateLimited('sign-up', signUpLimitPerIp(), 60 * 60)
-        || await isRateLimited(`sign-up:email:${String(email).trim().toLowerCase()}`, 3, 60 * 60)) {
-        return { success: false, error: t('tooManyAttempts') };
-    }
     try {
         await auth.api.signUpEmail({ body: { email, password, name: fullName } })
 
         // Not the response: it carries the session token, which belongs only in the httpOnly cookie
         return { success: true }
     } catch (e) {
-        console.log('Sign up failed', e)
+        if (isAPIError(e) && e.statusCode === 429) return { success: false, error: t('tooManyAttempts') };
         return { success: false, error: t('signUpFailed') }
     }
 }
@@ -83,12 +78,6 @@ export const requestPasswordResetEmail =async ({ email }: { email: string }) => 
     if (!process.env.NODEMAILER_EMAIL || !process.env.NODEMAILER_PASSWORD) {
         return { success: false, error: t('resetEmailNotConfigured') }
     }
-    // Every request sends a real email from our Gmail; unlimited requests could exhaust its daily quota
-    if (await isRateLimited(`reset:email:${String(email).trim().toLowerCase()}`, 3, 60 * 60)
-        || await isClientRateLimited('reset', 10, 60 * 60)) {
-        return { success: false, error: t('tooManyAttempts') };
-    }
-
     try {
         const configuredBaseUrl = process.env.BETTER_AUTH_URL;
         const baseUrl = configuredBaseUrl || (
@@ -111,7 +100,7 @@ export const requestPasswordResetEmail =async ({ email }: { email: string }) => 
 
         return { success: true }
     } catch (e) {
-        console.log('Password reset request failed', e)
+        if (isAPIError(e) && e.statusCode === 429) return { success: false, error: t('tooManyAttempts') };
         return { success: false, error: t('resetEmailFailed') }
     }
 }

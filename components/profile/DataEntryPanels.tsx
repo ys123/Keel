@@ -5,7 +5,7 @@ import LedgerImport from '@/components/ledger/LedgerImport';
 import StatementForm from '@/components/ledger/StatementForm';
 import ManualEntryForm from '@/components/ledger/ManualEntryForm';
 import { whenFormat } from '@/lib/display-time';
-import type { CashFlowType } from '@/lib/ledger/types';
+import type { ActionRules } from '@/lib/ledger/schwab-csv';
 import type { PortfolioSource } from '@/lib/portfolio-rules';
 
 // Backlog 2026-12-16 item 2: Profile is where data comes in, /ledger only shows it. Under the broker connection
@@ -18,7 +18,7 @@ export type DataEntryPortfolio = {
     source: PortfolioSource;
     role: string;
     lastImport: { at: string; added: number; skipped: number } | null;
-    rules: { action: string; type: CashFlowType }[];
+    rules: { action: string; type: ActionRules[string] }[];
     /** what the broker-numbers form lists: the Portfolio's symbols, else the basket in force */
     symbols: string[];
 };

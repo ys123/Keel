@@ -271,7 +271,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const fetched = r && r !== 'loading' ? r : null;
     const manual = st.manual[sym];
     // Bars more than one session old: no limit and no quantity, unless the close was typed in by hand (A3)
-    const stale = !manual && !!fetched?.freshness.stale;
+    const priceConflict = !manual && !!live && !!fetched?.closeCents && Math.abs(live.price * 100 / fetched.closeCents - 1) > 0.15;
+    const stale = !manual && (!!fetched?.freshness.stale || priceConflict);
     // Test report BUG-04: a typed close far (over ±10%) from the fetched close or today's price makes no order until
     // it is confirmed once (a typo here would be a wrong limit at the broker).
     const [confirmedManual, setConfirmedManual] = useState<Record<string, string>>({});
@@ -570,6 +571,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             <p>{t('manualFar', { price: usd(cents(manual)), ref: usd(manualRefCents), pct: (manualOff * 100).toFixed(1) })}</p>
                             <button type="button" className="btn btn-ghost h-7 self-start" onClick={() => setConfirmedManual((m) => ({ ...m, [sym]: manual! }))}>{t('manualFarConfirm')}</button>
                         </div>
+                    ) : priceConflict ? (
+                        <div className="card p-4 text-down">{t('priceConflict')}</div>
                     ) : stale ? (
                         <div className="card p-4 text-[14px] text-down">{t('stale', { date: fetched?.freshness.lastDate ? fmt(fetched.freshness.lastDate) : '—' })}</div>
                     ) : M > 0 && P > 0 && !me && over == null ? (
@@ -639,6 +642,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
             </>) : <>
             {/* 2. The one input */}
             <div className="card flex flex-col gap-3 p-4 text-[13px]">
+                {guide?.reinvestmentModeMismatch && <p role="status" className="text-amber-400">{t('modeMismatch')}</p>}
+                {guide?.reinvestmentMode === 'dca' && <p className="text-faint">{t('creditTiming')}</p>}
                 <div className="grid grid-cols-2 gap-3">
                     <label className="flex flex-col gap-1">
                         <span className="text-faint">{t('monthlyAmount', { month: cyc ? fmt(ymd(cyc.year, cyc.month, 1), { month: 'long' }) : '' })}</span>
@@ -649,7 +654,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         {fieldError(cyc ? st.month[cyc.key] : '')}
                     </label>
                     <label className="flex flex-col gap-1">
-                        <span className="text-faint">{t('atClose')}</span>
+                        <span className="text-faint">{t(fetched?.adjustment ? 'adjustedClose' : 'atClose')}</span>
+                        {fetched?.adjustmentUnknown && <small>{t('actionUnknown')}</small>}
                         <input className="num h-10 rounded-md border border-input bg-transparent px-3 text-[16px]" type="number" inputMode="decimal" min={0} step="0.01"
                             value={manual ?? (fetched && !stale ? (fetched.closeCents / 100).toFixed(2) : '')}
                             aria-invalid={!!moneyProblem(manual)}

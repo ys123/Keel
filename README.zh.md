@@ -58,7 +58,7 @@ docker compose up -d --build
 - `BETTER_AUTH_SECRET`（`openssl rand -hex 32`）和 `BETTER_AUTH_URL`（你访问应用的地址）
 - `SECRETS_ENCRYPTION_KEY`（`openssl rand -base64 32`），用来加密你在页面上保存的 API key 和券商令牌
 
-打开 `http://<主机地址>:3000`，注册自己的账号后，可以在 `.env` 里设 `DISABLE_SIGNUP=true` 关掉注册。arm64 设备想直接拉镜像，把 `docker-compose.yml` 里 `openstock` 下的 `build:` 换成 `image: ghcr.io/ys123/keel:latest`，再 `docker compose pull && docker compose up -d`。
+首次注册请在内网操作。启动前在 `.env` 中设置 `DISABLE_SIGNUP=false`，打开 `http://<主机地址>:3000` 创建账号，再改回 `DISABLE_SIGNUP=true` 并执行 `docker compose up -d` 关闭注册。arm64 设备想直接拉镜像，把 `docker-compose.yml` 里 `openstock` 下的 `build:` 换成 `image: ghcr.io/ys123/keel:latest`，再 `docker compose pull && docker compose up -d`。
 
 > compose 里的服务名、数据库名和部分环境变量还叫 `openstock`，这是改名前的名字，保留下来是为了已有部署不用迁移数据。
 

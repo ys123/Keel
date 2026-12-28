@@ -1,23 +1,24 @@
 import 'server-only';
-import { digest } from './import-review';
+import { digest, csvProofKey } from './import-review';
 import type { LedgerRow } from './types';
-import type { ICashFlow } from '@/database/models/ledger.model';
+import type { ICashFlow, IFill } from '@/database/models/ledger.model';
 
 export type CreditChoice = 'same' | 'distinct';
 export type CreditResponse = { token: string; choices: CreditChoice[] };
 export type CreditCandidate = { date: string; cents: number; prior: string; incoming: string };
 export class CreditReview extends Error {
     constructor(readonly token: string, readonly candidates: CreditCandidate[]) {
-        super('Check overlapping Schwab credits before importing');
+        super('Check overlapping Schwab transactions before importing');
     }
 }
 
 // Keep each occurrence. If the original row is present in this export too,
 // both are evidence of real credits; never deduplicate by date and amount.
-export function compareCredits(userId: string, account: string, text: string, rows: LedgerRow[], stored: ICashFlow[],
-    canonical: (ref: string) => string, aliases: Map<string, string>, response?: CreditResponse) {
-    const key = (r: Pick<ICashFlow, 'postedDate' | 'effectiveDate' | 'amountCents' | 'action' | 'symbol'>) =>
-        JSON.stringify([r.postedDate, r.effectiveDate, r.amountCents, r.action, r.symbol]);
+export function compareCredits(userId: string, account: string, text: string, rows: LedgerRow[], stored: (ICashFlow | IFill)[],
+    canonical: (ref: string) => string, aliases: Map<string, string>, unmatched: Set<string>, response?: CreditResponse) {
+    const key = (r: ICashFlow | IFill | LedgerRow) =>
+        JSON.stringify([r.postedDate, r.effectiveDate, r.amountCents, r.action, r.symbol,
+            ...('qty' in r ? ['fill', r.qty, r.price, r.feesCents] : ['cash'])]);
     const candidates: CreditCandidate[] = [];
     const pairs: { incoming: string; prior: string }[] = [];
     const occupied = new Set(rows.map(r => r.sourceRef));
@@ -29,15 +30,18 @@ export function compareCredits(userId: string, account: string, text: string, ro
             occupied.add(ref);
         }
     }
-    const pool = new Map<string, ICashFlow[]>();
+    const pool = new Map<string, (ICashFlow | IFill)[]>();
     for (const r of stored) {
-        if (r.source !== 'schwab_csv' || r.amountCents <= 0 || occupied.has(canonical(r.sourceRef))) continue;
+        if (r.source !== 'schwab_csv' || occupied.has(canonical(r.sourceRef))) continue;
         const list = pool.get(key(r)) ?? [];
         list.push(r);
         pool.set(key(r), list);
     }
     for (const row of rows) {
-        if (row.kind !== 'cash_flow' || row.amountCents <= 0 || known.has(row.sourceRef)) continue;
+        if (known.has(row.sourceRef)) continue;
+        // A corrected debit already accounted for in a rejected upload
+        // cannot be satisfied by one of the pre-existing twins.
+        if (row.amountCents < 0 && unmatched.has(csvProofKey(row))) continue;
         const match = pool.get(key(row))?.shift();
         if (!match) continue;
         pairs.push({ incoming: row.sourceRef, prior: canonical(match.sourceRef) });

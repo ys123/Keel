@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
-import { isRateLimited, trustedClientIpHeaders } from "@/lib/rate-limit";
+import { isRateLimited, isClientRateLimited, signUpLimitPerIp, trustedClientIpHeaders } from "@/lib/rate-limit";
 import {mongodbAdapter} from "better-auth/adapters/mongodb";
 import {connectToDatabase, isWorkersRuntime} from "@/database/mongoose";
 import {nextCookies} from "better-auth/next-js";
@@ -32,19 +32,25 @@ const createAuth = (database: MongoDb, secret: string | undefined = resolveAuthS
         database: mongodbAdapter(database),
         secret,
         baseURL: process.env.BETTER_AUTH_URL,
-        // Both the HTTP route and auth.api.signInEmail run this hook. Count once per attempt,
-        // independently of the reported IP, before spending work on password verification.
+        rateLimit: { enabled: true, window: 60, max: 120 },
+        // The shared hook runs once for HTTP requests and server actions.
         hooks: {
             before: createAuthMiddleware(async (ctx) => {
-                if (ctx.path !== '/sign-in/email') return;
+                if (!['/sign-in/email', '/sign-up/email', '/request-password-reset'].includes(ctx.path)) return;
                 const email = ctx.body?.email;
                 if (typeof email !== 'string' || !email.trim() || email.length > 320) {
-                    throw new APIError('BAD_REQUEST', { message: 'Invalid sign-in request' });
+                    throw new APIError('BAD_REQUEST', { message: 'Invalid email' });
                 }
-                if (await isRateLimited('sign-in:instance', 200, 600)
-                    || await isRateLimited(`sign-in:email:${email.trim().toLowerCase()}`, 10, 600)) {
-                    throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many attempts' });
-                }
+                const address = email.trim().toLowerCase();
+                const limited = ctx.path === '/sign-in/email'
+                    ? await isRateLimited('sign-in:instance', 200, 600) ||
+                        await isRateLimited('sign-in:email:' + address, 10, 600)
+                    : ctx.path === '/sign-up/email'
+                        ? await isClientRateLimited('sign-up', signUpLimitPerIp(), 3600) ||
+                            await isRateLimited('sign-up:email:' + address, 3, 3600)
+                        : await isRateLimited('reset:email:' + address, 3, 3600) ||
+                            await isClientRateLimited('reset', 10, 3600);
+                if (limited) throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many attempts' });
             }),
         },
         emailAndPassword: {

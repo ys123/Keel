@@ -13,6 +13,8 @@ export default defineConfig({
     globalSetup: ["__tests__/helpers/mongod-binary.setup.ts"],
     coverage: {
       provider: "v8",
+      reportOnFailure: true,
+      thresholds: { lines: 62, branches: 54, functions: 56, statements: 60 },
       reporter: ["text-summary", "text", "json-summary"],
       include: ["{lib,app,components,database,scripts}/**/*.{ts,tsx,mjs,js}"],
       exclude: ["**/*.d.ts", "**/*.json"],

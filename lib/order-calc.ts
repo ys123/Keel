@@ -114,7 +114,7 @@ export const NEW_LISTING_MARKUP = 0.03;
 export const NEW_LISTING_SESSIONS = 60;
 
 /** A stock's limit markup from its bars (oldest first) up to `lastIndex`; `window` = markupWindowOn(buy date). */
-export function stockMarkup(bars: readonly { open: number; close: number; splitFactor?: number }[], lastIndex = bars.length - 1, window = MARKUP_WINDOW): number {
+export function stockMarkup(bars: readonly { open: number; close: number; splitFactor?: number; divCash?: number }[], lastIndex = bars.length - 1, window = MARKUP_WINDOW): number {
     if (lastIndex + 1 < NEW_LISTING_SESSIONS) return NEW_LISTING_MARKUP;
     return markupFromGaps(gapsFromBars(bars, lastIndex, window), { min: STOCK_MARKUP_MIN, max: STOCK_MARKUP_MAX });
 }
@@ -127,15 +127,23 @@ export function stockOrderLimit(amountCents: number, reference: { closeCents: nu
     return o.ok ? o.L : null;
 }
 
+export type SessionAdjustment = { day: string; split: number; dividend: number };
+
+/** Raw previous close, expressed per new share, less the current distribution. */
+export function sessionReference(close: number, split = 1, dividend = 0): number {
+    if (![close, split, dividend].every(Number.isFinite) || close <= 0 || split <= 0 || dividend < 0) return 0;
+    const price = close / split - dividend;
+    return Number.isFinite(price) && price > 0 ? price : 0;
+}
+
 /** Opening gaps from daily bars (oldest first), ending at bar `lastIndex`, newest `max` of them. A symbol with fewer
  *  bars than the window uses all it has (R55; under 20 gaps markupFromGaps falls back to 0.5%). */
-export function gapsFromBars(bars: readonly { open: number; close: number; splitFactor?: number }[], lastIndex = bars.length - 1, max = MARKUP_WINDOW): number[] {
+export function gapsFromBars(bars: readonly { open: number; close: number; splitFactor?: number; divCash?: number }[], lastIndex = bars.length - 1, max = MARKUP_WINDOW): number[] {
     const gaps: number[] = [];
     for (let i = lastIndex; i >= 1 && gaps.length < max; i--) {
         // Raw daily bars. Compare the open in the previous close's share units.
-        const split = bars[i].splitFactor ?? 1;
-        if (bars[i].open > 0 && bars[i - 1].close > 0 && split > 0 && Number.isFinite(split))
-            gaps.push(bars[i].open * split / bars[i - 1].close - 1);
+        const prior = sessionReference(bars[i - 1].close, bars[i].splitFactor, bars[i].divCash);
+        if (bars[i].open > 0 && prior > 0) gaps.push(bars[i].open / prior - 1);
     }
     return gaps;
 }

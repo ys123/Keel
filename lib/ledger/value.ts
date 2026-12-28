@@ -34,7 +34,7 @@ export type PositionValue = {
     distributionsGrossCents: number;
     withholdingCents: number;   // negative: what was held back
     distributionsNetCents: number;
-    boughtCents: number;        // everything ever paid for buys (fees included), never reduced by sells
+    boughtCents: number;        // cumulative purchases (including DRIP and fees) plus inbound transfers
     // Total return = unrealized + realized + distributions after withholding: what holding it has earned, with the
     // ex-dividend price drop and the payout counted together. null when the symbol has no price.
     totalReturnCents: number | null;
@@ -46,6 +46,7 @@ export type LedgerValue = {
     cashCents: number;
     depositsCents: number;      // net money put in (deposits minus withdrawals)
     totals: {
+        missingBasis?: boolean;
         costCents: number;
         marketValueCents: number | null;  // null when a held symbol has no price
         unrealizedCents: number | null;
@@ -67,7 +68,12 @@ export const isWithholding = (action: string) => WITHHOLDING_PATTERN.test(action
 
 // A fill changes exposure on its trade date, even if proceeds settle
 // later. A positive cash movement is not an asset until it posts.
-export function ledgerDay(e: Pick<ValueEntry, 'kind' | 'postedDate' | 'effectiveDate' | 'amountCents'>) {
+export function distributionDay(e: { postedDate?: string; effectiveDate: string }) {
+    return e.postedDate && e.postedDate > e.effectiveDate ? e.postedDate : e.effectiveDate;
+}
+
+export function ledgerDay(e: Pick<ValueEntry, 'kind' | 'postedDate' | 'effectiveDate' | 'amountCents' | 'type'> & { action?: string }) {
+    if (e.kind === 'cash_flow' && (e.type === 'distribution' || isWithholding(e.action ?? ''))) return distributionDay(e);
     return e.kind === 'cash_flow' && e.amountCents > 0 && e.postedDate > e.effectiveDate ? e.postedDate : e.effectiveDate;
 }
 
@@ -85,7 +91,7 @@ export function transferValue(e: { kind: string; action?: string; amountCents: n
 
 // A split changes the units in which that session's trades are reported.
 // In particular a reverse split is a negative quantity, not an end-of-day sale.
-const shareAdjustment = (r: ValueEntry) => r.kind === 'fill' && r.amountCents === 0 && /^CA\b/.test(r.action);
+const shareAdjustment = (r: ValueEntry) => r.kind === 'fill' && /^CA\b/.test(r.action);
 // Use one ordering rule per symbol and day. Comparing timestamps only when
 // both sides have one would make sort non-transitive in mixed legacy data.
 export function orderedEntries<T extends ValueEntry>(entries: readonly T[]) {
@@ -112,7 +118,7 @@ export function orderedEntries<T extends ValueEntry>(entries: readonly T[]) {
     return { sorted, estimatedCost: [...estimated].sort() };
 }
 
-type Acc = { qty: number; costCents: number; realizedCents: number; gross: number; tax: number; bought: number };
+type Acc = { missingBasis?: boolean; transferGain?: number; qty: number; costCents: number; realizedCents: number; gross: number; tax: number; bought: number };
 
 type Prices = Readonly<Record<string, number | null | undefined>>;
 
@@ -135,6 +141,7 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
     let cashCents = 0;
     let receivable = 0;
     let depositsCents = 0;
+    let otherGross = 0, otherTax = 0;
 
     function apply(e: ValueEntry) {
         if (e.unsettled) receivable += e.amountCents;
@@ -145,6 +152,9 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
             const a = get(symbol);
             if (shareAdjustment(e)) {
                 a.qty += e.qty;
+                // A cash component of a corporate action is not a negative buy.
+                if (e.amountCents >= 0) a.realizedCents += e.amountCents;
+                else { a.costCents -= e.amountCents; a.bought -= e.amountCents; }
                 return;
             }
             const transfer = isShareTransfer(e);
@@ -153,6 +163,8 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
                 const basis = transferValue(e) ?? 0;
                 a.qty += e.qty;
                 a.costCents += basis;
+                a.bought += basis;
+                if (!basis) a.missingBasis = true;
                 depositsCents += basis;
                 return;
             }
@@ -168,15 +180,22 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
                 a.costCents = a.qty === 0 ? 0 : a.costCents - removed;
                 // The amount withdrawn is the declared transfer value, even when it
                 // differs from the cost removed from the position. No cash or realized sale.
-                if (transfer) depositsCents += transferValue(e) ?? -removed;
+                if (transfer) {
+                    const exported = transferValue(e);
+                    depositsCents += exported ?? -removed;
+                    if (exported == null) a.missingBasis = true;
+                    else a.transferGain = (a.transferGain ?? 0) - exported - removed;
+                }
                 else if (a.qty >= 0) a.realizedCents += e.amountCents - removed;
             }
         } else if (e.type === 'deposit') {
             depositsCents += e.amountCents;
-        } else if (e.type === 'distribution' && symbol) {
-            get(symbol).gross += e.amountCents;
-        } else if (symbol && isWithholding(e.action)) {
-            get(symbol).tax += e.amountCents;
+        } else if (e.type === 'distribution') {
+            if (symbol) get(symbol).gross += e.amountCents;
+            else otherGross += e.amountCents;
+        } else if (isWithholding(e.action)) {
+            if (symbol) get(symbol).tax += e.amountCents;
+            else otherTax += e.amountCents;
         }
     }
 
@@ -184,14 +203,14 @@ export function ledgerReplay(entries: readonly ValueEntry[]) {
         if (date !== null && date < previous) throw new RangeError('Ledger replay cannot rewind');
         previous = date ?? '\uffff';
         while (cursor < sorted.length && (date === null || ledgerDay(sorted[cursor]) <= date)) apply(sorted[cursor++]);
-        return snapshot(acc, cashCents, depositsCents, prices, receivable);
+        return snapshot(acc, cashCents, depositsCents, prices, receivable, otherGross, otherTax);
     };
 }
 
-function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: number, prices: Prices, receivable: number): LedgerValue {
+function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: number, prices: Prices, receivable: number, otherGross: number, otherTax: number): LedgerValue {
     const missingPrices: string[] = [];
     const positions: PositionValue[] = [...acc.entries()]
-        .filter(([, a]) => roundQty(a.qty) !== 0 || a.realizedCents !== 0 || a.gross !== 0 || a.tax !== 0)
+        .filter(([, a]) => roundQty(a.qty) !== 0 || a.realizedCents !== 0 || a.gross !== 0 || a.tax !== 0 || !!a.transferGain)
         .map(([symbol, state]) => {
             const a = { ...state, qty: roundQty(state.qty) };
             const p = prices[symbol];
@@ -199,7 +218,7 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
             if (a.qty !== 0 && price === null) missingPrices.push(symbol);
             const marketValueCents = a.qty === 0 ? 0 : price === null ? null : productCents(a.qty, price);
             const unrealizedCents = marketValueCents === null ? null : marketValueCents - a.costCents;
-            const totalReturnCents = unrealizedCents === null ? null : unrealizedCents + a.realizedCents + a.gross + a.tax;
+            const totalReturnCents = unrealizedCents === null ? null : unrealizedCents + a.realizedCents + a.gross + a.tax + (a.transferGain ?? 0);
             return {
                 symbol, qty: a.qty, costCents: a.costCents, price, marketValueCents, unrealizedCents,
                 unrealizedPct: unrealizedCents !== null && a.costCents > 0 ? unrealizedCents / a.costCents : null,
@@ -207,7 +226,7 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
                 distributionsGrossCents: a.gross, withholdingCents: a.tax, distributionsNetCents: a.gross + a.tax,
                 boughtCents: a.bought,
                 totalReturnCents,
-                totalReturnPct: totalReturnCents !== null && a.bought > 0 ? totalReturnCents / a.bought : null,
+                totalReturnPct: totalReturnCents !== null && !a.missingBasis && a.bought > 0 ? totalReturnCents / a.bought : null,
             };
         })
         .sort((x, y) => Number(y.qty !== 0) - Number(x.qty !== 0) || x.symbol.localeCompare(y.symbol));
@@ -218,7 +237,8 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
     const accountValueCents = marketValueCents === null ? null : marketValueCents + cashCents + receivable;
     const boughtCents = [...acc.values()].reduce((total, a) => total + a.bought, 0);
     const unrealizedCents = marketValueCents === null ? null : marketValueCents - costCents;
-    const totalReturnCents = unrealizedCents === null ? null : unrealizedCents + sum((p) => p.realizedCents) + sum((p) => p.distributionsNetCents);
+    const totalReturnCents = unrealizedCents === null ? null : sum(p => p.totalReturnCents ?? 0) + otherGross + otherTax;
+    const missingBasis = [...acc.values()].some(a => a.missingBasis);
     return {
         positions,
         cashCents,
@@ -228,12 +248,13 @@ function snapshot(acc: Map<string, Acc>, cashCents: number, depositsCents: numbe
             marketValueCents,
             unrealizedCents,
             realizedCents: sum((p) => p.realizedCents),
-            distributionsGrossCents: sum((p) => p.distributionsGrossCents),
-            withholdingCents: sum((p) => p.withholdingCents),
-            distributionsNetCents: sum((p) => p.distributionsNetCents),
+            distributionsGrossCents: sum((p) => p.distributionsGrossCents) + otherGross,
+            withholdingCents: sum((p) => p.withholdingCents) + otherTax,
+            distributionsNetCents: sum((p) => p.distributionsNetCents) + otherGross + otherTax,
             boughtCents,
             totalReturnCents,
-            totalReturnPct: totalReturnCents !== null && boughtCents > 0 ? totalReturnCents / boughtCents : null,
+            ...(missingBasis && { missingBasis }),
+            totalReturnPct: totalReturnCents !== null && !missingBasis && boughtCents > 0 ? totalReturnCents / boughtCents : null,
             accountValueCents,
             totalGainCents: accountValueCents === null ? null : accountValueCents - depositsCents,
         },
@@ -260,7 +281,8 @@ export function sumTotals(list: readonly LedgerTotals[]): LedgerTotals {
         distributionsNetCents: add((t) => t.distributionsNetCents),
         boughtCents,
         totalReturnCents,
-        totalReturnPct: totalReturnCents !== null && boughtCents > 0 ? totalReturnCents / boughtCents : null,
+        ...(list.some(t => t.missingBasis) && { missingBasis: true }),
+        totalReturnPct: totalReturnCents !== null && !list.some(t => t.missingBasis) && boughtCents > 0 ? totalReturnCents / boughtCents : null,
         accountValueCents: addNullable((t) => t.accountValueCents),
         totalGainCents: addNullable((t) => t.totalGainCents),
     };

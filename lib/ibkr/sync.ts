@@ -1,13 +1,13 @@
 import 'server-only';
 import { connectToDatabase } from '@/database/mongoose';
-import { actionRuleModel } from '@/database/models/ledger.model';
+import { actionRuleModel, ledgerImportModel } from '@/database/models/ledger.model';
 import { ibkrConnectionModel } from '@/database/models/ibkr-connection.model';
 import { providerEventModel } from '@/database/models/provider-event.model';
 import { decryptSecret, secretAad } from '@/lib/secrets/crypto';
 import { fetchFlexStatement, maskToken, type FlexError } from '@/lib/ibkr/flex';
 import { parseFlexXml, type IbkrRules } from '@/lib/ibkr/parse';
 import { tokenState } from '@/lib/ibkr/token';
-import { holdRejectedImport } from '@/lib/ledger/import-review';
+import { holdRejectedImport, scopeOf } from '@/lib/ledger/import-review';
 import { FlexConflict, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
@@ -115,9 +115,18 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
             console.warn(`[ibkr] report not read as Flex XML: ${parsed.got}`);
             return { ok: false, error: 'notFlex', got: parsed.got };
         }
+        // Compare the last successful import of this portfolio, even for
+        // manual uploads without a Flex Web Service connection. Store no IDs.
+        const accountScopeDigest = parsed.accountIds.length ? scopeOf(xml ?? '') : undefined;
+        const lastAccountIds = accountScopeDigest && await ledgerImportModel(db).findOne({
+            userId, account, source: 'ibkr_flex', state: 'complete', accountScopeDigest: { $exists: true },
+        }, { accountScopeDigest: 1 }).sort({ _id: -1 }).lean();
+        if (lastAccountIds && lastAccountIds.accountScopeDigest !== accountScopeDigest) {
+            parsed.warnings.unshift('The Flex account list changed. Verify the account and closing balances before using the ledger.');
+        }
         const { added, skipped } = await writeImport(userId, {
             account, source: 'ibkr_flex', fileName: upload?.fileName ?? 'Flex Web Service', text: xml ?? '',
-            rows: parsed.rows, warnings: parsed.warnings,
+            rows: parsed.rows, warnings: parsed.warnings, accountScopeDigest,
             statement: parsed.statement ?? undefined,
         });
         await record(userId, true, { added, paused: [], warnings: parsed.warnings });

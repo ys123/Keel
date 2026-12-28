@@ -17,8 +17,10 @@ export async function POST(request: Request) {
         const result = await syncStoredBars(new Date(), trigger);
         // R73: then the grid's table (market_period_stats), for the symbols that got a new bar. Not awaited: on Power
         // that is thousands of symbols, and the crontab's call should not wait for it (logged as [period-stats]).
-        void updatePeriodStats();
-        return NextResponse.json({ ...result, ok: result.failed === 0 });
+        void updatePeriodStats().catch(() => console.warn('[sync-bars] period statistics update failed'));
+        const ok = !result.failed && (!result.stoppedBy || result.stoppedBy === 'budget');
+        const complete = ok && !result.remaining && !result.volumeRemaining && !result.stoppedBy;
+        return NextResponse.json({ ok, complete, ...result });
     } catch (e) {
         console.error('[sync-bars] failed:', e instanceof Error ? e.message : e);
         return NextResponse.json({ ok: false, error: 'failed' }, { status: 500 });

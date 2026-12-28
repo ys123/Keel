@@ -35,9 +35,23 @@ chmod 600 "$HDR"
 printf 'x-cron-secret: %s\n' "$SECRET" > "$HDR"
 
 if command -v curl >/dev/null 2>&1; then
-    OUT=$(curl -sS -m 600 -X POST -H @"$HDR" "$APP_URL$ENDPOINT") || { log "request failed"; exit 1; }
+    REPLY=$(curl -sS -m 600 -X POST -H @"$HDR" -w '\n%{http_code}' "$APP_URL$ENDPOINT") || { log "request failed"; exit 1; }
+    OUT=$(printf '%s\n' "$REPLY" | sed '$d')
+    case "$(printf '%s\n' "$REPLY" | tail -n 1)" in
+        2??) ;;
+        *) log "request failed: $OUT"; exit 1 ;;
+    esac
 else
     # BusyBox / uclient wget has no header file: fall back to the header on its command line (local call only)
     OUT=$(wget -q -T 600 -O - --post-data='' --header="x-cron-secret: $SECRET" "$APP_URL$ENDPOINT") || { log "request failed"; exit 1; }
 fi
 log "$OUT"
+# The Keel API emits a single JSON object with its top-level status first.
+# OpenWrt includes jsonfilter. Accept the compact API response on minimal hosts.
+if command -v jsonfilter >/dev/null 2>&1; then
+    [ "$(printf '%s' "$OUT" | jsonfilter -e '@.ok')" = true ] || exit 1
+elif command -v jq >/dev/null 2>&1; then
+    printf '%s' "$OUT" | jq -e -s 'length == 1 and .[0].ok == true' >/dev/null || exit 1
+else
+    printf '%s' "$OUT" | tr -d '[:space:]' | grep -Eq '^\{"ok":true(,.*)?\}$' || exit 1
+fi

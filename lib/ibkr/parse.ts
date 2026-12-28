@@ -12,6 +12,7 @@
 // cash IBKR no longer held, test report BUG-08).
 // Field names follow IBKR's documented Flex attributes; dates may be yyyyMMdd or yyyy-MM-dd, with ";HHmmss" after.
 
+import { isWithholding } from '@/lib/ledger/value';
 import { flexDocument } from '@/lib/ibkr/document';
 import { productCents, roundQty } from '@/lib/ledger/money';
 import { hasDripCode } from '@/lib/ledger/reinvestment';
@@ -146,7 +147,13 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     const accountIds = [...new Set(statements.map((s) => s.accountId).filter(Boolean))];
 
     // ---- Trades ----
-    for (const t of elements(xml, 'Trade')) {
+    const trades = elements(xml, 'Trade');
+    if (trades.some(t => t.buySell?.trim().toUpperCase() === 'BUY' && t.assetCategory !== 'CASH' &&
+        detailOk(t, ['EXECUTION']) && (t.currency ?? 'USD') === 'USD' &&
+        t.notes == null && t.code == null && t.codes == null)) {
+        warnings.push('Trades omit Notes/Codes. Check reinvestments and include this field in the Flex export.');
+    }
+    for (const t of trades) {
         if (!detailOk(t, ['EXECUTION'])) continue;
         const id = t.tradeID?.trim() || t.transactionID?.trim();
         const date = flexDate(t.tradeDate || t.dateTime);
@@ -228,6 +235,20 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         if (reinvestment && ((t.ibCommission?.trim() && !Number.isFinite(commission)) || (t.netCash?.trim() && !Number.isFinite(netCash)) || !Number.isSafeInteger(amountCents) || amountCents >= 0)) {
             return { ok: false, reason: 'bad-reinvestment' };
         }
+        // Compare USD cash only when the fee is comparable. Some brokers
+        // report additional charges, so preserve the supplied cash and flag it.
+        const taxes = t.taxes?.trim() ? num(t.taxes) : 0;
+        const comparable = [t.ibCommissionCurrency, t.taxesCurrency, t.taxCurrency].every(c => !c || c === 'USD');
+        if (Number.isFinite(netCash) && comparable && Number.isFinite(taxes)) {
+            const expected = -productCents(signed, price) - feesCents - Math.abs(cents(taxes));
+            const gap = Math.abs(amountCents - expected);
+            if (!Number.isSafeInteger(expected) || gap > Math.max(100, Math.abs(expected) * 0.01)) {
+                return { ok: false, reason: 'invalid-trade', ref: 'ibkr:trade:' + id };
+            }
+            if (gap > 1) warnings.push('Check USD netCash against quantity, price and fees on ' + date + '.');
+        } else if (!comparable || !Number.isFinite(taxes)) {
+            warnings.push('Check trade taxes or non-USD charges on ' + date + '.');
+        }
         const time = (t.tradeTime || t.dateTime?.split(/[;, ]+/)[1] || '').match(/^([01]\d|2[0-3]):?([0-5]\d):?([0-5]\d)(?:\.(\d{1,6}))?$/);
         const executionTime = time && time[1] + time[2] + time[3] + (time[4] || '').padEnd(6, '0');
         rows.push({
@@ -266,6 +287,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         }
         const what = `${type}${c.symbol ? ` ${c.symbol}` : ''}`;
         if ((c.currency ?? 'USD') !== 'USD') { warnings.push(note(date, what, c.amount, c.currency, 'only USD is booked')); continue; }
+        if (!symbol && isWithholding(type)) warnings.push('Withholding has no symbol on ' + date + '. Included in account totals only.');
         rows.push({
             kind: 'cash_flow', account: 'ibkr', postedDate: flexDate(c.settleDate) || date, effectiveDate: date, type: known,
             symbol, // withholding is tied to its ETF or stock, like a distribution

@@ -1,7 +1,7 @@
 import 'server-only';
 import { readWatchData } from '@/lib/chart/store';
 import { isFund } from '@/lib/market/is-fund';
-import { isWithholding, type ValueEntry } from '@/lib/ledger/value';
+import { distributionDay, isWithholding, type ValueEntry } from '@/lib/ledger/value';
 import type { Allocation } from '@/lib/policy';
 import type { DailyBar } from '@/lib/market/daily-bars';
 import { keepByExDate, keptPayments, type WithholdingFlow } from '@/lib/review/withholding';
@@ -16,8 +16,8 @@ export async function holdingCards(userId: string, entries: ValueEntry[], values
         const fund = target !== null || await isFund(symbol).catch(() => false);
         const series = bars[symbol] ?? [];
         const flows: WithholdingFlow[] = entries.flatMap<WithholdingFlow>(e => e.kind !== 'cash_flow' || e.symbol !== symbol ? [] :
-            e.type === 'distribution' ? [{ date: e.effectiveDate, amountCents: e.amountCents, kind: 'distribution' as const }] :
-            isWithholding(e.action) ? [{ date: e.effectiveDate, amountCents: e.amountCents, kind: 'withholding' as const }] : []);
+            e.type === 'distribution' ? [{ date: distributionDay(e), amountCents: e.amountCents, kind: 'distribution' as const }] :
+            isWithholding(e.action) ? [{ date: distributionDay(e), amountCents: e.amountCents, kind: 'withholding' as const }] : []);
         const keep = keepByExDate(keptPayments(flows), series).keep;
         const points = await readWatchData(userId, symbol, { bars: series, withholding, keep });
         const first = entries.filter(e => e.symbol === symbol && (e.qty ?? 0) > 0 && e.kind === 'fill').map(e => e.effectiveDate).sort()[0];

@@ -29,7 +29,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 const day = '2026-12-22';
 const funding = '<CashTransaction currency="USD" dateTime="20261217" transactionID="D" type="Deposits/Withdrawals" amount="500"/>';
-const buy = (p = 50) => '<Trade tradeID="T" symbol="AAA" tradeDate="20261218" buySell="BUY" assetCategory="STK" currency="USD" quantity="2" tradePrice="' + p + '" netCash="-' + (p * 2) + '" ibCommission="0"/>';
+const buy = (p = 50) => '<Trade tradeID="T" notes="" symbol="AAA" tradeDate="20261218" buySell="BUY" assetCategory="STK" currency="USD" quantity="2" tradePrice="' + p + '" netCash="-' + (p * 2) + '" ibCommission="0"/>';
 const sale = (d: string) => '<Trade tradeID="S" symbol="AAA" tradeDate="20261221" buySell="SELL" assetCategory="STK" currency="USD" quantity="-1" tradePrice="75" netCash="75" ibCommission="0" settleDateTarget="' + d + '"/>';
 const report = (trades: string, cash = funding) => ({ fileName: 'f.xml', xml: '<FlexQueryResponse><FlexStatements><FlexStatement accountId="SIM" toDate="20261222"><Trades>' + trades + '</Trades><CashTransactions>' + cash + '</CashTransactions><Transfers/><CorporateActions/></FlexStatement></FlexStatements></FlexQueryResponse>' });
 const available = () => accountCash(mongoose, user, 'ibkr', day).then(x => x.cash).catch(() => null);

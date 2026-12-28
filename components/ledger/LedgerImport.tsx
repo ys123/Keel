@@ -64,6 +64,7 @@ export default function LedgerImport({ portfolioId }: { portfolioId?: string }) 
             {result && result.ok && (
                 <div className="text-[13px]">
                     <p>{t('importDone', { added: result.added, skipped: result.skipped })}</p>
+                    {!!result.updated && <p>{t('reclassified', { count: result.updated })}</p>}
                     {result.warnings.map((w) => <p key={w} className="text-faint">{w}</p>)}
                 </div>
             )}
@@ -74,7 +75,7 @@ export default function LedgerImport({ portfolioId }: { portfolioId?: string }) 
                         <div key={u.action} className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold">{u.action}</span>
                             <span className="text-faint">×{u.count} · {u.example}</span>
-                            {CASH_FLOW_TYPES.map((type) => (
+                            {([...CASH_FLOW_TYPES, 'buy', 'sell', 'share_adjustment'] as const).map((type) => (
                                 <button key={type} type="button" className="btn btn-ghost h-7" disabled={busy} onClick={() => classify(u.action, type)}>
                                     {t(`types.${type}`)}
                                 </button>

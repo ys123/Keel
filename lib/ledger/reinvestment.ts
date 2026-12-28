@@ -22,5 +22,5 @@ export const isReinvestment = (f: ReinvestmentTag): boolean => f.reinvestment ==
 export function dividendCashCredit(f: { type: string; symbol?: string; action?: string; amountCents: number }, mode: 'dca' | 'drip' = 'drip'): number {
     if (f.type === 'distribution') return f.amountCents;
     if (mode === 'dca' && f.amountCents < 0) return f.amountCents;
-    return f.type === 'other' && !!f.symbol && /\bNRA\b|withholding|foreign tax/i.test(f.action ?? '') ? f.amountCents : 0;
+    return f.type === 'other' && /\bNRA\b|withholding|foreign tax/i.test(f.action ?? '') ? f.amountCents : 0;
 }

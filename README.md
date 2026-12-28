@@ -58,7 +58,7 @@ Required in `.env`:
 - `BETTER_AUTH_SECRET` (`openssl rand -hex 32`) and `BETTER_AUTH_URL` (the address you open the app at)
 - `SECRETS_ENCRYPTION_KEY` (`openssl rand -base64 32`), which encrypts the API keys and broker tokens you save in the app
 
-Open `http://<host>:3000` and create your account; after that you can set `DISABLE_SIGNUP=true` in `.env` to close sign-up. To pull the prebuilt image on an arm64 device instead, replace `build:` under `openstock` in `docker-compose.yml` with `image: ghcr.io/ys123/keel:latest`, then run `docker compose pull && docker compose up -d`.
+For first registration on a private network, set `DISABLE_SIGNUP=false` in `.env` before starting the app. Create your account at `http://<host>:3000`, set `DISABLE_SIGNUP=true` again and run `docker compose up -d` to close registration. To pull the prebuilt image on an arm64 device instead, replace `build:` under `openstock` in `docker-compose.yml` with `image: ghcr.io/ys123/keel:latest`, then run `docker compose pull && docker compose up -d`.
 
 > The compose service, the database and some environment variables are still named `openstock`. That's the project's former name, kept so existing deployments don't have to migrate data.
 

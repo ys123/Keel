@@ -1,7 +1,7 @@
 // What each view of the /ledger dashboard draws ("All" and one per Portfolio). Pure and serialisable: the page reads,
 // this assembles, components/ledger/LedgerDashboard.tsx draws. Money in integer cents.
 
-import type { ValueEntry, LedgerValue } from '@/lib/ledger/value';
+import { ledgerDay, type ValueEntry, type LedgerValue } from '@/lib/ledger/value';
 import type { PortfolioSource } from '@/lib/portfolio-rules';
 import {
     dividendsByMonth, flowsByMonth, lastMonths, qualitySummary, reconcileCells, sumHistories, thin, thisMonth,
@@ -92,9 +92,9 @@ const lastDays = <T extends { date: string }>(list: readonly T[], today: string,
 
 function recentOf(p: PortfolioInput, e: PortfolioInput['entries'][number]): RecentRow {
     const kind: RecentRow['kind'] = e.kind === 'fill'
-        ? ((e.qty ?? 0) < 0 ? 'sell' : e.reinvestment ? 'reinvestment' : 'buy')
+        ? (/^(CA|TRANSFER)\b/i.test(e.action) ? 'other' : (e.qty ?? 0) < 0 ? 'sell' : e.reinvestment ? 'reinvestment' : 'buy')
         : e.type === 'deposit' ? (e.amountCents < 0 ? 'withdrawal' : 'deposit') : e.type === 'distribution' ? 'distribution' : 'other';
-    return { id: e.id, date: e.effectiveDate, kind, symbol: e.symbol ? e.symbol.toUpperCase() : null, qty: e.qty ?? null, action: e.action, portfolio: p.name, amountCents: e.amountCents };
+    return { id: e.id, date: ledgerDay(e), kind, symbol: e.symbol ? e.symbol.toUpperCase() : null, qty: e.qty ?? null, action: e.action, portfolio: p.name, amountCents: e.amountCents };
 }
 
 /** One view: a single Portfolio, or several added up ("All"). */
@@ -139,7 +139,7 @@ export function buildView(opts: {
         .sort((a, b) => b.date.localeCompare(a.date))
         .slice(0, 3);
     const accounts = new Set(list.map((p) => p.id));
-    const dividendSymbols = [...new Set(list.flatMap((p) => p.entries.filter((e) => e.kind === 'cash_flow' && e.type === 'distribution' && e.symbol && e.effectiveDate.slice(0, 7) >= months[0]).map((e) => e.symbol!.toUpperCase())))].sort();
+    const dividendSymbols = [...new Set(list.flatMap((p) => p.entries.filter((e) => e.kind === 'cash_flow' && e.type === 'distribution' && e.symbol && ledgerDay(e).slice(0, 7) >= months[0]).map((e) => e.symbol!.toUpperCase())))].sort();
 
     return {
         key: opts.key,
@@ -151,7 +151,7 @@ export function buildView(opts: {
         investedCents: list.reduce((s, p) => s + p.value.depositsCents, 0),
         totalReturnCents,
         boughtCents: bought,
-        totalReturnPct: totalReturnCents !== null && bought > 0 ? (totalReturnCents / bought) * 100 : null,
+        totalReturnPct: totalReturnCents !== null && !list.some(p => p.value.totals.missingBasis) && bought > 0 ? (totalReturnCents / bought) * 100 : null,
         monthCents,
         dividendsNetCents: list.reduce((s, p) => s + p.value.totals.distributionsNetCents, 0),
         holdingsCount: holdings.length,

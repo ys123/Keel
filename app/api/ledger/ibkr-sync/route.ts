@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     if (!cronAuthorized(request.headers)) return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
     try {
         const result = await syncAllIbkr();
-        return NextResponse.json({ ...result, ok: result.errors.length === 0 });
+        return NextResponse.json({ ok: result.errors.length === 0, ...result });
     } catch (e) {
         console.error('[ibkr-sync] failed:', e instanceof Error ? e.message : e);
         return NextResponse.json({ ok: false, error: 'failed' }, { status: 500 });

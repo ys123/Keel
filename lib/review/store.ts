@@ -20,11 +20,11 @@ import { getTiingoCredentials } from '@/lib/secrets/api-keys';
 import { lastTradingDayOfWeek } from '@/lib/shadow/simulate';
 import { MARKUP_HISTORY_DAYS, monthlyPlan } from '@/lib/order-calc';
 import { buyDates } from '@/lib/nyse-calendar';
-import { missedBuys, qualityByCycle, qualityRows, vwapFromIntraday, type CycleQuality, type MissedBuy, type QualityBar, type QualityFill, type QualityRow, type QualitySummary } from '@/lib/review/fill-quality';
+import { inPlanBasket, missedBuys, qualityByCycle, qualityRows, vwapFromIntraday, type CycleQuality, type MissedBuy, type QualityBar, type QualityFill, type QualityRow, type QualitySummary } from '@/lib/review/fill-quality';
 import { cashEntries, cycleOf, cycleTotals, cycleTotalsByWindow, idleCash, idleTotals, reviewCycles, type CycleBar, type CycleFill, type CycleRow, type CycleTotals, type IdleRow, type WindowTotals, type IdleTotals } from '@/lib/review/cycle';
 import { buildSeries, type SeriesBar } from '@/lib/chart/series';
 import { readWithholding } from '@/lib/chart/store';
-import { isWithholding } from '@/lib/ledger/value';
+import { distributionDay, ledgerDay, isWithholding } from '@/lib/ledger/value';
 import { policyAt, type EtfTarget } from '@/lib/policy';
 import { readPolicyVersions } from '@/lib/policy-store';
 import { keepByExDate, keptPayments, type WithholdingFlow } from '@/lib/review/withholding';
@@ -124,8 +124,8 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
         const bars: SeriesBar[] = rows.filter((r) => r.symbol === symbol && isTradingDay(r.date))
             .map((r) => ({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close, divCash: r.divCash || 0, splitFactor: r.splitFactor || 1 }));
         const mine: WithholdingFlow[] = flows.filter((c) => c.symbol?.toUpperCase() === symbol).flatMap((c): WithholdingFlow[] =>
-            c.type === 'distribution' ? [{ date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, kind: 'distribution' }]
-                : isWithholding(c.action ?? '') ? [{ date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, kind: 'withholding' }] : []);
+            c.type === 'distribution' ? [{ date: distributionDay(c), amountCents: c.amountCents, kind: 'distribution' }]
+                : isWithholding(c.action ?? '') ? [{ date: distributionDay(c), amountCents: c.amountCents, kind: 'withholding' }] : []);
         const points = buildSeries(bars, withholding, keepByExDate(keptPayments(mine), bars).keep);
         const r = new Map<string, number>();
         for (let i = 1; i < points.length; i++) r.set(points[i].date, points[i].trPost / points[i - 1].trPost - 1);
@@ -152,7 +152,7 @@ export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEnt
     ]);
     return [
         ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, action: f.action, price: f.price, note: f.note, reinvestment: f.reinvestment })),
-        ...flows.map((c) => ({ account: c.account as LedgerAccount, kind: 'cash_flow' as const, date: c.amountCents > 0 && c.postedDate > c.effectiveDate ? c.postedDate : c.effectiveDate, amountCents: c.amountCents, symbol: (c.symbol ?? '').toUpperCase(), type: c.type, action: c.action })),
+        ...flows.map((c) => ({ account: c.account as LedgerAccount, kind: 'cash_flow' as const, date: ledgerDay({ ...c, kind: 'cash_flow' }), amountCents: c.amountCents, symbol: (c.symbol ?? '').toUpperCase(), type: c.type, action: c.action })),
     ];
 });
 
@@ -213,10 +213,10 @@ async function readQualityBars(symbols: readonly string[], from: string): Promis
     if (!symbols.length) return {};
     const db = await connectToDatabase();
     const rows = await marketDailyBarModel(db)
-        .find({ symbol: { $in: [...symbols] }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, high: 1, low: 1, close: 1, splitFactor: 1 })
+        .find({ symbol: { $in: [...symbols] }, date: { $gte: from } }, { _id: 0, symbol: 1, date: 1, open: 1, high: 1, low: 1, close: 1, divCash: 1, splitFactor: 1 })
         .sort({ date: 1 }).lean();
     const out: Record<string, QualityBar[]> = {};
-    for (const r of rows) if (isTradingDay(r.date)) (out[r.symbol] ??= []).push({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close, splitFactor: r.splitFactor });
+    for (const r of rows) if (isTradingDay(r.date)) (out[r.symbol] ??= []).push({ date: r.date, open: r.open, high: r.high ?? r.close, low: r.low ?? r.close, close: r.close, divCash: r.divCash, splitFactor: r.splitFactor });
     return out;
 }
 
@@ -287,7 +287,11 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const bars = await readQualityBars(symbols, addDays(earliest, -MARKUP_HISTORY_DAYS));
     const iex = await iexAverages(userId, fills, fetchIex && creds.plan === 'power' && !!creds.key, today);
 
-    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), (f) => f.account === etfId);
+    const plannedFill = (f: QualityFill) => {
+        const targets = policyAt(versions, new Date(f.date + 'T12:00:00Z')).current?.settings.etfTargets;
+        return inPlanBasket(f, etfId, targets, plannedSymbol(f.date));
+    };
+    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), plannedFill);
     const plannedAmount = (date: string, limitCents: number) => {
         const c = cycleOf(date, schedule);
         const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
