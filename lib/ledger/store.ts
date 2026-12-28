@@ -1,4 +1,6 @@
-import { ledgerWrite } from '@/lib/ledger/revision';
+import { compareCredits, CreditReview, type CreditResponse } from './credit-review';
+import { resolveReviews, digest, scopeOf } from './import-review';
+import { ledgerVersion, LedgerChanged, ledgerWrite } from '@/lib/ledger/revision';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { connectToDatabase } from '@/database/mongoose';
@@ -24,14 +26,6 @@ export function cashReviewRef(row: Pick<CashFlowRow, 'effectiveDate' | 'symbol' 
     return 'missing:cash:' + createHash('sha256').update(facts).digest('hex');
 }
 
-// A rejected trade cannot refresh the import date or leave a previous
-// successful import usable. Keep only its key and the file digest. A
-// corrected report must contain the affected execution to release it.
-export async function quarantineTrade(userId: string, account: LedgerAccount, ref: string, text: string) {
-    const db = await connectToDatabase();
-    return ledgerWrite(db, userId, account, () => quarantine(userId, account, ref, text));
-}
-
 async function quarantine(userId: string, account: LedgerAccount, ref: string, text: string) {
     const db = await connectToDatabase();
     const fileSha256 = createHash('sha256').update(text).digest('hex');
@@ -53,6 +47,7 @@ function identity(r: Identity) {
 // sourceRef: Schwab's row hash, IBKR's tradeID / transactionID) are skipped, so importing twice adds nothing.
 type ImportInput = {
     account: LedgerAccount; source: 'schwab_csv' | 'ibkr_flex'; fileName: string; text: string;
+    review?: CreditResponse;
     statement?: Parameters<typeof writeStatement>[3];
     rows: (FillRow | CashFlowRow)[]; warnings: string[];
 };
@@ -67,14 +62,32 @@ function economicKey(r: EconomicRow, reinvestment?: boolean) {
 
 export async function writeImport(userId: string, input: ImportInput): Promise<{ added: number; skipped: number }> {
     const db = await connectToDatabase();
-    return ledgerWrite(db, userId, input.account, async () => {
+    const run = async () => {
         try {
             return await writeBatch(userId, input);
         } catch (error) {
             if (error instanceof FlexConflict) await quarantine(userId, input.account, error.ref, input.text);
+            if (error instanceof CreditReview) {
+                await ledgerImportModel(db).updateOne({ userId, account: input.account, source: input.source,
+                    fileSha256: digest(input.text), state: 'failed', creditReview: error.token },
+                { $setOnInsert: { added: 0, skipped: 0, warnings: [] } }, { upsert: true });
+            }
             throw error;
         }
-    });
+    };
+    if (input.source !== 'schwab_csv' && !await ledgerImportModel(db).exists({
+        userId, account: input.account, state: 'failed', review: { $exists: true },
+    })) return ledgerWrite(db, userId, input.account, run);
+    // Serialize the overlap check and write. Two simultaneous exports with
+    // different descriptions must not both see an empty account.
+    for (let retry = 0; ; retry++) {
+        try {
+            return await ledgerWrite(db, userId, input.account, run, await ledgerVersion(db, userId, input.account));
+        } catch (error) {
+            if (!(error instanceof LedgerChanged) || retry >= 60) throw error;
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+    }
 }
 
 async function writeBatch(userId: string, input: ImportInput) {
@@ -93,8 +106,12 @@ async function writeBatch(userId: string, input: ImportInput) {
     const old = { userId, account: input.account, source: 'schwab_csv' as const, sourceRef: /(?:^|:)schwab:[a-f0-9]{32}#\d+$/,
         effectiveDate: { $in: [...new Set(input.rows.map(r => r.effectiveDate))] } };
     const where = csv ? { $or: [match, old] } : match;
-    const [storedFills, storedFlows] = await Promise.all([
-        Fill.find(where).lean(), CashFlow.find(where).lean(),
+    const Imports = ledgerImportModel(db);
+    const [storedFills, storedFlows, aliases] = await Promise.all([
+        Fill.find(where).lean(), CashFlow.find(csv ? { $or: [match, { userId, account: input.account,
+            source: input.source, effectiveDate: old.effectiveDate }] } : where).sort({ _id: 1 }).lean(),
+        csv ? Imports.find({ userId, account: input.account, source: input.source, state: 'complete',
+            'creditDecisions.incoming': { $in: refs } }, { creditDecisions: 1 }).lean() : [],
     ]);
     if (csv) {
         const legacy = new Map<string, (typeof storedFills[number] | typeof storedFlows[number])[]>();
@@ -113,13 +130,16 @@ async function writeBatch(userId: string, input: ImportInput) {
             if (i >= 0) row.sourceRef = canonical(group.splice(i, 1)[0].sourceRef);
         }
     }
+    const remembered = new Map(aliases.flatMap(a => (a.creditDecisions ?? []).filter(d => d.choice === 'same')
+        .map(d => [d.incoming, d.prior] as const)));
+    const decisions = csv ? compareCredits(userId, input.account, input.text, input.rows, storedFlows, canonical, remembered, input.review) : [];
     const existing = new Set([...storedFills, ...storedFlows].map(r => canonical(r.sourceRef)));
     // Check conflicts inside a single batch as well as against previous
     // imports. An identical repeat is safe to skip, an amendment is not.
     if (!csv) {
         const seen = new Map<string, string>();
         for (const row of input.rows) {
-            const fields = economicKey(row);
+            const fields = JSON.stringify([economicKey(row), row.kind === 'fill' && row.executionTime]);
             if (seen.has(row.sourceRef) && seen.get(row.sourceRef) !== fields) {
                 throw new FlexConflict(row.sourceRef);
             }
@@ -129,6 +149,7 @@ async function writeBatch(userId: string, input: ImportInput) {
     const oldFills = new Map(storedFills.map(r => [canonical(r.sourceRef), r]));
     const oldFlows = new Map(storedFlows.map(r => [canonical(r.sourceRef), r]));
     const tags: string[] = [];
+    const times = new Map<string, string>();
     const transferPrices = new Map<string, number>();
     const delayed = new Map<string, { fill: boolean; from: string; to: string }>();
     for (const row of input.rows) {
@@ -145,6 +166,10 @@ async function writeBatch(userId: string, input: ImportInput) {
             continue;
         }
         if (!csv && prior) {
+            if (row.kind === 'fill' && 'qty' in prior && row.executionTime) {
+                if (prior.executionTime && prior.executionTime !== row.executionTime) throw new FlexConflict(row.sourceRef);
+                if (!prior.executionTime) times.set(row.sourceRef, row.executionTime);
+            }
             // A broker-confirmed DRIP tag may be added to the exact same trade.
             // Removing it or changing any other economic field needs review.
             const upgrade = row.kind === 'fill' && row.reinvestment ? true : undefined;
@@ -173,22 +198,27 @@ async function writeBatch(userId: string, input: ImportInput) {
     }
     const fresh = newRows(existing, input.rows);
     const skipped = input.rows.length - fresh.length;
-    const Imports = ledgerImportModel(db);
-    const fileSha256 = createHash('sha256').update(input.text).digest('hex');
+    const fileSha256 = digest(input.text);
     // A reordered export can repair a torn CSV batch only if every occurrence
     // and its economics match. Legacy batches still require the original file.
     const rowsSha256 = csv ? createHash('sha256').update(JSON.stringify(input.rows.map(row =>
         JSON.stringify([row.sourceRef, economicKey(row)])).sort())).digest('hex') : undefined;
     const batch = { userId, account: input.account, source: input.source,
         ...(rowsSha256 ? { $or: [{ rowsSha256 }, { rowsSha256: { $exists: false }, fileSha256 }] } : { fileSha256 }) };
-    const priorIncomplete = await Imports.find({ ...batch, state: { $in: ['pending', 'failed'] } }, { _id: 1 }).lean();
-    const correctionRefs = csv ? [] : [...refs, ...input.rows.flatMap(row =>
+    const priorIncomplete = await Imports.find({ ...batch, review: { $exists: false }, state: { $in: ['pending', 'failed'] } }, { _id: 1 }).lean();
+    const correctionRefs = csv ? [] : [...refs, ...fresh.flatMap(row =>
         row.kind === 'cash_flow' && row.sourceRef.startsWith('ibkr:cash:') ? [cashReviewRef(row)] : [])];
     const corrections = csv ? [] : await Imports.find({ userId, account: input.account, source: input.source,
         state: 'failed', requiredTradeRef: { $in: correctionRefs } }, { _id: 1 }).lean();
+    const holds = await Imports.find({ userId, account: input.account, source: input.source, state: 'failed',
+        review: { $exists: true } }).sort({ _id: 1 }).lean();
+    const claimed = holds.length ? await Imports.find({ userId, account: input.account, source: input.source,
+        state: 'recovered', matchedProofs: { $exists: true } }, { matchedProofs: 1 }).lean() : [];
+    const resolved = resolveReviews(holds, input.text, input.rows, csv, new Set(claimed.flatMap(c => c.matchedProofs ?? [])));
     const record = await Imports.create({
         userId, account: input.account, source: input.source, fileName: String(input.fileName ?? '').slice(0, 200),
         fileSha256, rowsSha256, state: 'pending',
+        ...(decisions.length && { creditDecisions: decisions }),
         ...(delayed.size && { settlementChanges: [...delayed].map(([sourceRef, { from, to }]) => ({ sourceRef, from, to })) }),
         added: 0, skipped, warnings: [
             ...(tags.length ? [`Identified ${tags.length} existing dividend reinvestment trade(s); amounts and holdings unchanged.`] : []), ...input.warnings].slice(0, 50),
@@ -227,6 +257,7 @@ async function writeBatch(userId: string, input: ImportInput) {
             for (const row of fresh) {
                 const winner = winners.get(row.sourceRef);
                 if (!winner || winner.account !== input.account || winner.source !== input.source ||
+                    (row.kind === 'fill' && 'qty' in winner && row.executionTime && winner.executionTime !== row.executionTime) ||
                     economicKey(winner) !== economicKey(row)) throw new FlexConflict(row.sourceRef);
             }
         }
@@ -236,16 +267,25 @@ async function writeBatch(userId: string, input: ImportInput) {
             const result = fill ? await Fill.updateOne(filter, patch) : await CashFlow.updateOne(filter, patch);
             if (!result.matchedCount) throw new FlexConflict(sourceRef);
         }
+        for (const [sourceRef, executionTime] of times) {
+            const result = await Fill.updateOne({ userId, account: input.account, sourceRef,
+                $or: [{ executionTime: { $exists: false } }, { executionTime }] }, { $set: { executionTime } });
+            if (!result.matchedCount) throw new FlexConflict(sourceRef);
+        }
         for (const [sourceRef, price] of transferPrices) {
             const result = await Fill.updateOne({ userId, account: input.account, sourceRef, price: { $in: [0, price] } }, { $set: { price } });
             if (!result.matchedCount) throw new FlexConflict(sourceRef);
         }
         if (tags.length) await Fill.updateMany({ userId, account: input.account, sourceRef: { $in: tags } }, { $set: { reinvestment: true } });
-        if (input.statement && input.source === 'ibkr_flex') await writeStatement(userId, input.account, input.source, input.statement);
+        if (input.statement && input.source === 'ibkr_flex') await writeStatement(userId, input.account, input.source, input.statement, scopeOf(input.text));
         const today = nowInNewYork().date;
         const through = input.statement?.asOf && input.statement.asOf <= today ? input.statement.asOf
             : input.rows.reduce((d, r) => r.effectiveDate <= today && r.effectiveDate > d ? r.effectiveDate : d, '');
         await Imports.updateOne({ _id: record._id }, { $set: { state: 'complete', through, added, skipped: input.rows.length - added } });
+        for (const { hold, matchedProofs } of resolved) {
+            await Imports.updateOne({ userId, account: input.account, _id: hold._id, state: 'failed' },
+                { $set: { state: 'recovered', ...(matchedProofs.length && { matchedProofs }) } });
+        }
         if (corrections.length) await Imports.updateMany({
             userId, account: input.account, _id: { $in: corrections.map(i => i._id) }, state: 'failed',
         }, { $set: { state: 'recovered' } });
@@ -260,11 +300,17 @@ async function writeBatch(userId: string, input: ImportInput) {
 }
 
 /** What the broker shows at a date, to reconcile against: IBKR's Open Positions and Cash Report. */
-export async function writeStatement(userId: string, account: LedgerAccount, source: 'manual' | 'ibkr_flex', s: { asOf: string; positions: Record<string, number>; cashCents: number; marks?: Record<string, number> }) {
+export async function writeStatement(userId: string, account: LedgerAccount, source: 'manual' | 'ibkr_flex', s: { asOf: string; positions: Record<string, number>; cashCents: number | null; settledCashCents?: number; positionsComplete?: boolean; marks?: Record<string, number> }, reviewScope?: string) {
     const db = await connectToDatabase();
     await ledgerStatementModel(db).updateOne(
         { userId, account, source, asOf: s.asOf },
-        { $set: { positions: Object.entries(s.positions).map(([symbol, qty]) => (s.marks?.[symbol] ? { symbol, qty, markPrice: s.marks[symbol] } : { symbol, qty })), cashCents: s.cashCents }, $setOnInsert: { createdAt: new Date() } },
+        { $set: {
+            positions: Object.entries(s.positions).map(([symbol, qty]) => (s.marks?.[symbol] ? { symbol, qty, markPrice: s.marks[symbol] } : { symbol, qty })),
+            receivedAt: new Date(), reviewScope,
+            positionsComplete: s.positionsComplete !== false, cashCents: s.cashCents,
+            // A re-export may omit the optional settled field. Never erase prior evidence.
+            ...(s.settledCashCents != null && { settledCashCents: s.settledCashCents }),
+        }, $setOnInsert: { createdAt: new Date() } },
         { upsert: true },
     );
 }

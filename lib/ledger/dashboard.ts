@@ -133,11 +133,11 @@ export function dividendsByMonth(entries: readonly ValueEntry[], months: readonl
 
 export type ReconcileCell = { month: string; state: 'ok' | 'bad' | 'none' };
 
-/** Per month the latest reconciliation: shares and cash (within a cent) agree, or not, or none that month. */
-export function reconcileCells(history: readonly { asOf: string; sharesOk: boolean; cashDiffCents: number }[], months: readonly string[]): ReconcileCell[] {
+/** Per month the latest reconciliation: shares and cash agree exactly, or not, or none that month. */
+export function reconcileCells(history: readonly { asOf: string; sharesOk: boolean; cashDiffCents: number; ok?: boolean }[], months: readonly string[]): ReconcileCell[] {
     return months.map((month) => {
         const latest = history.filter((h) => h.asOf.slice(0, 7) === month).sort((a, b) => b.asOf.localeCompare(a.asOf))[0];
-        return { month, state: !latest ? 'none' : latest.sharesOk && Math.abs(latest.cashDiffCents) <= 1 ? 'ok' : 'bad' };
+        return { month, state: !latest ? 'none' : latest.ok !== false && latest.sharesOk && latest.cashDiffCents === 0 ? 'ok' : 'bad' };
     });
 }
 

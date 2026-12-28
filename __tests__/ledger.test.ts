@@ -118,9 +118,10 @@ describe('import is idempotent (property tests)', () => {
 });
 
 describe('reconcile', () => {
-    it('passes when shares match and cash is within one cent', () => {
+    it('requires exact cash and share agreement', () => {
         const ledger = { positions: { QQQI: 11.77 }, cashCents: 654 };
-        expect(reconcile(ledger, { positions: { QQQI: 11.77 }, cashCents: 655 }).ok).toBe(true);
+        expect(reconcile(ledger, { positions: { QQQI: 11.77 }, cashCents: 654 }).ok).toBe(true);
+        expect(reconcile(ledger, { positions: { QQQI: 11.77 }, cashCents: 655 }).ok).toBe(false);
         expect(reconcile(ledger, { positions: { QQQI: 11.77 }, cashCents: 656 }).ok).toBe(false);
         const r = reconcile(ledger, { positions: { QQQI: 11.77, SCHD: 1 }, cashCents: 654 });
         expect(r.ok).toBe(false);

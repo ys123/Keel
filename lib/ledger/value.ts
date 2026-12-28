@@ -16,6 +16,7 @@ export type ValueEntry = {
     action: string;
     symbol?: string;
     qty?: number;
+    executionTime?: string;
     price?: number;
     reinvestment?: boolean;
     type?: string; // cash_flow only: deposit | distribution | other
@@ -85,10 +86,31 @@ export function transferValue(e: { kind: string; action?: string; amountCents: n
 // A split changes the units in which that session's trades are reported.
 // In particular a reverse split is a negative quantity, not an end-of-day sale.
 const shareAdjustment = (r: ValueEntry) => r.kind === 'fill' && r.amountCents === 0 && /^CA\b/.test(r.action);
-const byDate = (a: ValueEntry, b: ValueEntry) =>
-    ledgerDay(a).localeCompare(ledgerDay(b)) || Number(shareAdjustment(b)) - Number(shareAdjustment(a))
-    || (b.qty ?? 0) - (a.qty ?? 0)
-    || a.postedDate.localeCompare(b.postedDate) || a.amountCents - b.amountCents;
+// Use one ordering rule per symbol and day. Comparing timestamps only when
+// both sides have one would make sort non-transitive in mixed legacy data.
+export function orderedEntries<T extends ValueEntry>(entries: readonly T[]) {
+    const key = (r: T) => r.effectiveDate + '/' + r.symbol;
+    const groups = new Map<string, { times: Set<string>; buy: boolean; sell: boolean; unknown: boolean }>();
+    const estimated = new Set<string>();
+    for (const r of entries) {
+        if (r.kind !== 'fill' || shareAdjustment(r)) continue;
+        const k = key(r);
+        const g = groups.get(k) ?? { times: new Set<string>(), buy: false, sell: false, unknown: false };
+        if (!r.executionTime || g.times.has(r.executionTime)) g.unknown = true;
+        else g.times.add(r.executionTime);
+        if ((r.qty ?? 0) > 0) g.buy = true;
+        else g.sell = true;
+        if (g.unknown && g.buy && g.sell && r.symbol) estimated.add(r.symbol);
+        groups.set(k, g);
+    }
+    const sorted = [...entries].sort((a, b) =>
+        ledgerDay(a).localeCompare(ledgerDay(b)) || Number(shareAdjustment(b)) - Number(shareAdjustment(a))
+        || (a.symbol ?? '').localeCompare(b.symbol ?? '') || a.kind.localeCompare(b.kind)
+        || (groups.get(key(a))?.unknown ? 0 : (a.executionTime ?? '').localeCompare(b.executionTime ?? ''))
+        || (b.qty ?? 0) - (a.qty ?? 0)
+        || a.postedDate.localeCompare(b.postedDate) || a.amountCents - b.amountCents);
+    return { sorted, estimatedCost: [...estimated].sort() };
+}
 
 type Acc = { qty: number; costCents: number; realizedCents: number; gross: number; tax: number; bought: number };
 
@@ -101,7 +123,7 @@ export function valueLedger(entries: readonly ValueEntry[], prices: Prices): Led
 /** Reuse the same average-cost book for successive snapshots. Dates must increase.
  * A null cutoff consumes all remaining entries (the one-shot ledger valuation). */
 export function ledgerReplay(entries: readonly ValueEntry[]) {
-    const sorted = [...entries].sort(byDate);
+    const { sorted } = orderedEntries(entries);
     let cursor = 0;
     let previous = '';
     const acc = new Map<string, Acc>();

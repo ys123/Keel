@@ -2,6 +2,7 @@ import { ledgerVersion, checkLedgerVersion } from '@/lib/ledger/revision';
 import 'server-only';
 import type { connectToDatabase } from '@/database/mongoose';
 import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
+import { settlementEvidence } from './settlement-evidence';
 import { reconcileAt } from '@/lib/ledger/reconcile-history';
 import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
 import type { OpeningCash } from '@/lib/ledger/rollover';
@@ -43,8 +44,8 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
         ledgerImportModel(db).exists({ userId, account, state: { $in: ['pending', 'failed'] } }),
         fillModel(db).aggregate([match,
             // A later purchase cannot supply the missing opening lot of an earlier sale.
-            { $group: { _id: { symbol: '$symbol', date: '$effectiveDate' }, change: { $sum: '$qty' } } },
-            { $setWindowFields: { partitionBy: '$_id.symbol', sortBy: { '_id.date': 1 },
+            { $group: { _id: { symbol: '$symbol', date: '$effectiveDate', time: { $ifNull: ['$executionTime', ''] } }, change: { $sum: '$qty' } } },
+            { $setWindowFields: { partitionBy: '$_id.symbol', sortBy: { '_id.date': 1, '_id.time': 1 },
                 output: { qty: { $sum: '$change', window: { documents: ['unbounded', 'current'] } } } } },
             { $match: { qty: { $lt: -1e-8 } } }, { $limit: 1 }]),
         // A legacy Flex import may have silently converted an absent debit to zero.
@@ -57,14 +58,16 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     if (statement) {
         const scope = { userId, account, effectiveDate: { $lte: statement.asOf } };
         const proj = { _id: 0, effectiveDate: 1, postedDate: 1, amountCents: 1, sourceRef: 1 };
-        const [trades, movements] = await Promise.all([
+        const [trades, movements, settlement] = await Promise.all([
             fillModel(db).find(scope, { ...proj, symbol: 1, qty: 1 }).lean(),
             cashFlowModel(db).find(scope, proj).lean(),
+            settlementEvidence(db, userId, account, statement),
         ]);
         const check = reconcileAt([
             ...trades.map(t => ({ ...t, kind: 'fill' as const })),
             ...movements.map(t => ({ ...t, kind: 'cash_flow' as const })),
-        ], { asOf: statement.asOf, cashCents: statement.cashCents,
+        ], { asOf: statement.asOf, cashCents: statement.cashCents, source: statement.source,
+            positionsComplete: statement.positionsComplete, ...settlement,
             positions: Object.fromEntries(statement.positions.map(p => [p.symbol, p.qty])) });
         if (!check.ok || check.cash.diff !== 0) return { cash: null, unreconciled: true };
     }
@@ -72,6 +75,7 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
     // A matched zero statement is evidence of zero cash, even before the first ledger entry.
     const cash = fills || flows || statement ? sum('total') : null;
+    if (cash !== null && !Number.isSafeInteger(cash)) throw new Error('Invalid cash balance');
     if (!cycle) return { cash };
     const balance = Math.max(0, sum('opening'));
     const principal = Math.min(balance, Math.max(0, sum('principal')));

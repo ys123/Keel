@@ -31,6 +31,7 @@ const FillSchema = new Schema<IFill>({
     qty: { type: Number, required: true },
     price: { type: Number, required: true },
     brokerOrderId: String,
+    executionTime: { type: String, match: /^\d{12}$/ },
     feesCents: { type: Number, default: 0, validate: Number.isSafeInteger },
     reinvestment: { type: Boolean },
 }, { timestamps: true, collection: 'ledger_fills' });
@@ -52,6 +53,11 @@ export interface ILedgerImport {
     through?: string;
     requiredTradeRef?: string;
     rowsSha256?: string;
+    review?: { scope: string; keys: string[]; excluded: string[]; prefix?: number };
+    creditReview?: string;
+    creditDecisions?: { incoming: string; prior: string; choice: 'same' | 'distinct' }[];
+    reviewedAt?: Date;
+    matchedProofs?: string[];
     settlementChanges?: { sourceRef: string; from: string; to: string }[];
     userId: string; account: LedgerAccount; source: 'schwab_csv' | 'ibkr_flex'; fileName: string; fileSha256: string;
     added: number; skipped: number; warnings: string[]; createdAt: Date;
@@ -61,6 +67,11 @@ const ImportSchema = new Schema<ILedgerImport>({
     through: String,
     requiredTradeRef: String,
     rowsSha256: String,
+    review: { type: new Schema({ scope: String, keys: [String], excluded: [String], prefix: Number }, { _id: false }), default: undefined },
+    creditReview: String,
+    creditDecisions: { type: [{ incoming: String, prior: String, choice: String, _id: false }], default: undefined },
+    reviewedAt: Date,
+    matchedProofs: { type: [String], default: undefined },
     settlementChanges: { type: [{ sourceRef: String, from: String, to: String, _id: false }], default: undefined },
     userId: { type: String, required: true, index: true },
     // Rows written before R10 have no account: they were all Schwab CSV imports (see legacyImportFilter)
@@ -75,7 +86,7 @@ const ImportSchema = new Schema<ILedgerImport>({
 
 // What the broker shows on a date: shares per symbol and cash. The ledger is reconciled against the latest one.
 export interface ILedgerStatement {
-    userId: string; account: LedgerAccount; source?: 'manual' | 'ibkr_flex'; asOf: string; positions: { symbol: string; qty: number; markPrice?: number }[]; cashCents: number; createdAt: Date;
+    userId: string; account: LedgerAccount; source?: 'manual' | 'ibkr_flex'; asOf: string; positions: { symbol: string; qty: number; markPrice?: number }[]; cashCents: number | null; settledCashCents?: number; positionsComplete?: boolean; reviewScope?: string; receivedAt?: Date; createdAt: Date;
 }
 const StatementSchema = new Schema<ILedgerStatement>({
     userId: { type: String, required: true, index: true },
@@ -83,7 +94,11 @@ const StatementSchema = new Schema<ILedgerStatement>({
     source: { type: String, enum: ['manual', 'ibkr_flex'], default: 'manual' },
     asOf: { type: String, required: true },
     positions: { type: [{ symbol: String, qty: Number, markPrice: Number, _id: false }], default: [] },
-    cashCents: { type: Number, required: true, validate: Number.isSafeInteger },
+    cashCents: { type: Number, validate: (n: number | null) => n === null || Number.isSafeInteger(n) },
+    settledCashCents: { type: Number, validate: Number.isSafeInteger },
+    positionsComplete: Boolean,
+    reviewScope: String,
+    receivedAt: Date,
 }, { timestamps: { createdAt: true, updatedAt: false }, collection: 'ledger_statements' });
 
 // The user's own classification of a Schwab Action, or of an IBKR Cash Transactions type (stored as "ibkr:<type>"),

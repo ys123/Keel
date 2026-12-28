@@ -30,11 +30,14 @@ export function newRows<T extends { sourceRef: string }>(existing: ReadonlySet<s
 export type Statement = { positions: Record<string, number>; cashCents: number };
 export type ReconcileResult = {
     ok: boolean;
+    missingCash?: boolean;
+    missingPositions?: boolean;
+    settled?: { asOf: string; ledger: number; statement: number; diff: number };
     positions: { symbol: string; ledger: number; statement: number; diff: number }[];
     cash: { ledger: number; statement: number; diff: number };
 };
 
-// Gate 1: share counts equal, cash within one cent.
+// Gate 1: share counts equal, cash equal to the cent.
 export function reconcile(ledger: Holdings, statement: Statement): ReconcileResult {
     const symbols = [...new Set([...Object.keys(ledger.positions), ...Object.keys(statement.positions)])].sort();
     const positions = symbols.map((symbol) => {
@@ -43,5 +46,5 @@ export function reconcile(ledger: Holdings, statement: Statement): ReconcileResu
         return { symbol, ledger: l, statement: s, diff: roundQty(l - s) };
     });
     const cash = { ledger: ledger.cashCents, statement: statement.cashCents, diff: ledger.cashCents - statement.cashCents };
-    return { ok: positions.every((p) => p.diff === 0) && Math.abs(cash.diff) <= 1, positions, cash };
+    return { ok: positions.every((p) => p.diff === 0) && cash.diff === 0, positions, cash };
 }
