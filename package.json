@@ -86,7 +86,7 @@
     "picomatch@^2": "^2.3.2",
     "picomatch@^4": "^4.0.7",
     "ajv@^6": "^6.15.0",
-    "vitest": "^4.1.12",
+    "vitest": "$vitest",
     "@typescript-eslint/parser": "^8.72.3",
     "@typescript-eslint/typescript-estree": "^8.72.3",
     "@typescript-eslint/utils": "^8.72.3",

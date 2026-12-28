@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: weekly
     groups:
+      # Coverage declares an exact Vitest peer. Update the pair in one PR.
+      vitest:
+        patterns: ["vitest", "@vitest/coverage-v8"]
       non-breaking:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
