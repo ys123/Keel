@@ -1,4 +1,5 @@
 import { getLocale, getTimeZone, getTranslations } from 'next-intl/server';
+import ImportReview from '@/components/ledger/ImportReview';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import EntryList, { type FillMark } from '@/components/ledger/EntryList';
@@ -41,14 +42,16 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
             {!r ? <p className="p-4 text-[13px] text-faint">{auto ? t('reconcileHelpIbkr') : t('reconcileHelp')} <a className="text-brand-ink underline" href={auto ? "/profile?tab=broker#ibkr" : `/profile?tab=broker#statement-${encodeURIComponent(view.account)}`}>{t('dataStatus.goProfile')}</a></p> : (
                 <div className="p-4 text-[13px] tabular-nums">
                     <p className={`mb-2 font-semibold ${r.ok ? 'text-up' : 'text-down'}`}>{r.ok ? t('reconcileOk') : t('reconcileBad')}</p>
-                    {r.ok && r.cash.diff !== 0 && <p className="mb-2 text-warn" role="alert">{t('centDifference')}</p>}
+                    {(r.missingCash || r.missingPositions) && <p className="mb-2 text-warn" role="alert">{t('partialStatement')}</p>}
+                    {!r.missingCash && Math.abs(r.cash.diff) === 1 && <p className="mb-2 text-warn" role="alert">{t('centDifference')}</p>}
                     <table className="w-full">
                         <thead className="text-faint"><tr><th className="text-start font-medium">{t('symbol')}</th><th className="text-end font-medium">{t('ledger')}</th><th className="text-end font-medium">{auto ? broker : t('statement')}</th><th className="text-end font-medium">{t('diff')}</th></tr></thead>
                         <tbody>
                             {r.positions.map((p) => (
                                 <tr key={p.symbol} className={p.diff ? 'text-down' : ''}><td>{p.symbol}</td><td className="text-end">{p.ledger}</td><td className="text-end">{p.statement}</td><td className="text-end">{p.diff}</td></tr>
                             ))}
-                            <tr className={Math.abs(r.cash.diff) > 1 ? 'text-down' : ''}><td>{t('cash')}</td><td className="text-end">{formatCents(r.cash.ledger)}</td><td className="text-end">{formatCents(r.cash.statement)}</td><td className="text-end">{formatCents(r.cash.diff)}</td></tr>
+                            {!r.missingCash && <tr className={r.cash.diff ? 'text-down' : ''}><td>{auto ? t('tradeCash') : t('cash')}</td><td className="text-end">{formatCents(r.cash.ledger)}</td><td className="text-end">{formatCents(r.cash.statement)}</td><td className="text-end">{formatCents(r.cash.diff)}</td></tr>}
+                            {r.settled && <tr className={r.settled.diff ? 'text-down' : ''}><td>{t('settledCash')} {r.settled.asOf !== view.statement?.asOf && r.settled.asOf}</td><td className="text-end">{formatCents(r.settled.ledger)}</td><td className="text-end">{formatCents(r.settled.statement)}</td><td className="text-end">{formatCents(r.settled.diff)}</td></tr>}
                         </tbody>
                     </table>
                 </div>
@@ -72,8 +75,11 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
                             {view.history.map((h) => (
                                 <tr key={`${h.asOf}-${h.recordedAt}`} className="border-t border-line" data-history-row={h.asOf}>
                                     <td className="py-1">{h.asOf}</td>
-                                    <td className={`py-1 ${h.sharesOk ? '' : 'text-down'}`}>{h.sharesOk ? t('historySharesOk') : t('historySharesBad')}</td>
-                                    <td className={`py-1 text-end ${Math.abs(h.cashDiffCents) > 1 ? 'text-down' : ''}`}>{`${h.cashDiffCents > 0 ? '+' : ''}${formatCents(h.cashDiffCents)}`}</td>
+                                    <td className={`py-1 ${h.sharesOk ? '' : 'text-down'}`}>{h.missingPositions ? '—' : h.sharesOk ? t('historySharesOk') : t('historySharesBad')}</td>
+                                    <td className={`py-1 text-end ${h.cashDiffCents || h.settledDiffCents ? 'text-down' : ''}`}>
+                                        {h.missingCash ? '—' : formatCents(h.cashDiffCents)}
+                                        {h.settledDiffCents != null && <div>{t('settledCash')} {formatCents(h.settledDiffCents)}</div>}
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
@@ -257,6 +263,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             {ledgers.map(v => (
                 <div key={v.account} className="empty:hidden text-sm">
                     {v.incompleteImport && <p role="alert" className="text-warn">{t('incompleteBatch', { name: v.portfolio.name })}</p>}
+                    {v.reviewItems?.length && <ImportReview account={v.account} name={v.portfolio.name} items={v.reviewItems} />}
+                    {v.estimatedCost?.length && <p role="alert" className="text-warn">{t('estimatedCost', { name: v.portfolio.name, symbols: v.estimatedCost.join(', ') })}</p>}
                     {v.missingBasis?.length && <p role="alert" className="text-warn">{t('missingBasis', { name: v.portfolio.name, symbols: v.missingBasis.join(', ') })}</p>}
                     {!!v.receivableCents && <p>{t('receivable', { name: v.portfolio.name, amount: (v.receivableCents / 100).toFixed(2) })}</p>}
                 </div>

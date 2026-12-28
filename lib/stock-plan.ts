@@ -67,7 +67,7 @@ export function buyDayOfWeek(monday: string, closed: ReadonlySet<string> = new S
     return null;
 }
 
-export type PlanFill = { action?: string; price?: number; postedDate?: string; brokerOrderId?: string; date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
+export type PlanFill = { executionTime?: string; action?: string; price?: number; postedDate?: string; brokerOrderId?: string; date: string; qty: number; amountCents: number; reinvestment?: boolean }; // amountCents < 0 for a buy
 export type HoldingEvent = { type: EventType; date: string; quote: string; url: string };
 
 export type StockStatus =

@@ -7,7 +7,8 @@ import { decryptSecret, secretAad } from '@/lib/secrets/crypto';
 import { fetchFlexStatement, maskToken, type FlexError } from '@/lib/ibkr/flex';
 import { parseFlexXml, type IbkrRules } from '@/lib/ibkr/parse';
 import { tokenState } from '@/lib/ibkr/token';
-import { cashReviewRef, FlexConflict, quarantineTrade, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
+import { holdRejectedImport } from '@/lib/ledger/import-review';
+import { FlexConflict, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { CashFlowType } from '@/lib/ledger/types';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
@@ -93,13 +94,12 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
             return { ok: false, error: 'noPortfolio' };
         }
         if (!parsed.ok) {
+            await holdRejectedImport(userId, account, 'ibkr_flex', xml ?? '');
             if (parsed.reason === 'invalid-cash') {
-                await quarantineTrade(userId, account, parsed.ref ?? cashReviewRef(parsed.detail), xml ?? '');
                 await record(userId, false, { error: 'invalidCash' });
                 return { ok: false, error: 'invalidCash' };
             }
             if (parsed.reason === 'invalid-trade') {
-                if (parsed.ref) await quarantineTrade(userId, account, parsed.ref, xml ?? '');
                 await record(userId, false, { error: 'invalidTrade' });
                 return { ok: false, error: 'invalidTrade' };
             }
@@ -118,8 +118,7 @@ export async function runIbkrSync(userId: string, upload?: { fileName: string; x
         const { added, skipped } = await writeImport(userId, {
             account, source: 'ibkr_flex', fileName: upload?.fileName ?? 'Flex Web Service', text: xml ?? '',
             rows: parsed.rows, warnings: parsed.warnings,
-            statement: parsed.statement && parsed.statement.cashCents !== null
-                ? { ...parsed.statement, cashCents: parsed.statement.cashCents } : undefined,
+            statement: parsed.statement ?? undefined,
         });
         await record(userId, true, { added, paused: [], warnings: parsed.warnings });
         return { ok: true, added, skipped, warnings: parsed.warnings };

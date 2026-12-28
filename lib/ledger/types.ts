@@ -24,6 +24,7 @@ export type FillRow = {
     qty: number;          // negative for a sell
     price: number;
     brokerOrderId?: string;
+    executionTime?: string; // exchange-local HHmmss + six fractional digits
     feesCents: number;
     reinvestment?: boolean; // explicitly dividend-funded; absent on ordinary/legacy fills
     amountCents: number;  // the cash effect, as the broker states it (negative for a buy)

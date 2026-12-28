@@ -58,13 +58,13 @@ describe('ledger dashboard (backlog 2026-12-16, mockup v3)', () => {
         expect(d.reduce((s, x) => s + x.netCents, 0)).toBe(700);
     });
 
-    it('reconcile cells: the latest that month decides; a cent of cash is ok', () => {
+    it('reconcile cells: the latest that month decides; a cent of difference is flagged', () => {
         const cells = reconcileCells([
             { asOf: '2026-11-03', sharesOk: false, cashDiffCents: 0 },
             { asOf: '2026-11-28', sharesOk: true, cashDiffCents: 1 },
             { asOf: '2026-10-31', sharesOk: true, cashDiffCents: 500 },
         ], ['2026-10', '2026-11', '2026-12']);
-        expect(cells.map((c) => c.state)).toEqual(['bad', 'ok', 'none']);
+        expect(cells.map((c) => c.state)).toEqual(['bad', 'bad', 'none']);
     });
 
     it('fill quality: within limit by kind since the cut, mean vs open, savings', () => {

@@ -18,10 +18,13 @@ export default function LedgerImport({ portfolioId }: { portfolioId?: string }) 
     const [result, setResult] = useState<ImportResult | null>(null);
     const [file, setFile] = useState<{ name: string; text: string } | null>(null);
 
-    const run = async (f: { name: string; text: string }) => {
+    const [choices, setChoices] = useState<Record<number, 'same' | 'distinct'>>({});
+    const run = async (f: { name: string; text: string }, review?: { token: string; choices: ('same' | 'distinct')[] }) => {
         setBusy(true);
         try {
-            const r = await importSchwabCsv(f.name, f.text, portfolioId);
+            const r = await importSchwabCsv(f.name, f.text, portfolioId, review);
+            setChoices({});
+            if (!r.ok) router.refresh();
             setResult(r);
             if (r.ok) {
                 toast.success(t('importDone', { added: r.added, skipped: r.skipped }));
@@ -81,7 +84,28 @@ export default function LedgerImport({ portfolioId }: { portfolioId?: string }) 
                     <p className="text-faint">{t('unknownActionsHelp')}</p>
                 </div>
             )}
-            {result && !result.ok && result.error !== 'unknownActions' && (
+            {result && !result.ok && result.error === 'creditReview' && file && (
+                <div className="grid gap-3 break-words text-sm">
+                    <p role="alert" className="text-warn">{t('creditReview')}</p>
+                    {result.candidates.map((c, i) => (
+                        <fieldset key={i} className="min-w-0 rounded border border-line p-2">
+                            <legend>{c.date} · USD {(c.cents / 100).toFixed(2)}</legend>
+                            <p>{t('creditWas', { text: c.prior || '—' })}</p>
+                            <p>{t('creditNow', { text: c.incoming || '—' })}</p>
+                            {(['same', 'distinct'] as const).map(choice => (
+                                <label key={choice} className="flex items-center gap-2 py-2">
+                                    <input type="radio" disabled={busy} name={portfolioId + '-credit-' + i} checked={choices[i] === choice}
+                                        onChange={() => setChoices(prev => ({ ...prev, [i]: choice }))} />
+                                    {t(choice === 'same' ? 'creditSame' : 'creditDistinct')}
+                                </label>
+                            ))}
+                        </fieldset>
+                    ))}
+                    <button type="button" className="btn btn-primary" disabled={busy || result.candidates.some((_, i) => !choices[i])}
+                        onClick={() => run(file, { token: result.token, choices: result.candidates.map((_, i) => choices[i]) })}>{t('creditApply')}</button>
+                </div>
+            )}
+            {result && !result.ok && result.error !== 'unknownActions' && result.error !== 'creditReview' && (
                 <div className="text-[13px] text-down">
                     <p>{t(`errors.${result.error}`)}</p>
                     {'problems' in result && result.problems?.map((p) => <p key={p.line}>{t('lineProblem', { line: p.line, problem: p.problem })}</p>)}

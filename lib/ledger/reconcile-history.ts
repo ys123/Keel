@@ -17,20 +17,40 @@ export type StatementRecord = {
     asOf: string;
     createdAt: string;                 // ISO
     positions: Record<string, number>;
-    cashCents: number;
+    cashCents: number | null;
+    source?: 'manual' | 'ibkr_flex';
+    settledCashCents?: number;
+    settledAsOf?: string;
+    positionsComplete?: boolean;
     marks: Record<string, number>;
 };
 
-export type HistoryRow = { asOf: string; recordedAt: string; sharesOk: boolean; cashDiffCents: number; ok: boolean };
+export type HistoryRow = { asOf: string; recordedAt: string; sharesOk: boolean; cashDiffCents: number; missingPositions?: boolean; missingCash?: boolean; settledDiffCents?: number; ok: boolean };
 
 /** The ledger on a statement's date (entries effective on or before it) against the statement. */
-export function reconcileAt(entries: readonly Entry[], s: Pick<StatementRecord, 'asOf' | 'positions' | 'cashCents'>): ReconcileResult {
+export function reconcileAt(entries: readonly Entry[], s: Omit<StatementRecord, 'createdAt' | 'marks'>): ReconcileResult {
     // Recompute the cash cutoff at the statement date. Today's unsettled
     // flag is transient and must never change the result of an older close.
+    const flex = s.source === 'ibkr_flex';
     const atClose = entries.filter(e => e.effectiveDate <= s.asOf).map(e => ({
-        ...e, unsettled: e.amountCents > 0 && !!e.postedDate && e.postedDate > s.asOf,
+        ...e, unsettled: !flex && e.amountCents > 0 && !!e.postedDate && e.postedDate > s.asOf,
     }));
-    return reconcile(deriveHoldings(atClose), { positions: s.positions, cashCents: s.cashCents });
+    // IBKR Ending Cash is trade-date cash. Settled cash excludes BOTH pending
+    // buy debits and sale credits. Orders already reserve all buy debits.
+    const book = deriveHoldings(atClose);
+    const result = reconcile(book, { positions: s.positions, cashCents: s.cashCents ?? book.cashCents });
+    if (s.positionsComplete === false) {
+        result.missingPositions = true;
+        result.positions = result.positions.filter(p => Object.hasOwn(s.positions, p.symbol));
+    }
+    if (s.cashCents == null) result.missingCash = true;
+    if (s.settledCashCents != null) {
+        const asOf = s.settledAsOf ?? s.asOf;
+        const ledger = atClose.reduce((n, e) => n + (e.effectiveDate <= asOf && (e.postedDate || e.effectiveDate) <= asOf ? e.amountCents : 0), 0);
+        result.settled = { asOf, ledger, statement: s.settledCashCents, diff: ledger - s.settledCashCents };
+    }
+    result.ok = result.ok && !result.missingCash && !result.missingPositions && !result.settled?.diff;
+    return result;
 }
 
 /** The last HISTORY_ROWS reconciliations, newest first. */
@@ -41,7 +61,9 @@ export function reconcileHistory(statements: readonly StatementRecord[], entries
         .map((s) => {
             const r = reconcileAt(entries, s);
             const sharesOk = r.positions.every((p) => p.diff === 0);
-            return { asOf: s.asOf, recordedAt: s.createdAt, sharesOk, cashDiffCents: r.cash.diff, ok: r.ok };
+            return { asOf: s.asOf, recordedAt: s.createdAt, sharesOk, cashDiffCents: r.cash.diff, ok: r.ok,
+                ...(r.missingCash && { missingCash: true }), ...(r.missingPositions && { missingPositions: true }),
+                ...(r.settled && { settledDiffCents: r.settled.diff }) };
         });
 }
 

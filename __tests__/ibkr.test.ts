@@ -82,7 +82,7 @@ describe('Flex XML parser (B22, B23)', () => {
     it('stays fast on a large malformed file', () => {
         const xml = `<FlexQueryResponse><FlexStatement accountId="U1"><Trade${' a="1"'.repeat(200_000)} b`;
         const t0 = performance.now();
-        expect(parseFlexXml(xml).ok).toBe(true);
+        expect(parseFlexXml(xml).ok).toBe(false);
         expect(performance.now() - t0).toBeLessThan(2_000);
     });
 });

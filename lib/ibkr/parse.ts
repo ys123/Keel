@@ -12,12 +12,13 @@
 // cash IBKR no longer held, test report BUG-08).
 // Field names follow IBKR's documented Flex attributes; dates may be yyyyMMdd or yyyy-MM-dd, with ";HHmmss" after.
 
+import { flexDocument } from '@/lib/ibkr/document';
 import { productCents, roundQty } from '@/lib/ledger/money';
 import { hasDripCode } from '@/lib/ledger/reinvestment';
 import { isCashFlowType, type CashFlowRow, type CashFlowType, type FillRow } from '@/lib/ledger/types';
 
 export type FlexRow = FillRow | CashFlowRow;
-export type FlexStatementSnapshot = { asOf: string; positions: Record<string, number>; cashCents: number | null; marks: Record<string, number> };
+export type FlexStatementSnapshot = { asOf: string; positions: Record<string, number>; cashCents: number | null; settledCashCents?: number; positionsComplete: boolean; marks: Record<string, number> };
 export type IbkrRules = Record<string, CashFlowType>; // keyed "ibkr:<type>"
 
 export type FlexParse =
@@ -56,11 +57,11 @@ type Attrs = Record<string, string>;
 const ATTR = `\\s+[\\w:.-]+\\s*=\\s*(?:"[^"]*"|'[^']*')`;
 
 /** Every element named `name` (opening or self-closing), as its attributes. No DTD or entity expansion: plain text. */
-function elements(xml: string, name: string): Attrs[] {
+export function elements(xml: string, name: string): Attrs[] {
     const out: Attrs[] = [];
     const re = new RegExp(`<${name}((?:${ATTR})*)\\s*\\/?>`, 'g');
     for (const m of xml.matchAll(re)) {
-        const attrs: Attrs = {};
+        const attrs: Attrs = Object.create(null);
         for (const a of (m[1] ?? '').matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]] = decode(a[2] ?? a[3] ?? '');
         out.push(attrs);
     }
@@ -77,7 +78,7 @@ export function flexDate(raw: string | undefined): string {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : '';
 }
 
-const num = (raw: string | undefined) => {
+export const num = (raw: string | undefined) => {
     if (!raw?.trim() || !/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?$|^[+-]?\.\d+$/.test(raw.trim())) return NaN;
     const n = Number(String(raw ?? '').replace(/,/g, ''));
     return Number.isFinite(n) ? n : NaN;
@@ -132,6 +133,12 @@ export function note(date: string, what: string, amount: string | undefined, cur
 
 export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     if (typeof xml !== 'string' || !/<FlexQueryResponse[\s>]/.test(xml) || !/<FlexStatement[\s>]/.test(xml)) return { ok: false, reason: 'not-flex', got: describeNonFlex(xml) };
+    const document = flexDocument(xml);
+    if (!document) return { ok: false, reason: 'not-flex', got: 'incomplete-xml' };
+    xml = document;
+    if (!/<(?:Trades?|CashTransactions?|Transfers?|CorporateActions?|CashReport|OpenPositions)[\s>/]/.test(xml)) {
+        return { ok: false, reason: 'not-flex', got: 'missing-sections' };
+    }
     const rows: FlexRow[] = [];
     const warnings: string[] = [];
     const unknown = new Map<string, { count: number; example: string }>();
@@ -153,8 +160,22 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const price = num(t.tradePrice);
         if (drip && (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0 || !String(t.symbol ?? '').trim() || (t.buySell ?? '').toUpperCase().startsWith('SELL'))) return { ok: false, reason: 'bad-reinvestment' };
         if (t.assetCategory === 'CASH') {
+            const pair = t.symbol?.toUpperCase() ?? '';
+            const side = t.buySell?.trim().toUpperCase();
+            const proceeds = num(t.proceeds);
+            // USD as base is already denominated in signed dollars. The
+            // optional quote leg can be absent if direction and price agree.
+            const signedBase = pair.startsWith('USD.') && !!side && price > 0 && !t.proceeds?.trim();
+            const conflictingQuote = !Number.isFinite(proceeds) || !proceeds || Math.sign(qty) === Math.sign(proceeds);
+            if (!/^[A-Z]{3}\.[A-Z]{3}$/.test(pair) || pair.slice(0, 3) === pair.slice(4) ||
+                (t.currency && t.currency !== pair.slice(4)) || !Number.isFinite(qty) || !qty ||
+                (!signedBase && conflictingQuote) ||
+                (side && side !== (qty > 0 ? 'BUY' : 'SELL')) ||
+                (t.tradePrice?.trim() && !(price > 0)) || (t.settleDateTarget?.trim() && !flexDate(t.settleDateTarget))) {
+                return { ok: false, reason: 'invalid-trade', ref: 'ibkr:trade:' + id };
+            }
             // FX: buying USD with another currency is money arriving in dollars
-            const [base, quote] = String(t.symbol ?? '').split('.');
+            const [base, quote] = pair.split('.');
             const usd = base === 'USD' ? qty : quote === 'USD' ? num(t.proceeds) : NaN;
             // Flex Proceeds is already signed in quote currency.
             if ((base === 'USD' || quote === 'USD') && (!Number.isFinite(usd) || usd === 0 ||
@@ -204,11 +225,14 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             return { ok: false, reason: 'invalid-trade', ref: id ? 'ibkr:trade:' + id : undefined };
         }
         // A malformed dividend-funded execution cannot simply be dropped while importing its cash credit.
-        if (reinvestment && ((t.netCash?.trim() && !Number.isFinite(netCash)) || !Number.isSafeInteger(amountCents) || amountCents >= 0)) {
+        if (reinvestment && ((t.ibCommission?.trim() && !Number.isFinite(commission)) || (t.netCash?.trim() && !Number.isFinite(netCash)) || !Number.isSafeInteger(amountCents) || amountCents >= 0)) {
             return { ok: false, reason: 'bad-reinvestment' };
         }
+        const time = (t.tradeTime || t.dateTime?.split(/[;, ]+/)[1] || '').match(/^([01]\d|2[0-3]):?([0-5]\d):?([0-5]\d)(?:\.(\d{1,6}))?$/);
+        const executionTime = time && time[1] + time[2] + time[3] + (time[4] || '').padEnd(6, '0');
         rows.push({
             kind: 'fill', account: 'ibkr', postedDate: flexDate(t.settleDateTarget) || date, effectiveDate: date,
+            ...(executionTime && { executionTime }),
             symbol: String(t.symbol ?? '').trim().toUpperCase(), qty: signed, price, feesCents,
             amountCents,
             ...(t.ibOrderID?.trim() && t.ibOrderID !== '0' ? { brokerOrderId: t.ibOrderID } : {}),
@@ -279,12 +303,16 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
             continue;
         }
         // 12-17 test report (BUG-08): a corporate action that can't be booked was skipped silently; now it is listed
+        if ((a.currency ?? 'USD') === 'USD' && proceeds &&
+            (!Number.isFinite(num(proceeds)) || (num(proceeds) < 0 && (!id || !date || !Number.isFinite(qty))))) {
+            return { ok: false, reason: 'invalid-trade', ref: id ? 'ibkr:ca:' + id : undefined };
+        }
         if (!id || !date || !Number.isFinite(qty) || qty === 0) {
             if (qty !== 0) warnings.push(note(date, `Corporate action ${a.type ?? ''} ${a.symbol ?? '?'} ${a.quantity ?? ''}`, a.proceeds ?? a.amount, a.currency, !id || !date ? 'no transactionID or date' : 'no quantity'));
             continue;
         }
         if ((a.currency ?? 'USD') !== 'USD' && Number(a.proceeds ?? a.amount ?? 0) !== 0) warnings.push(note(date, `Corporate action ${a.type ?? ''} ${a.symbol ?? '?'}`, a.proceeds ?? a.amount, a.currency, 'shares booked, the cash in another currency is not'));
-        const amount = (a.currency ?? 'USD') === 'USD' ? num(a.proceeds ?? a.amount) : NaN;
+        const amount = (a.currency ?? 'USD') === 'USD' ? num(proceeds) : NaN;
         rows.push({
             kind: 'fill', account: 'ibkr', postedDate: date, effectiveDate: date, symbol: String(a.symbol ?? '').trim().toUpperCase(),
             qty, price: 0, feesCents: 0, amountCents: Number.isFinite(amount) ? cents(amount) : 0,
@@ -312,19 +340,22 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     // ---- Transfers (internal, ACATS, …) ----
     for (const x of elements(xml, 'Transfer')) {
         if (!detailOk(x, ['DETAIL', 'TRANSFER'])) continue;
-        const id = x.transactionID || x.tradeID;
+        const id = x.transactionID?.trim() || x.tradeID?.trim();
         const date = flexDate(x.date || x.reportDate || x.dateTime || x.settleDate);
         const out = String(x.direction ?? '').toUpperCase().startsWith('OUT');
         const label = `Transfer ${x.type ?? ''} ${x.direction ?? ''} ${x.symbol ?? ''} ${x.quantity ?? x.cashTransfer ?? ''}`.replace(/\s+/g, ' ').trim();
+        const isCash = x.assetCategory === 'CASH' || !x.symbol || x.symbol === '--';
+        const raw = num(isCash ? x.cashTransfer ?? x.amount ?? x.quantity : x.quantity);
+        if ((x.currency ?? 'USD') === 'USD' && (!id || !date || !Number.isFinite(raw) || !raw ||
+            (x.settleDate?.trim() && !flexDate(x.settleDate)))) {
+            return { ok: false, reason: 'invalid-trade', ref: id ? 'ibkr:transfer:' + id : undefined };
+        }
         if (!id || !date) { warnings.push(note(date, label, x.cashTransfer ?? x.amount, x.currency, 'no transactionID or date')); continue; }
         if ((x.currency ?? 'USD') !== 'USD') { warnings.push(note(date, label, x.cashTransfer ?? x.amount, x.currency, 'only USD is booked')); continue; }
-        const isCash = x.assetCategory === 'CASH' || !x.symbol || x.symbol === '--';
         if (isCash) {
-            const raw = num(x.cashTransfer ?? x.amount ?? x.quantity);
-            if (!Number.isFinite(raw) || raw === 0) { warnings.push(note(date, label, undefined, x.currency, 'no amount')); continue; }
             const amount = out ? -Math.abs(raw) : raw;
             rows.push({
-                kind: 'cash_flow', account: 'ibkr', postedDate: date, effectiveDate: date, type: 'deposit', symbol: '',
+                kind: 'cash_flow', account: 'ibkr', postedDate: flexDate(x.settleDate) || date, effectiveDate: date, type: 'deposit', symbol: '',
                 amountCents: cents(amount), action: `TRANSFER ${x.type ?? ''}`.trim(), description: x.description ?? label,
                 sourceRef: `ibkr:transfer:${id}`, source: 'ibkr_flex',
             });
@@ -353,10 +384,12 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
     const marks: Record<string, number> = {}; // R41: the statement's period-end price, checked against the stored close
     let cashSum = 0;
     let cashSeen = false;
+    let settled = 0, settledCount = 0;
     let cashIncomplete = false;
     let hasSnapshot = false;
     let positionsComplete = true;
     for (const end of ends) {
+        if (/<(?:CashReport|OpenPositions)[\s>/]/.test(end.body)) hasSnapshot = true;
         const allPositions = elements(end.body, 'OpenPosition');
         const summary = allPositions.filter(x => detailOk(x, ['SUMMARY']));
         if (!/<OpenPositions[\s>/]/.test(end.body) || (allPositions.length && !summary.length) ||
@@ -374,14 +407,31 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         const usd = elements(end.body, 'CashReportCurrency').filter((c) => c.currency === 'USD');
         const row = usd.find((c) => (c.levelOfDetail ?? '').toUpperCase() === 'CURRENCY') ?? usd[0];
         const ending = row ? num(row.endingCash) : NaN;
+        if (usd.filter(c => (c.levelOfDetail ?? 'CURRENCY').toUpperCase() === 'CURRENCY').length > 1) {
+            return { ok: false, reason: 'not-flex', got: 'ambiguous-cash' };
+        }
+        if (row?.endingSettledCash?.trim()) {
+            const balance = num(row.endingSettledCash);
+            if (!Number.isFinite(balance)) return { ok: false, reason: 'not-flex', got: 'invalid-settled-cash' };
+            settled += balance;
+            settledCount++;
+        }
         if (!Number.isFinite(ending)) cashIncomplete = true;
         if (Number.isFinite(ending)) { cashSum += ending; cashSeen = true; hasSnapshot = true; }
     }
     for (const k of Object.keys(positions)) positions[k] = roundQty(positions[k]);
     if (cashSeen && !positionsComplete) warnings.push(note(asOf, 'Open Positions', undefined, undefined, 'incomplete position summary; reconciliation unavailable'));
-    const statement = asOf && hasSnapshot && positionsComplete ? { asOf, positions, cashCents: cashSeen && !cashIncomplete ? cents(cashSum) : null, marks } : null;
+    if (hasSnapshot && (!asOf || ends.some(e => e.attrs.toDate && flexDate(e.attrs.toDate) !== asOf) ||
+        (settledCount && settledCount !== ends.length))) {
+        return { ok: false, reason: 'not-flex', got: 'inconsistent-snapshot' };
+    }
+    const statement = asOf && hasSnapshot ? { asOf, positions, positionsComplete, marks,
+        cashCents: cashSeen && !cashIncomplete ? cents(cashSum) : null,
+        ...(settledCount && { settledCashCents: cents(settled) }),
+    } : null;
 
     if (rows.some(r => !Number.isSafeInteger(r.amountCents)) ||
+        (statement?.settledCashCents != null && !Number.isSafeInteger(statement.settledCashCents)) ||
         (statement?.cashCents != null && !Number.isSafeInteger(statement.cashCents))) {
         return { ok: false, reason: 'not-flex', got: 'amount outside supported range' };
     }
