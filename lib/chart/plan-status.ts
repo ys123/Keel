@@ -1,4 +1,5 @@
 import 'server-only';
+import { visibleEntries } from '@/lib/ledger/visible';
 import { connectToDatabase } from '@/database/mongoose';
 import { fillModel } from '@/database/models/ledger.model';
 import { readPolicyVersions } from '@/lib/policy-store';
@@ -13,7 +14,7 @@ export async function readPlanStatus(userId: string, symbol: string, now = new D
     const [versions, held] = await Promise.all([
         readPolicyVersions(userId),
         fillModel(db).aggregate<{ qty: number }>([
-            { $match: { userId, symbol } },
+            { $match: { userId, symbol, ...await visibleEntries(userId) } },
             { $group: { _id: null, qty: { $sum: '$qty' } } },
         ]),
     ]);

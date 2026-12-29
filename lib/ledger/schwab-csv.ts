@@ -26,7 +26,7 @@ export const KNOWN_ACTIONS: ActionRules = {
 export type ActionRules = Record<string, CashFlowType | 'buy' | 'sell' | 'share_adjustment'>; // the user's own classifications for other Actions
 
 export type SchwabParseResult =
-    | { ok: true; rows: LedgerRow[]; skippedLines: number; warnings: string[] }
+    | { ok: true; rows: LedgerRow[]; skippedLines: number; warnings: string[]; amountConflicts?: { line: number; problem: string }[] }
     | { ok: false; reason: 'no-header' }
     | { ok: false; reason: 'unknown-actions'; invalidLines: number[]; unknown: { action: string; count: number; example: string }[] }
     | { ok: false; reason: 'bad-rows'; problems: { line: number; problem: string }[] };
@@ -60,6 +60,7 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
 
     const rows: LedgerRow[] = [];
     const warnings: string[] = [];
+    const amountConflicts: { line: number; problem: string }[] = [];
     const problems: { line: number; problem: string }[] = [];
     const unclassified: number[] = [];
     const unknown = new Map<string, { count: number; example: string }>();
@@ -122,6 +123,7 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
             const signed = kind === 'sell' ? -qty : qty;
             const expected = -productCents(signed, price) - Math.abs(feesCents);
             if (Math.abs(expected - amountCents) > 1) {
+                amountConflicts.push({ line, problem: 'Check quantity, price, fees and Amount against the broker record' });
                 warnings.push(`Line ${line}: ${qty} × ${price} does not match Amount ${col(r, 'Amount')}; Amount is used for cash`);
             }
             rows.push({ kind: 'fill', ...base, symbol, qty: signed, price, feesCents: Math.abs(feesCents), amountCents, ...(reinvestment ? { reinvestment: true } : {}) });
@@ -136,8 +138,8 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
     });
 
     if (unknown.size) {
-        return { ok: false, reason: 'unknown-actions', invalidLines: [...unclassified, ...problems.map(p => p.line)], unknown: [...unknown].map(([action, u]) => ({ action, ...u })) };
+        return { ok: false, reason: 'unknown-actions', invalidLines: [...unclassified, ...problems.map(p => p.line), ...amountConflicts.map(p => p.line)], unknown: [...unknown].map(([action, u]) => ({ action, ...u })) };
     }
-    if (problems.length) return { ok: false, reason: 'bad-rows', problems };
-    return { ok: true, rows, skippedLines, warnings };
+    if (problems.length) return { ok: false, reason: 'bad-rows', problems: [...problems, ...amountConflicts] };
+    return { ok: true, rows, skippedLines, warnings, ...(amountConflicts.length ? { amountConflicts } : {}) };
 }

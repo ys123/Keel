@@ -4,6 +4,7 @@ import { LedgerChanged, ledgerVersion, checkLedgerVersion, ledgerWrite } from '@
 import { revalidatePath } from 'next/cache';
 import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
+import { activeTrades } from '@/lib/ledger/trade-review';
 import { cashFlowModel, fillModel, ledgerImportModel } from '@/database/models/ledger.model';
 import { importState, type ImportState } from '@/lib/order-guard';
 import { orderSettingsModel } from '@/database/models/order-settings.model';
@@ -138,7 +139,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const [lastImportRow, balance, debits, marks, credits, conflict] = await Promise.all([
             needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source, state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' } }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean() : Promise.resolve(null),
             accountCash(db, userId, account, today, (mode !== 'off' || etf.reinvestmentMode === 'drip') && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
-            fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
+            fillModel(db).find({ ...activeTrades, userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
                 { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
             behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lt: (cyc?.next ?? today) + '~' } },
                 { ref: 1, data: 1, _id: 0 }).lean(),
@@ -202,7 +203,7 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
         const prev = boundary.lastCycle;
         const principal = parseCents(settings.month[prev.key]) ?? 0;
         const [rows, credits] = await Promise.all([
-            fillModel(db).find({ userId, account: etf.id, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: prev.dates[0], $lt: date, $lte: today } }, { effectiveDate: 1, amountCents: 1, reinvestment: 1 }).lean(),
+            fillModel(db).find({ ...activeTrades, userId, account: etf.id, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: prev.dates[0], $lt: date, $lte: today } }, { effectiveDate: 1, amountCents: 1, reinvestment: 1 }).lean(),
             etf.reinvestmentMode === 'dca' ? readDividendCredits(db, userId, etf.id, prev.dates[0], today, 'dca') : Promise.resolve([]),
         ]);
         const spent = rows.filter(f => !f.reinvestment).reduce((s, f) => s - f.amountCents, 0);

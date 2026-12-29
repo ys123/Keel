@@ -20,6 +20,7 @@ import { parseCents, productCents } from '@/lib/ledger/money';
 import { SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES } from '@/lib/ledger/reinvestment';
 import { settlementEvidence } from '@/lib/ledger/settlement-evidence';
 import { CreditReview, type CreditCandidate, type CreditResponse } from '@/lib/ledger/credit-review';
+import { activeTrades, amountIssue, replacementFor } from '@/lib/ledger/trade-review';
 import { holdRejectedImport } from '@/lib/ledger/import-review';
 import { ClassificationConflict, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
@@ -40,13 +41,17 @@ export type LedgerView = {
     holdings: Holdings;
     entries: LedgerEntry[];               // current snapshot, newest first
     incompleteImport?: boolean;
+    tradeReview?: { version: number; rows: {
+        id: string; date: string; symbol: string; qty: number; price: number; amount: number;
+        candidates: { id: string; amount: number; qty: number; price: number }[];
+    }[] };
     missingBasis?: string[];
     receivableCents?: number;
     pendingEntries?: LedgerEntry[];        // still visible in history and export
     lastImport: { at: string; fileName: string; added: number; skipped: number; warnings: string[] } | null;
     statement: Omit<StatementRecord, 'marks'> | null;
     estimatedCost?: string[];
-    reviewItems?: { id: string; date: string; ref: string }[];
+    reviewItems?: { id: string; date: string; ref: string; through?: string }[];
     reconcile: ReconcileResult | null;
     /** R41: the last 12 reconciliations, newest first; statement prices off the stored close; this month's status */
     history: HistoryRow[];
@@ -56,7 +61,7 @@ export type LedgerView = {
 };
 
 const MAX_FILE_BYTES = 2_000_000;
-const revalidate = () => { revalidatePath('/ledger'); revalidatePath('/profile'); };
+const revalidate = () => { revalidatePath('/ledger'); revalidatePath('/profile'); revalidatePath('/plan'); revalidatePath('/performance'); };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/;
 
@@ -66,13 +71,18 @@ async function loadEntries(userId: string, account: LedgerAccount) {
         fillModel(db).find({ userId, account }).lean(),
         cashFlowModel(db).find({ userId, account }).lean(),
     ]);
-    const blocked = await ledgerImportModel(db).find({ userId, account, state: { $in: ['pending', 'failed'] } }, { _id: 1, 'review.scope': 1, createdAt: 1, fileSha256: 1 }).lean();
+    const blocked = await ledgerImportModel(db).find({ userId, account, state: { $in: ['pending', 'failed'] } }, { _id: 1, 'review.scope': 1, 'review.amountThrough': 1, createdAt: 1, fileSha256: 1 }).lean();
     const ids = new Set(blocked.map(row => String(row._id)));
     const visible = (row: { importId?: string }) => !row.importId || !ids.has(row.importId);
     const reviewItems = blocked.filter(i => i.review?.scope).map(i => ({
-        id: String(i._id), date: nowInNewYork(new Date(i.createdAt)).date, ref: i.fileSha256.slice(0, 10),
+        id: String(i._id), date: nowInNewYork(new Date(i.createdAt)).date, ref: i.fileSha256.slice(0, 10), through: i.review?.amountThrough,
     }));
-    return { db, reviewItems, fills: fills.filter(visible), flows: flows.filter(visible), incompleteImport: ids.size > 0 };
+    const excluded = new Set(fills.flatMap(f => f.reviewedTrade?.replacement ? [f.reviewedTrade.replacement] : []));
+    const active = fills.filter(f => visible(f) && f.reviewedTrade?.status !== 'superseded');
+    const disputes = active.filter(amountIssue);
+    const usable = active.filter(f => !amountIssue(f));
+    const candidates = usable.filter(f => !excluded.has(String(f._id)));
+    return { db, reviewItems, disputes, candidates, fills: usable, flows: flows.filter(visible), incompleteImport: ids.size > 0 || disputes.length > 0 };
 }
 
 /** R60: the user's Portfolio by id (archived ones too, so their records can still be read), else the ETF one, else the first. */
@@ -112,7 +122,7 @@ async function readLedger(userId: string, portfolio: Portfolio): Promise<LedgerV
 async function readLedgerSnapshot(userId: string, portfolio: Portfolio): Promise<LedgerView> {
     const account = portfolio.id;
     const version = await ledgerVersion(await connectToDatabase(), userId, account);
-    const { db, fills, flows, incompleteImport, reviewItems } = await loadEntries(userId, account);
+    const { db, fills, flows, incompleteImport, reviewItems, disputes, candidates } = await loadEntries(userId, account);
     // Imports saved before R10 carry no account: they were all Schwab CSV files (the migrated ETF Portfolio's)
     const importFilter = { userId, ...legacyImportFilter(account) };
     const [lastImport, statements, rules] = await Promise.all([
@@ -181,6 +191,12 @@ async function readLedgerSnapshot(userId: string, portfolio: Portfolio): Promise
         portfolio,
         holdings,
         ...(incompleteImport && { incompleteImport }),
+        ...(disputes.length && { tradeReview: { version, rows: disputes.map(f => ({
+            id: String(f._id), date: f.effectiveDate, symbol: f.symbol, qty: f.qty, price: f.price, amount: f.amountCents,
+            candidates: candidates.filter(c => replacementFor(f, c)).map(c => ({
+                id: String(c._id), amount: c.amountCents, qty: c.qty, price: c.price,
+            })),
+        })) } }),
         ...(reviewItems.length && { reviewItems }),
         ...(estimatedCost.length && { estimatedCost }),
         ...(missingBasis.length && { missingBasis }),
@@ -246,11 +262,14 @@ export async function importSchwabCsv(fileName: string, text: string, portfolioI
         const rules: ActionRules = Object.fromEntries(
             (await actionRuleModel(db).find({ userId }).lean()).map((r) => [r.action, r.type]),
         );
-        const parsed = parseSchwabCsv(text, rules);
+        const raw = parseSchwabCsv(text, rules);
+        const parsed = raw.ok && raw.amountConflicts?.length
+            ? { ok: false, reason: 'bad-rows', problems: raw.amountConflicts } as const
+            : raw;
         if (!parsed.ok) {
             if (parsed.reason !== 'no-header') {
                 await holdRejectedImport(userId, target.id, 'schwab_csv', text,
-                    new Set(parsed.reason === 'bad-rows' ? parsed.problems.map(p => p.line) : parsed.invalidLines));
+                    new Set(parsed.reason === 'bad-rows' ? parsed.problems.map(p => p.line) : parsed.invalidLines), raw.ok && !!raw.amountConflicts?.length);
                 revalidate();
             }
             if (parsed.reason === 'unknown-actions') return { ok: false, error: 'unknownActions', unknown: parsed.unknown };
@@ -334,7 +353,7 @@ export async function addManualFill(input: ManualFillInput): Promise<{ ok: true 
     }
     try {
         if (qty < 0) {
-            const rows = await fillModel(db).find({ userId, account: target.id, symbol }, { effectiveDate: 1, qty: 1 }).lean();
+            const rows = await fillModel(db).find({ userId, account: target.id, ...activeTrades, symbol }, { effectiveDate: 1, qty: 1 }).lean();
             const byDay = new Map<string, number>([[input.date, qty]]);
             for (const r of rows) byDay.set(r.effectiveDate, (byDay.get(r.effectiveDate) ?? 0) + r.qty);
             let held = 0;
@@ -433,7 +452,7 @@ export async function confirmImportReview(account: string, id: string): Promise<
     if (!hold?.review || hold.source !== target.source) return false;
     const now = nowInNewYork().date;
     const stmt = await ledgerStatementModel(db).findOne({ ...scope, asOf: { $lte: now } }).sort({ asOf: -1, createdAt: -1 }).lean();
-    if (!stmt || stmt.asOf < nowInNewYork(new Date(hold.createdAt)).date ||
+    if (!stmt || (hold.review.amountThrough && stmt.asOf < hold.review.amountThrough) || stmt.asOf < nowInNewYork(new Date(hold.createdAt)).date ||
         (stmt.receivedAt ?? stmt.createdAt) < hold.createdAt || (stmt.reviewScope ?? 'csv') !== hold.review.scope ||
         (hold.source === 'ibkr_flex' && stmt.settledCashCents == null)) return false;
     if (await Imports.exists({ ...scope, state: { $in: ['pending', 'failed'] }, review: { $exists: false } })) return false;
@@ -448,4 +467,57 @@ export async function confirmImportReview(account: string, id: string): Promise<
     ), version);
     revalidate();
     return update.modifiedCount === 1;
+}
+
+// Never guess whether a second CSV row is a correction or a legitimate twin.
+// The original remains immutable financial evidence, including after reimports.
+export async function reviewSchwabTrades(account: string, expected: number,
+    choices: { id: string; replacement: string }[]): Promise<boolean> {
+    const userId = await requireUserId();
+    if (!isLedgerAccount(account) || !Number.isSafeInteger(expected) || !Array.isArray(choices) ||
+        !choices.length || choices.some(x => typeof x?.id !== 'string' || typeof x.replacement !== 'string')) return false;
+    const target = await writeTarget(userId, account);
+    if (target?.source !== 'schwab_csv') return false;
+    const db = await connectToDatabase();
+    try {
+        if (await ledgerVersion(db, userId, account) !== expected) return false;
+        const { fills, flows, disputes, candidates } = await loadEntries(userId, account);
+        const scope = { userId, account };
+        if (disputes.length !== choices.length ||
+            await ledgerImportModel(db).exists({ ...scope, state: { $in: ['pending', 'failed'] }, review: { $exists: false } })) return false;
+        const stmt = await ledgerStatementModel(db).findOne({ ...scope, asOf: { $lte: nowInNewYork().date } })
+            .sort({ asOf: -1, createdAt: -1, _id: -1 }).lean();
+        if (!stmt || stmt.source === 'ibkr_flex' || stmt.cashCents == null) return false;
+        const covered = (r: typeof fills[number]) => r.effectiveDate <= stmt.asOf && r.postedDate <= stmt.asOf &&
+            (!r.createdAt || stmt.createdAt >= r.createdAt);
+        const used = new Set<string>();
+        const ops: Parameters<ReturnType<typeof fillModel>['bulkWrite']>[0] = [];
+        for (const prior of disputes) {
+            const choice = choices.find(c => c.id === String(prior._id));
+            if (!choice || !covered(prior)) return false;
+            const retain = choice.replacement === 'retain';
+            if (retain) fills.push(prior);
+            else {
+                const next = candidates.find(c => String(c._id) === choice.replacement);
+                if (!next || used.has(choice.replacement) || !covered(next) || !replacementFor(prior, next)) return false;
+                used.add(choice.replacement);
+            }
+            ops.push({ updateOne: {
+                filter: { ...scope, _id: prior._id, reviewedTrade: { $exists: false } },
+                update: { $set: { reviewedTrade: { at: new Date(), statement: String(stmt._id),
+                    status: retain ? 'retained' as const : 'superseded' as const,
+                    ...(!retain && { replacement: choice.replacement }) } } },
+            } });
+        }
+        if (!reconcileAt([...fills.map(f => ({ ...f, kind: 'fill' as const })),
+            ...flows.map(f => ({ ...f, kind: 'cash_flow' as const }))], {
+            ...stmt, positions: Object.fromEntries(stmt.positions.map(p => [p.symbol, p.qty])),
+        }).ok) return false;
+        const saved = await ledgerWrite(db, userId, account, () => fillModel(db).bulkWrite(ops), expected);
+        revalidate();
+        return saved.modifiedCount === ops.length;
+    } catch (error) {
+        if (error instanceof LedgerChanged) return false;
+        throw error;
+    }
 }
