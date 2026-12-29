@@ -66,15 +66,15 @@ describe('IBKR booking status', () => {
     const status = { connected: true, unreadable: false, paused: [], canSave: false, lastSyncOk: true, lastSyncAt: '2026-12-22T15:00:00Z' };
     it('shows the full warning count and routes only incomplete transactions to manual entry', async () => {
         const notes = ['Transfer · not booked: no amount', 'Flex Query sections Transfers · not booked: not in the query, add it', 'FX · not booked: only USD is booked'];
-        await render(<IbkrSyncControls status={{ ...status, lastWarningCount: 25, lastWarnings: notes }} />);
+        await render(<IbkrSyncControls account="flex2" status={{ ...status, lastWarningCount: 25, lastWarnings: notes }} />);
         expect(host.querySelector('summary')?.textContent).toBe('拉取成功 · 25 条未入账');
-        expect(host.querySelectorAll('a[href="#manual-entry"]')).toHaveLength(1);
+        expect(host.querySelectorAll('a[href="/profile?tab=entry&portfolio=flex2#manual-entry"]')).toHaveLength(1);
         expect(host.querySelector('a[href="#ibkr-setup"]')).toBeTruthy();
         expect(host.querySelectorAll('li')).toHaveLength(3);
     });
     it('keeps older currency warnings separate from a failed pull', async () => {
         await render(<IbkrSyncControls status={{ ...status, lastSyncOk: false, lastWarnings: ['FX · not booked: only USD is booked'] }} />);
         expect(host.textContent).not.toContain('拉取成功');
-        expect(host.querySelector('a[href="#manual-entry"]')).toBeNull();
+        expect(host.querySelector('a[href*="#manual-entry"]')).toBeNull();
     });
 });

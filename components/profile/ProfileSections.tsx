@@ -1,10 +1,12 @@
 import { useTranslations } from 'next-intl';
-import { KeyRound } from 'lucide-react';
-import { TipText } from '@/components/ui/info-tip';
+import Link from 'next/link';
+import { profileHref } from '@/lib/profile-tabs';
+import { ArrowUpRight, KeyRound } from 'lucide-react';
+import InfoTip, { TipText } from '@/components/ui/info-tip';
 import Panel from '@/components/Panel';
 import PasswordForm from '@/components/profile/PasswordForm';
 import ApiKeysCard from '@/components/profile/ApiKeysCard';
-import BrokerConnectionCard, { type LedgerSummary } from '@/components/profile/BrokerConnectionCard';
+import BrokerConnectionCard, { type BrokerPortfolio, type LedgerSummary } from '@/components/profile/BrokerConnectionCard';
 import DataSourcesCard from '@/components/profile/DataSourcesCard';
 import FocusModeCard from '@/components/profile/FocusModeCard';
 import PolicyCard from '@/components/profile/PolicyCard';
@@ -50,25 +52,50 @@ export type ProfileData = {
 
 // R66: every setting is changed here; other pages show a read-only line with a link back (stock plans and extra
 // closed days moved here from the stock page and the order card)
-export function PlanTab({ data }: { data: { policy: PolicyState; funding: FundingState; withholding: number; stockPlans: StockPanel[]; closures: string[]; openStock?: string } }) {
+export function PlanTab({ data }: { data: { policy: PolicyState; funding: FundingState; withholding: number; stockPlans: StockPanel[]; closures: string[]; openStock?: string; accounts?: Record<'etf' | 'stock', { name: string; id: string } | null> } }) {
     const t = useTranslations('ProfilePage');
+    const ui = useTranslations('ProfileUI');
     const tFunding = useTranslations('FundingDay');
     const tWithholding = useTranslations('Withholding');
     const tClosures = useTranslations('MarketClosures');
+    const p = useTranslations('Portfolio');
+    const portfolio = (role: 'etf' | 'stock') => {
+        const row = data.accounts?.[role];
+        return <Link className="profile-link" href={profileHref('portfolio', row ? { portfolio: row.id } : undefined)}>
+            {p(`roles.${role}`)} · {row?.name ?? ui('unassigned')}<ArrowUpRight />
+        </Link>;
+    };
     return (
         <>
-            <Panel id="policy" title={t('policyTitle')} info={t('policySub')}>
-                <PolicyCard state={data.policy} />
+            <Panel id="policy" title={t('policyTitle')} action={portfolio('etf')} info={t('policySub')}>
+                <PolicyCard key={data.policy.versions.at(-1)?.version ?? 'default'} state={data.policy} />
+                <div className="profile-schedule">
+                    <span className="flex items-center gap-1 font-semibold">{t('fundingTitle')}
+                        <InfoTip label={t('fundingTitle')} guide="profile-funding-day"><TipText>{tFunding('help')}</TipText><TipText>{tWithholding('help')}</TipText></InfoTip>
+                    </span>
+                    <details id="funding-day" className="profile-disclosure">
+                        <summary>
+                            <span>{tFunding('inForce', { day: data.funding.current })}</span>
+                            <span>{tWithholding('label')} <b>{Math.round(data.withholding * 100)}%</b></span>
+                            <span className="text-brand-ink">{ui('adjust')}</span>
+                        </summary>
+                        <div className="profile-fields">
+                            <FundingDayCard state={data.funding} />
+                            <WithholdingCard initial={data.withholding} />
+                        </div>
+                    </details>
+                    {data.funding.nextFrom && <p className="col-span-full text-xs text-warn">{tFunding('pending', { current: data.funding.current, next: data.funding.next, from: data.funding.nextFrom })}</p>}
+                </div>
             </Panel>
-            <Panel id="funding-day" title={t('fundingTitle')} guide="profile-funding-day" info={<><TipText>{tFunding('help')}</TipText><TipText>{tWithholding('help')}</TipText></>}>
-                <FundingDayCard state={data.funding} />
-                <WithholdingCard initial={data.withholding} />
-            </Panel>
-            <Panel id="stock-plans" title={t('stockPlansTitle')} info={t('stockPlansSub')} guide="profile-stock-plans">
+            <Panel id="stock-plans" title={t('stockPlansTitle')} action={portfolio('stock')} info={t('stockPlansSub')} guide="profile-stock-plans">
                 <StockPlansCard panels={data.stockPlans} open={data.openStock} />
             </Panel>
-            <Panel id="market-closures" title={tClosures('title')} info={t('marketClosuresSub')} guide="profile-market-closures">
-                <MarketClosuresCard initial={data.closures} />
+            <Panel>
+                <details id="market-closures" className="profile-disclosure p-4">
+                    <summary>{tClosures('title')} · {data.closures.length}</summary>
+                    <p className="profile-row text-faint">{tClosures('help')}<InfoTip label={tClosures('title')} guide="profile-market-closures">{t('marketClosuresSub')}</InfoTip></p>
+                    <MarketClosuresCard initial={data.closures} />
+                </details>
             </Panel>
         </>
     );
@@ -84,30 +111,24 @@ export function PortfolioTab({ data }: { data: { portfolios: PortfolioRow[]; ope
     );
 }
 
-// Backlog 2026-12-16: the brokers (IBKR token, pull now, XML upload), then each Portfolio's own way in (Schwab CSV
-// import and rules, the numbers the broker shows) and hand-entered rows. /ledger only shows the result.
-export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrStatus; audit: AuditRow[]; entry?: DataEntryPortfolio[] } }) {
-    const t = useTranslations('ProfilePage');
-    return (
-        <>
-            <Panel id="broker-connection" title={t('brokerConnectionTitle')} info={t('brokerConnectionSub')}>
-                <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} />
-            </Panel>
-            <DataEntryPanels portfolios={data.entry ?? []} />
-        </>
-    );
+export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrStatus; audit: AuditRow[]; entry?: BrokerPortfolio[] } }) {
+    return <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} entry={data.entry} />;
+}
+
+export function EntryTab({ data }: { data: { portfolios: DataEntryPortfolio[]; open?: string } }) {
+    return <DataEntryPanels portfolios={data.portfolios} open={data.open} />;
 }
 
 // API keys | data sources side by side on wide screens (the Tiingo plan decides which symbols are stored)
 export function DataTab({ data }: { data: { apiKeys: ComponentProps<typeof ApiKeysCard>['status']; marketData: MarketDataStatus; pull?: ComponentProps<typeof ApiKeysCard>['pull'] } }) {
     const t = useTranslations('ProfilePage');
-    // API keys above data sources, both full width (user decision 2026-12-13: not side by side)
+    const ui = useTranslations('ProfileUI');
     return (
         <div className="flex flex-col gap-3" data-testid="data-tab">
-            <Panel id="api-keys" title={t('apiKeysTitle')} info={<><TipText>{t('apiKeysSub')}</TipText><TipText>{t('apiKeysInfo')}</TipText></>} guide="profile-api-keys">
-                <ApiKeysCard status={data.apiKeys} pull={data.pull} />
+            <Panel id="api-keys" title={t('dataSourcesTitle')} action={<span className="text-xs text-faint">{ui('configured', { count: data.apiKeys.providers.filter(row => row.source !== 'none' && row.source !== 'user-unreadable').length, total: data.apiKeys.providers.length })}</span>} info={<><TipText>{t('apiKeysSub')}</TipText><TipText>{t('apiKeysInfo')}</TipText></>} guide="profile-api-keys">
+                <ApiKeysCard status={data.apiKeys} pull={data.pull} market={data.marketData} />
             </Panel>
-            <Panel id="data-sources" title={t('dataSourcesTitle')} info={<><TipText>{t('dataSourcesSub')}</TipText><TipText>{t('dataSourcesInfo')}</TipText></>} guide="data-storage">
+            <Panel id="data-sources" title={ui('coverage')} info={<><TipText>{t('dataSourcesSub')}</TipText><TipText>{t('dataSourcesInfo')}</TipText></>} guide="data-storage">
                 <DataSourcesCard status={data.marketData} />
             </Panel>
         </div>
@@ -151,7 +172,7 @@ export function SecurityTab({ data }: { data: { linked: string[] } }) {
                 </ul>
             </Panel>
             {data.linked.includes('credential') && (
-                <Panel id="password" title={t('passwordTitle')} sub={t('passwordSub')}>
+                <Panel id="password" title={t('passwordTitle')}>
                     <PasswordForm />
                 </Panel>
             )}

@@ -102,28 +102,28 @@ export default function StoredSymbolsTable({ initial, plan, cap }: { initial: St
             </div>
 
             <div className="overflow-x-auto rounded-[12px]">
-                <table className="data-table text-[12.5px] [&_td]:h-9 [&_th]:h-8">
+                <table className="profile-bars data-table text-[12.5px] [&_td]:h-9 [&_th]:h-8">
                     <thead>
                         <tr>
                             <th>{tb('cols.symbol')}</th>
+                            <th>{tb('cols.state')}</th>
                             <th>{tb('cols.origin')}</th>
                             <th>{tb('cols.since')}</th>
                             <th>{tb('cols.last')}</th>
                             <th className="is-num">{tb('cols.close')}</th>
                             <th className="is-num">{tb('cols.bars')}</th>
-                            <th>{tb('cols.state')}</th>
                         </tr>
                     </thead>
                     <tbody>
                         {data.rows.map((s) => (
                             <tr key={s.symbol} data-symbol={s.symbol} {...(s.state === 'memory' ? { 'data-memory': '' } : {})}>
                                 <td className="font-semibold">{s.symbol}</td>
+                                <td>{status(s)}</td>
                                 <td className="text-faint">{s.state === 'memory' ? t('storageOrigin.watchlist') : origin(s.origin)}</td>
                                 <td className="text-faint">{s.state !== 'memory' && s.storedSince ? s.storedSince : '—'}</td>
                                 <td>{s.state === 'ok' || s.state === 'stale' ? s.lastDate : '—'}</td>
                                 <td className="is-num">{s.state === 'ok' || s.state === 'stale' ? s.lastClose.toFixed(2) : '—'}</td>
                                 <td className="is-num">{s.state === 'ok' || s.state === 'stale' ? s.bars.toLocaleString(locale) : '—'}</td>
-                                <td>{status(s)}</td>
                             </tr>
                         ))}
                         {data.rows.length === 0 && <tr><td colSpan={7} className="text-faint">{tb('none')}</td></tr>}

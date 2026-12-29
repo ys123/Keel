@@ -10,7 +10,7 @@ const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn(
 vi.mock('next/navigation', () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams('tab=plan') }));
 const spies = vi.hoisted(() => ({
     getPolicyState: vi.fn(async () => ({})), getFundingState: vi.fn(async () => ({})), getWithholdingRate: vi.fn(async () => 0.3),
-    getLedgerSummary: vi.fn(async () => ({})), getIbkrStatus: vi.fn(async () => ({})), getSecretAudit: vi.fn(async () => []),
+    getLedgers: vi.fn(), getLedgerSummary: vi.fn(async () => ({})), getIbkrStatus: vi.fn(async () => ({})), getSecretAudit: vi.fn(async () => []),
     getApiKeyStatus: vi.fn(async () => ({})), getMarketDataStatus: vi.fn(async () => ({})),
     getFocusMode: vi.fn(async () => false), getFocusHidesMarket: vi.fn(async () => false), getSecContactEmail: vi.fn(async () => ''),
     listUserAccounts: vi.fn(async () => [{ providerId: 'credential' }]),
@@ -25,10 +25,12 @@ vi.mock('@/lib/actions/policy.actions', () => ({ getPolicyState: spies.getPolicy
 vi.mock('@/lib/actions/behavior.actions', () => ({ getFocusMode: spies.getFocusMode, getFocusHidesMarket: spies.getFocusHidesMarket }));
 vi.mock('@/lib/actions/api-keys.actions', () => ({ getApiKeyStatus: spies.getApiKeyStatus }));
 vi.mock('@/lib/market/data-status', () => ({ getMarketDataStatus: spies.getMarketDataStatus }));
-vi.mock('@/lib/actions/ledger.actions', () => ({ getLedgerSummary: spies.getLedgerSummary }));
+vi.mock('@/lib/portfolio', () => ({ portfolioByRole: async (userId: string, role: string) => ({ id: role, name: userId + role, other: 'internal' }) }));
+vi.mock('@/lib/ibkr/sync', () => ({ ibkrPortfolioId: async () => 'flex2' }));
+vi.mock('@/lib/actions/ledger.actions', () => ({ getLedgers: spies.getLedgers, getLedgerSummary: spies.getLedgerSummary }));
 vi.mock('@/lib/actions/ibkr.actions', () => ({ getIbkrStatus: spies.getIbkrStatus, getSecretAudit: spies.getSecretAudit }));
 
-import { PROFILE_ANCHOR_TAB, parseProfileTab, profileHref } from '@/lib/profile-tabs';
+import { entryTarget, PROFILE_ANCHOR_TAB, parseProfileTab, profileHref } from '@/lib/profile-tabs';
 import { loadProfileTab } from '@/lib/profile-tab-data';
 import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabsProvider } from '@/components/profile/ProfileTabs';
 
@@ -91,9 +93,10 @@ describe('R59 old anchors (B222)', () => {
         else expect(nav.push).toHaveBeenCalledWith(`/profile?tab=${want}#${id}`, { scroll: false });
     });
     it.each(['statement-schwab', 'data-in-acct_2', 'manual-entry'])('scrolls the workspace after #%s mounts', async id => {
-        expect(profileHref(id)).toBe('/profile?tab=broker#' + id);
+        const targetTab = id.startsWith('data-in-') ? 'broker' : 'entry';
+        expect(profileHref(id)).toBe('/profile?tab=' + targetTab + '#' + id);
         window.location.hash = '#' + id;
-        await render(<ProfileTabsProvider tab="broker"><main className="workspace"><ProfileHashRedirect hasTabParam tab="broker" /></main></ProfileTabsProvider>);
+        await render(<ProfileTabsProvider tab={targetTab}><main className="workspace"><ProfileHashRedirect hasTabParam tab={targetTab} /></main></ProfileTabsProvider>);
         const workspace = host.querySelector('main')!;
         const scroll = vi.spyOn(workspace, 'scrollTo').mockImplementation(() => {});
         await new Promise(r => setTimeout(r, 12));
@@ -105,6 +108,11 @@ describe('R59 old anchors (B222)', () => {
         workspace.appendChild(target);
         await vi.waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 1075 }));
         expect(nav.push).not.toHaveBeenCalled();
+    });
+    it.each([['statement-acct_2', '&portfolio=acct_2'], ['manual-entry', '']])('migrates old broker links to #%s', async (id, scope) => {
+        window.location.hash = '#' + id;
+        await render(<ProfileTabsProvider tab="broker"><ProfileHashRedirect hasTabParam tab="broker" /></ProfileTabsProvider>);
+        await vi.waitFor(() => expect(nav.push).toHaveBeenCalledWith('/profile?tab=entry' + scope + '#' + id, { scroll: false }));
     });
     it('an explicit ?tab= is not overridden by the hash', async () => {
         window.location.hash = '#api-keys';
@@ -130,20 +138,47 @@ describe('R67 a hash followed while Profile is open', () => {
 });
 
 describe('R59 nothing lost (B223)', () => {
-    it('the Panel titles of the old Profile (minus 基本信息) are the titles across the tabs', () => {
+    it('keeps the original settings in panels and provider controls', () => {
         const src = readFileSync('components/profile/ProfileSections.tsx', 'utf8');
         const titles = new Set([...src.matchAll(/<Panel[^>]*title=\{t\('([A-Za-z]+)'\)/g)].map((m) => m[1]));
-        expect([...titles].sort()).toEqual(['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle', 'timeZoneTitle', 'title']); // display time zone added 2026-12-18; R66 added stock plans (market closures is titled from MarketClosures); R60 'title' = Portfolio.title
+        expect([...titles].sort()).toEqual(['dataSourcesTitle', 'focusTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle', 'stockPlansTitle', 'timeZoneTitle', 'title']);
+        for (const block of ['<ApiKeysCard', '<FundingDayCard', '<BrokerConnectionCard', '<DataEntryPanels']) expect(src).toContain(block);
     });
 });
 
 describe('R59 reads only the open tab (B224)', () => {
     it('plan does not read API keys or market data', async () => {
-        await loadProfileTab('plan', 'u1');
+        const plan = await loadProfileTab('plan', 'u1');
+        if (plan.tab !== 'plan') throw Error('expected plan');
+        expect(plan.accounts).toEqual({ etf: { id: 'etf', name: 'u1etf' }, stock: { id: 'stock', name: 'u1stock' } });
         expect(spies.getPolicyState).toHaveBeenCalled();
         expect(spies.getApiKeyStatus).not.toHaveBeenCalled();
         expect(spies.getMarketDataStatus).not.toHaveBeenCalled();
         expect(spies.getLedgerSummary).not.toHaveBeenCalled();
+    });
+    it('never silently redirects a named ledger to the default portfolio', () => {
+        const rows = [{ id: 'retirement', role: 'record' }, { id: 'plan', role: 'etf' }];
+        expect(entryTarget(rows)).toBe(rows[1]);
+        expect(entryTarget(rows, 'plan', 'statement-retirement')).toBe(rows[0]);
+        expect(entryTarget(rows, 'archived')).toBeUndefined();
+        expect(entryTarget(rows, 'plan', 'statement-unknown')).toBeUndefined();
+    });
+    it('reads only the fields required to book and reconcile, without requesting credentials', async () => {
+        spies.getLedgers.mockResolvedValueOnce([{ account: 'alpha', portfolio: { name: 'Alpha', source: 'manual', role: 'etf' },
+            holdings: { positions: { ZZZ: 1, ABC: 3 } }, fills: [{ note: 'private' }], reconcile: null }]);
+        const result = await loadProfileTab('entry', 'u1', { portfolio: 'alpha' });
+        expect(result).toEqual({ tab: 'entry', open: 'alpha', portfolios: [
+            { id: 'alpha', name: 'Alpha', role: 'etf', source: 'manual', symbols: ['ABC', 'ZZZ'], reconcile: null },
+        ] });
+        expect(spies.getIbkrStatus).not.toHaveBeenCalled();
+        expect(spies.getSecretAudit).not.toHaveBeenCalled();
+        expect(spies.getApiKeyStatus).not.toHaveBeenCalled();
+    });
+    it('maps the Flex destination even when it is not the first portfolio', async () => {
+        spies.getLedgers.mockResolvedValueOnce(['flex1', 'flex2'].map(account => ({ account, portfolio: { source: 'ibkr_flex' } })));
+        const data = await loadProfileTab('broker', 'u1');
+        if (data.tab !== 'broker') throw Error('expected broker');
+        expect(data.entry.map(row => row.syncTarget)).toEqual([false, true]);
     });
     it('data reads API keys and market data only', async () => {
         await loadProfileTab('data', 'u1');
@@ -157,7 +192,7 @@ describe('R59 accessibility (B225)', () => {
     it('tablist with aria-selected, arrow keys move and select', async () => {
         await render(<ProfileTabsProvider tab="plan"><ProfileTabBar /></ProfileTabsProvider>);
         expect(host.querySelector('[role="tablist"]')).not.toBeNull();
-        expect(tabs().map((a) => a.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
+        expect(tabs().map((a) => a.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false', 'false']);
         expect(tabs().every((a) => a.querySelector('svg'))).toBe(true); // lucide icons, no emoji
         await act(async () => { tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
         expect(document.activeElement).toBe(tabs()[1]);

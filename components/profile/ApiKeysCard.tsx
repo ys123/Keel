@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { whenFormat } from '@/lib/display-time';
 import { toast } from 'sonner';
-import { Coins, LineChart, Loader2, RefreshCw, TriangleAlert, Waypoints } from 'lucide-react';
+import type { MarketDataStatus } from '@/lib/market/data-status';
+import { ChevronDown, Coins, LineChart, Loader2, RefreshCw, TriangleAlert, Waypoints } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { deleteApiKey, saveApiKey, setTiingoPlan, testApiKey, type ApiKeyActionError, type ApiKeyProviderStatus, type ApiKeyStatus, type TiingoConnectionCheck } from '@/lib/actions/api-keys.actions';
@@ -21,10 +22,13 @@ const PROVIDERS = {
 
 type Mode = { provider: ApiKeyProviderStatus['provider']; action: 'save' | 'remove' } | null;
 
-export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pull?: PullStatus }) {
+export default function ApiKeysCard({ status, pull, market }: { status: ApiKeyStatus; pull?: PullStatus; market?: MarketDataStatus }) {
+    const ui = useTranslations('ProfileUI');
+    const [settings, setSettings] = useState<PullProvider | null>(null);
     const t = useTranslations('ApiKeysCard');
     const timeZone = useTimeZone() ?? 'UTC';
     const locale = useLocale();
+    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const tb = useTranslations('BrokerConnectionCard');
     // R61: the last manual pull per source, shown under its row
     const [pulled, setPulled] = useState<Partial<Record<PullProvider, PullResult & { ok: true }>>>({});
@@ -220,6 +224,16 @@ export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pu
 
     return (
         <div>
+            {!!market?.bars.counts.problems && (
+                <div className="profile-row m-4 mb-0 justify-between rounded-lg bg-warn/10 p-3 text-warn">
+                    <b>{ui('issues', { count: market.bars.counts.problems })}</b>
+                    <button className="profile-link" onClick={() => {
+                        const button = document.querySelector<HTMLButtonElement>('#daily-bars [data-filter="problems"]');
+                        button?.click();
+                        document.getElementById('daily-bars')?.scrollIntoView({ block: 'start' });
+                    }}>{ui('viewIssues')}</button>
+                </div>
+            )}
             {insecure && (
                 <p role="alert" className="flex items-start gap-2 border-b border-line px-3.5 py-3 text-[13px] text-warn">
                     <TriangleAlert className="mt-0.5 size-4 flex-none" />
@@ -237,15 +251,48 @@ export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pu
                     const saved = row.source === 'user' || row.source === 'user-unreadable';
                     const open = mode?.provider === row.provider;
                     const isBusy = busy === row.provider;
+                    const h = market?.health[row.provider];
+                    const down = h?.lastFailureAt && (!h.lastSuccessAt || h.lastFailureAt > h.lastSuccessAt);
+                    const usage = market?.tiingoUsage;
                     return (
-                        <li key={row.provider} className="px-3.5 py-3">
-                            <div className="flex flex-wrap items-center gap-3">
-                                <span className="bento-ico"><Icon /></span>
-                                <div className="min-w-0 flex-1">
-                                    <p className="font-semibold">{name} · {t(purposeKey)}</p>
+                        <li key={row.provider} className="p-4" data-source={name}>
+                            <div className="profile-provider">
+                                <div>
+                                    <div className="profile-row">
+                                        <Icon className="size-4 text-faint" />
+                                        <b>{name}</b>
+                                        {h && row.source !== 'none' && <span className={`pill ${down ? 'is-down' : h.lastSuccessAt ? 'is-up' : ''}`}>
+                                            {tb(down ? 'healthDown' : h.lastSuccessAt ? 'healthOk' : 'healthNever')}
+                                        </span>}
+                                        {statusPill(row)}
+                                    </div>
+                                    <p className="mt-1 text-xs text-faint">{t(purposeKey)}</p>
                                 </div>
-                                {statusPill(row)}
+                                <div className="grid gap-1 text-xs text-faint">
+                                    {row.provider === 'tiingo' && usage && <span>{usage.plan === 'power' ? 'Power' : 'Starter'} · {tb('tiingoUsage', { hour: usage.hour, hourly: usage.hourlyBudget, day: usage.day, daily: usage.dailyBudget })}</span>}
+                                    {row.provider === 'alphavantage' && <span data-testid="av-used">{t('pullAvUsed', { used: avUsed, cap: avCap })}</span>}
+                                    {h && <span className={down ? 'text-warn' : ''}>
+                                        {down ? tb('lastFailure', { time: when(h.lastFailureAt!), error: h.lastError ?? '' })
+                                            : h.lastSuccessAt ? tb('lastSuccess', { time: when(h.lastSuccessAt) }) : tb('noSuccessYet')}
+                                    </span>}
+                                </div>
+                                <div className="profile-row">
+                                    <button type="button" className={`btn h-8 ${row.provider === 'tiingo' && market?.bars.counts.problems ? 'btn-primary' : 'btn-ghost'}`}
+                                        data-testid={`pull-${row.provider}`}
+                                        disabled={row.source === 'none' || pulling !== null || (row.provider === 'alphavantage' && avUsed >= avCap)}
+                                        onClick={() => onPull(row.provider)}>
+                                        {pulling === row.provider ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                                        {t('pullNow')}
+                                    </button>
+                                    <button className="profile-link" aria-expanded={settings === row.provider}
+                                        aria-controls={`settings-${row.provider}`}
+                                        onClick={() => { close(); setSettings(settings === row.provider ? null : row.provider); }}>
+                                        {ui('settings')}<ChevronDown className={settings === row.provider ? 'rotate-180' : ''} />
+                                    </button>
+                                </div>
                             </div>
+                            {pulled[row.provider] && pullLine(pulled[row.provider]!)}
+                            <div id={`settings-${row.provider}`} hidden={settings !== row.provider}>
                             <div className="mt-2.5 flex flex-wrap gap-2">
                                 <button
                                     type="button"
@@ -273,22 +320,7 @@ export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pu
                                         {t('remove')}
                                     </button>
                                 )}
-                                {/* R61: next to Delete; disabled without any key, and for Alpha Vantage once today's 25 are used */}
-                                <button
-                                    type="button"
-                                    className="btn btn-ghost h-8"
-                                    data-testid={`pull-${row.provider}`}
-                                    disabled={row.source === 'none' || pulling !== null || (row.provider === 'alphavantage' && avUsed >= avCap)}
-                                    onClick={() => onPull(row.provider)}
-                                >
-                                    {pulling === row.provider ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-                                    {t('pullNow')}
-                                </button>
-                                {row.provider === 'alphavantage' && (
-                                    <span className="self-center text-[12px] text-faint num" data-testid="av-used">{t('pullAvUsed', { used: avUsed, cap: avCap })}</span>
-                                )}
                             </div>
-                            {pulled[row.provider] && pullLine(pulled[row.provider]!)}
                             {row.provider === 'tiingo' && planRow(row)}
                             {row.provider === 'tiingo' && tiingoCheck && (
                                 <ul className="mt-2.5 space-y-1 text-[12px] num" aria-live="polite">
@@ -342,6 +374,7 @@ export default function ApiKeysCard({ status, pull }: { status: ApiKeyStatus; pu
                                     </div>
                                 </form>
                             )}
+                            </div>
                         </li>
                     );
                 })}

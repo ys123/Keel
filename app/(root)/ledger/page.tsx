@@ -1,3 +1,5 @@
+import ReconcileSummary from '@/components/ledger/ReconcileSummary';
+import { brokerImportHref, entryHref } from '@/lib/profile-tabs';
 import { getLocale, getTimeZone, getTranslations } from 'next-intl/server';
 import ImportReview from '@/components/ledger/ImportReview';
 import Panel from '@/components/Panel';
@@ -39,22 +41,8 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
     return (
         <>
             {!view.reconciledThisMonth && <p className="px-4 pt-3 text-[13px] font-medium text-warn" data-not-reconciled>{t('notReconciledThisMonth')}</p>}
-            {!r ? <p className="p-4 text-[13px] text-faint">{auto ? t('reconcileHelpIbkr') : t('reconcileHelp')} <a className="text-brand-ink underline" href={auto ? "/profile?tab=broker#ibkr" : `/profile?tab=broker#statement-${encodeURIComponent(view.account)}`}>{t('dataStatus.goProfile')}</a></p> : (
-                <div className="p-4 text-[13px] tabular-nums">
-                    <p className={`mb-2 font-semibold ${r.ok ? 'text-up' : 'text-down'}`}>{r.ok ? t('reconcileOk') : t('reconcileBad')}</p>
-                    {(r.missingCash || r.missingPositions) && <p className="mb-2 text-warn" role="alert">{t('partialStatement')}</p>}
-                    {!r.missingCash && Math.abs(r.cash.diff) === 1 && <p className="mb-2 text-warn" role="alert">{t('centDifference')}</p>}
-                    <table className="w-full">
-                        <thead className="text-faint"><tr><th className="text-start font-medium">{t('symbol')}</th><th className="text-end font-medium">{t('ledger')}</th><th className="text-end font-medium">{auto ? broker : t('statement')}</th><th className="text-end font-medium">{t('diff')}</th></tr></thead>
-                        <tbody>
-                            {r.positions.map((p) => (
-                                <tr key={p.symbol} className={p.diff ? 'text-down' : ''}><td>{p.symbol}</td><td className="text-end">{p.ledger}</td><td className="text-end">{p.statement}</td><td className="text-end">{p.diff}</td></tr>
-                            ))}
-                            {!r.missingCash && <tr className={r.cash.diff ? 'text-down' : ''}><td>{auto ? t('tradeCash') : t('cash')}</td><td className="text-end">{formatCents(r.cash.ledger)}</td><td className="text-end">{formatCents(r.cash.statement)}</td><td className="text-end">{formatCents(r.cash.diff)}</td></tr>}
-                            {r.settled && <tr className={r.settled.diff ? 'text-down' : ''}><td>{t('settledCash')} {r.settled.asOf !== view.statement?.asOf && r.settled.asOf}</td><td className="text-end">{formatCents(r.settled.ledger)}</td><td className="text-end">{formatCents(r.settled.statement)}</td><td className="text-end">{formatCents(r.settled.diff)}</td></tr>}
-                        </tbody>
-                    </table>
-                </div>
+            {!r ? <p className="p-4 text-[13px] text-faint">{auto ? t('reconcileHelpIbkr') : t('reconcileHelp')} <a className="text-brand-ink underline" href={auto ? "/profile?tab=broker#ibkr" : entryHref(view.account, true)}>{t('dataStatus.goProfile')}</a></p> : (
+                <ReconcileSummary r={r} broker={broker} auto={auto} asOf={view.statement?.asOf} />
             )}
             {view.markGaps.length > 0 && (
                 <div className="px-4 pb-3 text-[13px] tabular-nums" data-mark-gaps>
@@ -172,7 +160,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     const common = { closes, asOf, today, quality: qualityRows, isStock: (s: string) => isStock.has(s), nextEx };
     const allView = buildView({ key: null, name: t('totals.all'), source: null, list: inputs, ...common });
     const views = inputs.map((p) => buildView({ key: p.id, name: p.name, source: p.source, list: [p], ...common }));
-    const profileOf = (p: { id: string; source: string }) => (p.source === 'ibkr_flex' ? '/profile?tab=broker#ibkr' : `/profile?tab=broker#data-in-${encodeURIComponent(p.id)}`);
+    const profileOf = (p: { id: string; source: string }) => brokerImportHref(p.id, p.source);
     const single = ledgers.length === 1;
 
     const holdingsPanel = (v: LedgerView) => (

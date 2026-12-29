@@ -63,8 +63,8 @@ export default function ProfileHeader({ name, email }: { name: string; email: st
 
     return (
         <section className="hatch" data-testid="profile-header">
-            <div className="card flex items-center gap-4 p-5">
-                <span className="grid size-14 flex-none place-items-center rounded-full bg-brand-soft text-[22px] font-bold text-brand-ink" aria-hidden>
+            <div className="card flex items-center gap-3.5 px-4 py-3">
+                <span className="grid size-11 flex-none place-items-center rounded-full bg-brand-soft text-[20px] font-bold text-brand-ink" aria-hidden>
                     {(editing ? draft.trim() : current)?.[0]?.toUpperCase() || '?'}
                 </span>
                 <div className="min-w-0 flex-1">

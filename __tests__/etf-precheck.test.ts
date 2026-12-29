@@ -109,7 +109,9 @@ describe('facts only (B206)', () => {
         expect(card).not.toMatch(/score|rating|disabled=/i);
         // the policy form's save button does not depend on the check
         const form = read('components/profile/PolicyCard.tsx');
-        expect(form).toMatch(/disabled=\{pending \|\| reason\.trim\(\)\.length < 3 \|\| weightSum !== FULL_WEIGHT\}/);
+        expect(form).toContain('const canReview = changed && !checking && !pending && weightSum === FULL_WEIGHT && reason.trim().length >= 3;');
+        expect(form).toContain('disabled={!canReview}');
+        expect(form).toContain('if (!canReview) return;');
     });
     it('the result type carries no score field', () => {
         const r = etfPreCheck({ symbol: 'X', bars: [], withholding: 0.3, holdings: null, basket: {}, reference: null, expenseRatio: 0.68, netAssets: 1e9 });

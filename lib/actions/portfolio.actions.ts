@@ -34,6 +34,7 @@ export type PortfolioRow = Portfolio & {
     totalReturnCents: number | null;
     /** The broker's cash on the latest statement and whether the ledger matched it (null: no statement yet) */
     statementCashCents: number | null;
+    statementAsOf?: string;
     reconciled: boolean | null;
     holdings: PortfolioHolding[];
     reinvestedCents?: number;
@@ -97,6 +98,7 @@ export async function getPortfolioTab(): Promise<PortfolioRow[]> {
             cashCents: value.cashCents,
             totalReturnCents: value.totals.totalReturnCents,
             statementCashCents: v.statement?.cashCents ?? null,
+            statementAsOf: v.statement?.asOf,
             reconciled: v.reconcile ? v.reconcile.ok : null,
             holdings: rows,
             reinvestedCents: v.entries.reduce((s, e) => s + (e.kind === 'fill' && e.reinvestment && e.qty > 0 && e.amountCents < 0 ? -e.amountCents : 0), 0),
