@@ -3,8 +3,7 @@
 //   npm run build && npx tsx scripts/e2e-batch12.ts [outDir]
 // - LEDGER: /ledger "All" with the formula row (All = <name> + <name>), every dashboard picture, no data-entry form on the
 //   page; a click on a Portfolio card shows that view at once and writes ?account=; no sideways scroll at 390 / 1280
-// - PROFILE: Profile → Brokers & records holds the CSV import, rules, broker numbers and hand entry; the ledger's
-//   "Enter data in Profile →" opens that block
+// - PROFILE: seven tabs, CSV import on Broker, scoped statement and manual entry on Entry, Flex auto-reconciliation
 // - PRECHECK: the ETF pre-check card as pictures (overlap bars, after-tax drawdown, 24 months of distributions, cost and
 //   size); an ETF with no holdings data still shows the other three
 import { spawn } from 'node:child_process';
@@ -137,7 +136,9 @@ async function main() {
             if (run('PROFILE')) {
                 await page.goto(`${BASE}/profile?tab=broker#data-in-schwab`, { waitUntil: 'networkidle' });
                 const main = page.locator('main');
-                for (const sel of ['#broker-connection', '#data-in-schwab input[type="file"]', '#statement-schwab', '#manual-entry form']) {
+                if (await main.locator('#profile-tabs [role="tab"]').count() !== 7) problems.push(`profile@${width}: expected seven tabs`);
+                if (await main.locator('#statement-schwab, #manual-entry').count()) problems.push(`profile@${width}: entry forms mounted on broker`);
+                for (const sel of ['#broker-connection', '#data-in-schwab input[type="file"]', '#data-in-schwab a[href*="tab=entry"]']) {
                     if (!(await main.locator(sel).count())) problems.push(`profile@${width}: missing ${sel}`);
                 }
                 if (await main.locator('#data-in-ibkr').count()) problems.push(`profile@${width}: IBKR got a CSV block`);
@@ -146,6 +147,26 @@ async function main() {
                 await page.setViewportSize({ width, height: 3600 });
                 await shot('profile-broker', false);
                 await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+                await main.locator('#data-in-schwab a[href*="tab=entry"]').click();
+                await main.locator('#statement-schwab form').waitFor({ state: 'visible' });
+                const account = main.locator('[data-testid="manual-portfolio"]');
+                if (await account.inputValue() !== 'schwab') problems.push(`profile@${width}: wrong account for statement`);
+                await overflow('statement');
+                await main.locator('#manual-entry button[aria-controls="manual-fields"]').click();
+                await main.locator('#manual-entry form').waitFor({ state: 'visible' });
+                const ticker = main.locator('#manual-entry input[maxlength="10"]');
+                await ticker.fill('ABC');
+                await account.selectOption('ibkr');
+                await main.locator('#statement-ibkr').waitFor();
+                if (await main.locator('#statement-ibkr form').count() || await ticker.inputValue()) problems.push(`profile@${width}: Flex retained CSV fields or a draft`);
+                await overflow('entry');
+                await shot('profile-entry', false);
+                await account.selectOption('schwab');
+                await main.locator('#statement-schwab').waitFor();
+                if (await ticker.inputValue() !== 'ABC') problems.push(`profile@${width}: lost the original portfolio draft`);
+                await page.goto(`${BASE}/profile?tab=broker#statement-schwab`, { waitUntil: 'networkidle' });
+                await main.locator('#statement-schwab form').waitFor({ state: 'visible' });
+                if (await account.inputValue() !== 'schwab') problems.push(`profile@${width}: legacy link lost its account`);
                 for (const e of errors.splice(0)) problems.push(`profile@${width}: console error: ${e}`);
             }
             if (run('PRECHECK')) {

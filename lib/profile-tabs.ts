@@ -3,8 +3,7 @@
 
 import { PORTFOLIO_ID_RE } from './portfolio-rules';
 
-// R60 added portfolio (README §14: six tabs)
-export const PROFILE_TABS = ['plan', 'portfolio', 'broker', 'data', 'prefs', 'security'] as const;
+export const PROFILE_TABS = ['plan', 'portfolio', 'broker', 'entry', 'data', 'prefs', 'security'] as const;
 export type ProfileTab = (typeof PROFILE_TABS)[number];
 export const DEFAULT_PROFILE_TAB: ProfileTab = 'plan';
 
@@ -19,7 +18,7 @@ export const PROFILE_ANCHOR_TAB: Record<string, ProfileTab> = {
     'broker-connection': 'broker',
     ibkr: 'broker',
     'ibkr-setup': 'broker',
-    'manual-entry': 'broker',
+    'manual-entry': 'entry',
     'api-keys': 'data',
     'data-sources': 'data',
     'daily-bars': 'data',
@@ -32,7 +31,7 @@ export const PROFILE_ANCHOR_TAB: Record<string, ProfileTab> = {
 
 export function profileTabForAnchor(id: string): ProfileTab | undefined {
     const account = /^(?:statement|data-in)-(.+)$/.exec(id)?.[1];
-    if (account && PORTFOLIO_ID_RE.test(account)) return 'broker';
+    if (account && PORTFOLIO_ID_RE.test(account)) return id.startsWith('statement-') ? 'entry' : 'broker';
     return Object.hasOwn(PROFILE_ANCHOR_TAB, id) ? PROFILE_ANCHOR_TAB[id] : undefined;
 }
 
@@ -50,5 +49,17 @@ export function profileHref(anchor: string, extra?: Record<string, string>): str
 /** IBKR sync lives in the broker connection, not in the manual/CSV entry panels. */
 export function brokerImportHref(account?: string, source?: string): string {
     if (source === 'ibkr_flex') return '/profile?tab=broker#ibkr';
+    if (source === 'manual' && account && PORTFOLIO_ID_RE.test(account)) return entryHref(account);
     return account ? `/profile?tab=broker#data-in-${encodeURIComponent(account)}` : '/profile?tab=broker';
+}
+
+export function entryHref(portfolio: string, statement = false) {
+    return profileHref(statement ? `statement-${portfolio}` : 'manual-entry', { portfolio });
+}
+
+/** Resolve only against the caller's active portfolios. A statement link always names its own account. */
+export function entryTarget<T extends { id: string; role: string }>(rows: T[], selected?: string, hash = '') {
+    const id = hash.startsWith('statement-') ? hash.slice('statement-'.length) : selected;
+    if (id) return rows.find(p => p.id === id);
+    return rows.find(p => p.role === 'etf') ?? rows[0];
 }

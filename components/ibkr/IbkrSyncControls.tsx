@@ -1,5 +1,6 @@
 'use client';
 
+import { entryHref, profileHref } from '@/lib/profile-tabs';
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations, useTimeZone } from 'next-intl';
@@ -32,7 +33,7 @@ export function warningAction(note: string) {
     return 'review';
 }
 
-export default function IbkrSyncControls({ status, upload = false }: { status: IbkrStatus; upload?: boolean }) {
+export default function IbkrSyncControls({ status, upload = false, account }: { status: IbkrStatus; upload?: boolean; account?: string }) {
     const t = useTranslations('Ibkr');
     const tl = useTranslations('LedgerPage');
     const locale = useLocale();
@@ -94,7 +95,7 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
             </p>
             <div className="flex flex-wrap gap-2">
                 {status.connected && (
-                    <button type="button" className="btn btn-ghost h-8" disabled={busy} onClick={() => { setFile(null); void pull(null); }}>
+                    <button type="button" className="btn btn-primary h-8" disabled={busy} onClick={() => { setFile(null); void pull(null); }}>
                         <RefreshCw className="size-4" /> {busy ? t('pulling') : t('pullNow')}
                     </button>
                 )}
@@ -109,7 +110,7 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
             </div>
             {/* Test report BUG-08: what the last pull read but could not book is listed, never dropped silently */}
             {warnings.length > 0 && (
-                <details className="text-warn" data-ibkr-unbooked>
+                <details className="profile-disclosure rounded-lg bg-warn/10 p-3 text-warn" data-ibkr-unbooked>
                     <summary className="cursor-pointer font-semibold">{t(status.lastSyncOk ? 'pullPartial' : 'unbooked', { count })}</summary>
                     {count > warnings.length && <p>{t('limited', { count: warnings.length })}</p>}
                     {(['query', 'currency', 'manual', 'review'] as const).map(action => {
@@ -117,7 +118,7 @@ export default function IbkrSyncControls({ status, upload = false }: { status: I
                         if (!rows.length) return null;
                         return <div key={action} className="mt-2 break-words text-[12px] text-foreground">
                             <p>{t(`guidance.${action}`)}</p>
-                            {action === 'manual' && <a href="#manual-entry" className="underline underline-offset-2">{tl('manualTitle')}</a>}
+                            {action === 'manual' && <a href={account ? entryHref(account) : profileHref('portfolio')} className="underline underline-offset-2">{account ? tl('manualTitle') : tl('manualPortfolio')}</a>}
                             {action === 'query' && <a href="#ibkr-setup" className="underline underline-offset-2"
                                 onClick={() => document.getElementById('ibkr-setup')?.setAttribute('open', '')}>{t('setupTitle')}</a>}
                             <ul className="mt-1 flex flex-col gap-0.5 text-faint">

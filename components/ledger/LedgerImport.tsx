@@ -53,7 +53,7 @@ export default function LedgerImport({ portfolioId }: { portfolioId?: string }) 
     };
 
     return (
-        <div className="flex flex-col gap-3 p-4">
+        <div className="flex min-w-0 flex-col gap-3 has-[div:nth-child(2)]:basis-full">
             <div>
                 <input ref={input} type="file" accept=".csv,text/csv" className="hidden" onChange={onFile} />
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={() => input.current?.click()}>

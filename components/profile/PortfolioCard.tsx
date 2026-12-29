@@ -6,7 +6,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { Archive, ArchiveRestore, Lock, Plus, Trash2 } from 'lucide-react';
+import { useProfileSwitch } from './ProfileTabs';
+import { entryHref, brokerImportHref } from '@/lib/profile-tabs';
+import { ArrowUpRight, BookOpenText, Pencil, Archive, ArchiveRestore, Lock, Plus, Trash2 } from 'lucide-react';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { archivePortfolio, createPortfolio, deletePortfolio, exportPortfolioCsv, updatePortfolio, type PortfolioRow } from '@/lib/actions/portfolio.actions';
 import { REINVESTMENT_MODES, reinvestmentMode, type ReinvestmentMode } from '@/lib/ledger/reinvestment';
@@ -43,26 +45,31 @@ export default function PortfolioCard({ portfolios, open }: { portfolios: Portfo
     const router = useRouter();
     const active = portfolios.filter((p) => !p.archivedAt);
     const archived = portfolios.filter((p) => p.archivedAt);
-    const [sel, setSel] = useState<string>(portfolios.some((p) => p.id === open) ? open! : active[0]?.id ?? NEW);
+    const { account, choose } = useProfileSwitch();
+    const [sel, setLocal] = useState<string>(portfolios.find(p => p.id === (account ?? open))?.id ?? active.find(p => p.role === 'etf')?.id ?? active[0]?.id ?? NEW);
+    const setSel = (id: string) => {
+        setLocal(id);
+        choose(id === NEW || archived.some(p => p.id === id) ? '' : id);
+    };
     const current = portfolios.find((p) => p.id === sel) ?? null;
     const money = (c: number | null) => (c === null ? '—' : formatCents(c));
-    const label = (p: { role: PortfolioRole; source: PortfolioSource }) => t('roleSource', { role: t(`roles.${p.role}`), source: t(`sources.${p.source}`) });
+    const occupied = active.filter(p => p.id !== sel && p.role !== 'record').map(p => p.role);
 
     const row = (p: PortfolioRow) => (
         <li key={p.id}>
             <button type="button" onClick={() => setSel(p.id)} aria-current={sel === p.id} data-portfolio-row={p.id}
                 className={cn('flex w-full flex-col gap-0.5 px-3.5 py-2.5 text-left text-[13px] transition-colors hover:bg-hover', sel === p.id && 'bg-brand-soft')}>
-                <b className="text-[14px]">{p.name}</b>
-                <span className="text-[12px] text-faint">{label(p)}</span>
-                <span className="text-[12px] tabular-nums text-faint">{t('value', { value: money(p.accountValueCents) })} · {t('cash', { value: formatCents(p.cashCents) })}</span>
+                <span className="profile-row w-full justify-between"><b className="text-[14px]">{p.name}</b><span className="pill">{t(`roles.${p.role}`)}</span></span>
+                <b className={cn('mt-1 text-[16px] tabular-nums', sel === p.id && 'text-brand-ink')}>{money(p.accountValueCents)}</b>
+                <span className="text-[12px] tabular-nums text-faint">{t('cash', { value: formatCents(p.cashCents) })}</span>
             </button>
         </li>
     );
 
     return (
-        <div className="grid gap-0 md:grid-cols-[minmax(220px,300px)_minmax(0,1fr)]" data-testid="portfolios">
-            <div className="border-b border-border md:border-b-0 md:border-r">
-                <ul className="row-list">{active.map(row)}</ul>
+        <div className="profile-portfolios" data-testid="portfolios">
+            <div className="profile-list">
+                <ul className="profile-accounts">{active.map(row)}</ul>
                 <div className="border-t border-border p-3">
                     <button type="button" className={cn('btn btn-ghost h-8 w-full', sel === NEW && 'is-on')} onClick={() => setSel(NEW)} data-testid="portfolio-add"><Plus />{t('add')}</button>
                 </div>
@@ -75,15 +82,18 @@ export default function PortfolioCard({ portfolios, open }: { portfolios: Portfo
             </div>
             <div className="min-w-0">
                 {sel === NEW || !current
-                    ? <Editor key={NEW} onDone={(id) => { setSel(id); router.refresh(); }} />
-                    : <Editor key={current.id} portfolio={current} onDone={() => router.refresh()} onGone={() => { setSel(active.find((p) => p.id !== current.id)?.id ?? NEW); router.refresh(); }} />}
+                    ? <Editor occupied={occupied} key={NEW} onDone={(id) => { setSel(id); router.refresh(); }} />
+                    : <Editor occupied={occupied} key={current.id} portfolio={current} onDone={(id) => { choose(id); router.refresh(); }} onGone={() => { setSel(active.find((p) => p.id !== current.id)?.id ?? NEW); router.refresh(); }} />}
             </div>
         </div>
     );
 }
 
-function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDone: (id: string) => void; onGone?: () => void }) {
+function Editor({ portfolio, onDone, onGone, occupied }: { occupied: PortfolioRole[]; portfolio?: PortfolioRow; onDone: (id: string) => void; onGone?: () => void }) {
     const t = useTranslations('Portfolio');
+    const ui = useTranslations('ProfileUI');
+    const [editing, setEditing] = useState(!portfolio);
+    const ledger = `/ledger?account=${encodeURIComponent(portfolio?.id ?? '')}`;
     const [draft, setDraft] = useState<Draft>(() => draftOf(portfolio));
     const reserve = draft.role !== 'stock' && draft.rolloverMode === 'off' ? 0 :
         /^\d{1,9}(?:\.\d{1,2})?$/.test(draft.reserve) ? parseCents(draft.reserve) : null;
@@ -110,6 +120,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
         const res = portfolio ? await updatePortfolio(portfolio.id, input).catch(() => null) : await createPortfolio(input).catch(() => null);
         if (!res) return fail('failed');
         if (!res.ok) return fail(res.error);
+        setEditing(false);
         toast.success(portfolio ? t('saved') : t('created'));
         onDone((res as { id?: string }).id ?? portfolio!.id);
     });
@@ -118,7 +129,8 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
         if (!res) return fail('failed');
         if (!res.ok) return fail(res.error);
         setAction(null);
-        onDone(portfolio!.id);
+        if (on) onGone?.();
+        else onDone(portfolio!.id);
     });
     const remove = () => start(async () => {
         const p = portfolio!;
@@ -143,7 +155,27 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
 
     return (
         <div className="flex flex-col gap-4 p-4 text-[13px]" data-testid="portfolio-editor" data-portfolio={portfolio?.id ?? 'new'}>
-            <form className="grid gap-2.5" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            {portfolio && <div className="profile-row justify-between">
+                <div className="min-w-0">
+                    <div className="profile-row">
+                        <strong className="text-base">{portfolio.name}</strong>
+                        <span className="pill is-teal">{t(`roles.${portfolio.role}`)}</span>
+                        <span className="pill">{portfolio.currency}</span>
+                    </div>
+                    <div className="profile-row mt-1 text-xs text-faint">
+                        {t(`sources.${portfolio.source}`)}
+                        {locked && <Lock className="size-3" aria-label={t('lockedBadge')} />}
+                        {!portfolio.archivedAt && portfolio.source !== 'manual' && <Link className="profile-link" href={brokerImportHref(portfolio.id, portfolio.source)}>
+                            {ui('sync')}<ArrowUpRight />
+                        </Link>}
+                    </div>
+                </div>
+                <div className="profile-row">
+                    <button className="btn btn-ghost h-8" aria-expanded={editing} onClick={() => setEditing(!editing)}><Pencil />{ui('editPortfolio')}</button>
+                    {!portfolio.archivedAt && <Link className="btn btn-primary h-8" href={entryHref(portfolio.id)}><BookOpenText />{ui('record')}</Link>}
+                </div>
+            </div>}
+            <form hidden={!editing} className="grid gap-2.5 rounded-xl border border-line p-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
                 <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                     <Label htmlFor={`${idp}-name`} text={t('name')} />
                     <input id={`${idp}-name`} className={cn(field, 'w-full max-w-xs')} value={draft.name} maxLength={NAME_MAX} required onChange={(e) => setDraft({ ...draft, name: e.target.value })} data-testid="portfolio-name" />
@@ -160,7 +192,7 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                 <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
                     <Label htmlFor={`${idp}-role`} text={t('role')} tip={<TipText>{t('roleHelp')}</TipText>} />
                     <select id={`${idp}-role`} className={cn(field, 'w-fit')} value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as PortfolioRole, reserve: '0.00', rolloverMode: e.target.value === 'etf' ? draft.rolloverMode : 'off', reinvestmentMode: e.target.value !== 'etf' && draft.reinvestmentMode === 'dca' ? 'cash' : draft.reinvestmentMode })} data-testid="portfolio-role">
-                        {PORTFOLIO_ROLES.map((r) => <option key={r} value={r}>{t(`roles.${r}`)}</option>)}
+                        {PORTFOLIO_ROLES.map((r) => <option key={r} value={r} disabled={occupied.includes(r)}>{t(`roles.${r}`)}</option>)}
                     </select>
                 </div>
                 <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center">
@@ -195,28 +227,29 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                 </div>}
                 <div className="flex gap-2 sm:ms-[7.5rem]">
                     <button type="submit" className="btn btn-primary h-8" disabled={pending || !changed || !draft.name.trim() || reserve === null}>{t('save')}</button>
-                    {portfolio && changed && <button type="button" className="btn btn-ghost h-8" onClick={() => setDraft(draftOf(portfolio))}>{t('cancel')}</button>}
+                    {portfolio && <button type="button" className="btn btn-ghost h-8" onClick={() => { setDraft(draftOf(portfolio)); setEditing(false); }}>{t('cancel')}</button>}
                 </div>
             </form>
 
             {portfolio && (
                 <>
-                    <div className="grid gap-1 border-t border-border pt-3 tabular-nums" data-testid="cash-position">
-                        <p className="flex items-baseline gap-2"><b className="inline-flex items-start gap-0.5">{t('cashPosition')}<InfoTip label={t('cashPosition')} className="-mt-1 size-4"><TipText>{t('cashHow')}</TipText></InfoTip></b><span className="num text-[16px] font-bold">{formatCents(portfolio.cashCents)}</span></p>
-                        {portfolio.dividendsNetCents !== undefined && <dl className="grid grid-cols-2 gap-2 text-[12px]" data-testid="portfolio-dividends">
-                            <div><dt className="text-faint">{t('netDividends')}</dt><dd className="num font-semibold">{formatCents(portfolio.dividendsNetCents)}</dd></div>
-                            <div><dt className="text-faint">{t('recordedReinvestments')}</dt><dd className="num font-semibold">{formatCents(portfolio.reinvestedCents ?? 0)} <span className="text-faint">{t('reinvestmentCount', { n: portfolio.reinvestmentCount ?? 0 })}</span></dd></div>
-                        </dl>}
-                        <p className="text-[12px]">
-                            {portfolio.statementCashCents === null ? <span className="text-faint">{t('noStatement')}</span> : (
-                                <>
-                                    <span className="text-faint">{t('statementCash', { value: formatCents(portfolio.statementCashCents) })} · </span>
-                                    {portfolio.reconciled
-                                        ? <span className="text-up">{t('statementMatch')}</span>
-                                        : <Link href={`/ledger?account=${encodeURIComponent(portfolio.id)}#reconcile-${portfolio.id}`} className="text-down underline">{t('statementDiff')}</Link>}
-                                </>
-                            )}
-                        </p>
+                    <div className="grid gap-3 tabular-nums" data-testid="cash-position">
+                        <dl className="profile-metrics profile-assets">
+                            <div><dt>{ui('value')}</dt><dd className="text-brand-ink">{portfolio.accountValueCents === null ? '—' : formatCents(portfolio.accountValueCents)}</dd></div>
+                            <div><dt>{ui('marketValue')}</dt><dd>{portfolio.holdings.some(h => h.marketValueCents === null) ? '—' :
+                                formatCents(portfolio.holdings.reduce((acc, h) => acc + (h.marketValueCents ?? 0), 0))}</dd></div>
+                            <div><dt>{t('cashPosition')}<InfoTip label={t('cashPosition')}><TipText>{t('cashHow')}</TipText></InfoTip></dt><dd>{formatCents(portfolio.cashCents)}</dd></div>
+                        </dl>
+                        <div className="profile-row rounded-xl bg-hover p-2.5 text-xs text-faint">
+                            {portfolio.statementAsOf && <span>{portfolio.statementAsOf}</span>}
+                            {portfolio.statementCashCents !== null && <span>{t('statementCash', { value: formatCents(portfolio.statementCashCents) })}</span>}
+                            {portfolio.reconciled === null ? <span>{t('noStatement')}</span> : portfolio.reconciled
+                                ? <span className="pill is-up">{t('statementMatch')}</span>
+                                : <Link className="text-down underline" href={ledger + '#reconcile-' + portfolio.id}>{t('statementDiff')}</Link>}
+                            {!portfolio.archivedAt && (portfolio.reconciled === null && portfolio.source !== 'ibkr_flex'
+                                ? <Link className="profile-link ms-auto" href={entryHref(portfolio.id, true)}>{ui('statement')}<ArrowUpRight /></Link>
+                                : <Link className="profile-link ms-auto" href={ledger}>{ui('ledger')}<ArrowUpRight /></Link>)}
+                        </div>
                     </div>
                     <div className="border-t border-border pt-3">
                         <p className="mb-1 inline-flex items-start gap-0.5 font-semibold">{t('holdings')}<InfoTip label={t('holdings')} className="-mt-1 size-4"><TipText>{t('readOnly')}</TipText></InfoTip></p>
@@ -239,8 +272,26 @@ function Editor({ portfolio, onDone, onGone }: { portfolio?: PortfolioRow; onDon
                             </div>
                         )}
                     </div>
+                    <div className="grid gap-3 border-t border-border pt-3">
+                        <div className="profile-row justify-between">
+                            <b>{ui('budget')}</b>
+                            <button className="profile-link" onClick={() => {
+                                setEditing(true);
+                                requestAnimationFrame(() => document.getElementById(`${idp}-reinvestment`)?.focus());
+                            }}>{ui('adjust')}<Pencil /></button>
+                        </div>
+                        <dl className="profile-metrics">
+                            <div><dt>{t('reinvestment')}</dt><dd>{t(`reinvestmentModes.${reinvestmentMode(portfolio.reinvestmentMode)}`)}</dd></div>
+                            {portfolio.role === 'etf' && <div><dt>{t('rollover')}</dt><dd>{t(`rolloverModes.${rolloverMode(portfolio.rolloverMode)}`)}</dd></div>}
+                            {(portfolio.role === 'stock' || (portfolio.role === 'etf' && rolloverMode(portfolio.rolloverMode) !== 'off')) &&
+                                <div><dt>{t('reserve')}</dt><dd>{formatCents(portfolio.cashReserveCents ?? 0)}</dd></div>}
+                        </dl>
+                        {portfolio.dividendsNetCents !== undefined && <div className="profile-row text-xs text-faint" data-testid="portfolio-dividends">
+                            <span>{t('netDividends')} {formatCents(portfolio.dividendsNetCents)}</span>
+                            <span>{t('recordedReinvestments')} {formatCents(portfolio.reinvestedCents ?? 0)} {t('reinvestmentCount', { n: portfolio.reinvestmentCount ?? 0 })}</span>
+                        </div>}
+                    </div>
                     <div className="flex flex-col gap-2 border-t border-border pt-3">
-                        {portfolio.role !== 'record' && <p className="text-[12px] text-down">{t('deleteRoleWarn', { role: t(`roles.${portfolio.role}`) })}</p>}
                         {portfolio.connected && <p className="text-[12px] text-faint">{t('connectedNote')}</p>}
                         <div className="flex flex-wrap gap-2">
                             <button type="button" className="btn btn-ghost h-8" disabled={pending} onClick={e => portfolio.archivedAt ? archive(false) : ask(e.currentTarget, 'archive')} data-testid="portfolio-archive">

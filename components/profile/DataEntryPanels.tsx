@@ -1,73 +1,103 @@
-import { useLocale, useTimeZone, useTranslations } from 'next-intl';
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
-import LedgerImport from '@/components/ledger/LedgerImport';
-import StatementForm from '@/components/ledger/StatementForm';
-import ManualEntryForm from '@/components/ledger/ManualEntryForm';
-import { whenFormat } from '@/lib/display-time';
-import type { ActionRules } from '@/lib/ledger/schwab-csv';
-import type { PortfolioSource } from '@/lib/portfolio-rules';
+import StatementForm, { type StatementDraft } from '@/components/ledger/StatementForm';
+import ManualEntryForm, { type ManualDraft } from '@/components/ledger/ManualEntryForm';
+import ReconcileSummary from '@/components/ledger/ReconcileSummary';
+import type { ReconcileResult } from '@/lib/ledger/derive';
+import type { PortfolioRole, PortfolioSource } from '@/lib/portfolio-rules';
+import { brokerImportHref, entryTarget, profileHref } from '@/lib/profile-tabs';
+import { useProfileSwitch } from './ProfileTabs';
 
-// Backlog 2026-12-16 item 2: Profile is where data comes in, /ledger only shows it. Under the broker connection
-// (IBKR token, pull now, XML upload) each Portfolio that is not pulled by itself gets its own block: a Schwab CSV
-// Portfolio has the import, its Action rules and the numbers the broker shows; a manual one only the broker numbers.
-// Hand-entered rows for any Portfolio come last. The forms are the ones /ledger had (same actions, same checks).
 export type DataEntryPortfolio = {
-    id: string;
-    name: string;
-    source: PortfolioSource;
-    role: string;
-    lastImport: { at: string; added: number; skipped: number } | null;
-    rules: { action: string; type: ActionRules[string] }[];
-    /** what the broker-numbers form lists: the Portfolio's symbols, else the basket in force */
-    symbols: string[];
+    id: string; name: string; source: PortfolioSource; role: PortfolioRole;
+    symbols: string[]; asOf?: string; reconcile: ReconcileResult | null;
 };
 
-export default function DataEntryPanels({ portfolios }: { portfolios: DataEntryPortfolio[] }) {
+export default function DataEntryPanels({ portfolios, open }: { portfolios: DataEntryPortfolio[]; open?: string }) {
     const t = useTranslations('LedgerPage');
     const tp = useTranslations('ProfilePage');
-    const locale = useLocale();
-    const timeZone = useTimeZone() ?? 'UTC';
-    const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
-    const typed = portfolios.filter((p) => p.source !== 'ibkr_flex');
-    return (
-        <>
-            {typed.map((p) => (
-                <section key={p.id} id={`data-in-${p.id}`} className="flex flex-col gap-3" data-data-in={p.id}>
-                    <h2 className="section-title mt-2 flex items-baseline gap-2 px-1">
-                        {p.name}<span className="text-[12px] font-normal text-faint">{t(`sources.${p.source}`)}</span>
-                    </h2>
-                    <div className="grid items-start gap-3 xl:grid-cols-2">
-                        {p.source === 'schwab_csv' && (
-                            <div className="flex min-w-0 flex-col gap-3">
-                                <Panel
-                                    title={t('importTitle')}
-                                    sub={p.lastImport ? t('lastImport', { time: when(p.lastImport.at), added: p.lastImport.added, skipped: p.lastImport.skipped }) : t('neverImported')}
-                                    info={t('importHelp')}
-                                    guide="schwab-import"
-                                >
-                                    <LedgerImport portfolioId={p.id} />
-                                </Panel>
-                                {p.rules.length > 0 && (
-                                    <Panel title={t('rulesTitle')}>
-                                        <ul className="row-list text-[13px]">
-                                            {p.rules.map((rule) => (
-                                                <li key={rule.action} className="flex justify-between px-3.5 py-2"><span>{rule.action}</span><span className="text-faint">{t(`types.${rule.type}`)}</span></li>
-                                            ))}
-                                        </ul>
-                                    </Panel>
-                                )}
-                            </div>
-                        )}
-                        <Panel id={`statement-${p.id}`} title={t('statementTitle')} info={t('statementHelp')} guide="reconcile">
-                            <StatementForm account={p.id} symbols={p.symbols} />
-                        </Panel>
-                    </div>
-                </section>
-            ))}
-            <Panel id="manual-entry" title={t('manualTitle')} info={<><TipText>{t('manualSub')}</TipText><TipText>{tp('manualEntryInfo')}</TipText></>} guide="profile-data-in">
-                <ManualEntryForm portfolios={portfolios.map((p) => ({ id: p.id, name: p.name }))} initial={portfolios.find((p) => p.role === 'etf')?.id} />
-            </Panel>
-        </>
-    );
+    const p = useTranslations('Portfolio');
+    const ui = useTranslations('ProfileUI');
+    const { account, choose } = useProfileSwitch();
+    // Only persist fields while this tab is mounted. Never cache a confirmation dialog.
+    const [manualDrafts] = useState(() => new Map<string, ManualDraft>());
+    const [statementDrafts] = useState(() => new Map<string, StatementDraft>());
+    const [hash, setHash] = useState('');
+    const [closed, setClosed] = useState(false);
+    useEffect(() => {
+        const update = () => { setHash(window.location.hash.slice(1)); setClosed(false); };
+        update();
+        window.addEventListener('hashchange', update);
+        window.addEventListener('popstate', update);
+        return () => {
+            window.removeEventListener('hashchange', update);
+            window.removeEventListener('popstate', update);
+        };
+    }, [account, open]);
+    const current = entryTarget(portfolios, account ?? open, hash);
+    if (!current && portfolios.length) return <Panel>
+        <div className="profile-row p-4" role="alert">
+            <span>{ui('missingPortfolio')}</span>
+            <Link href="/profile?tab=entry" className="profile-link">{t('manualPortfolio')}</Link>
+        </div>
+    </Panel>;
+    if (!current) return <Link className="btn btn-ghost" href={profileHref('portfolio')}>{p('add')}</Link>;
+    const { id, source, role, symbols, asOf, reconcile } = current;
+    const auto = source === 'ibkr_flex';
+    const statement = !auto && hash === `statement-${id}`;
+    const ledger = `/ledger?account=${encodeURIComponent(id)}`;
+    const select = (target: DataEntryPortfolio, showStatement: boolean) => {
+        const anchor = showStatement && target.source !== 'ibkr_flex' ? `statement-${target.id}` : 'manual-entry';
+        choose(target.id, anchor);
+        setHash(anchor);
+        setClosed(false);
+    };
+    const toggle = (isStatement: boolean, label: string) => {
+        const expanded = !closed && isStatement === statement;
+        return <button className="btn btn-ghost h-8" aria-expanded={expanded} aria-label={label}
+            aria-controls={isStatement ? 'statement-fields' : 'manual-fields'}
+            onClick={() => expanded ? setClosed(true) : select(current, isStatement)}>
+            <ChevronDown className={expanded ? 'rotate-180' : ''} />
+        </button>;
+    };
+
+    // Key the entire editor by account so a draft can never be posted to a different ledger.
+    return <>
+        <Panel>
+            <div className="profile-row p-3.5">
+                <label className="flex min-w-0 items-center gap-2">{p('title')}
+                    <select data-testid="manual-portfolio" className="profile-select max-w-40" value={id}
+                        onChange={e => select(portfolios.find(row => row.id === e.target.value)!, statement)}>
+                        {portfolios.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                    </select>
+                </label>
+                <span className="text-xs text-faint max-sm:order-last max-sm:w-full">{p(`roles.${role}`)} · {p(`sources.${source}`)} · USD</span>
+                <Link className="profile-link ms-auto" href={ledger}>{ui('ledger')}<ArrowUpRight /></Link>
+            </div>
+        </Panel>
+        <Panel id="manual-entry" title={t('manualTitle')} info={<><TipText>{t('manualSub')}</TipText><TipText>{tp('manualEntryInfo')}</TipText></>} guide="profile-data-in"
+            action={toggle(false, t('manualTitle'))}>
+            <div id="manual-fields" hidden={closed || statement}>
+                <ManualEntryForm key={id} drafts={manualDrafts} portfolios={[current]} initial={id} />
+            </div>
+        </Panel>
+        <Panel id={`statement-${id}`} title={t('statementTitle')} info={t('statementHelp')} guide="reconcile"
+            action={<div className="profile-row">{asOf && <Link className="profile-link" href={ledger + '#reconcile-' + id}>{asOf} · {reconcile ? t(reconcile.ok ? 'reconcileOk' : 'reconcileBad') : ui('ledger')}</Link>}
+                {!auto && toggle(true, t('statementTitle'))}</div>}>
+            {auto ? <div className="profile-row justify-between p-4">
+                <span className="text-faint">{ui('autoStatement')}</span><Link className="profile-link" href={brokerImportHref(id, source)}>{ui('sync')}</Link>
+            </div> : <div id="statement-fields" hidden={closed || !statement}>
+                <StatementForm key={id} drafts={statementDrafts} account={id} symbols={symbols} />
+                {reconcile && <div className="border-t border-border" aria-live="polite">
+                    <ReconcileSummary r={reconcile} broker={current.name} asOf={asOf} auto={false} />
+                </div>}
+            </div>}
+        </Panel>
+    </>;
 }

@@ -101,6 +101,7 @@ it.each([999.99,1000.01,1000.49])('quote precision preserves cents at %s', n => 
 it('directs pre-check actions to the right broker and encodes account IDs', () => {
     expect(brokerImportHref('test', 'ibkr_flex')).toBe('/profile?tab=broker#ibkr');
     expect(brokerImportHref('test', 'schwab_csv')).toBe('/profile?tab=broker#data-in-test');
+    expect(brokerImportHref('acct_2', 'manual')).toBe('/profile?tab=entry&portfolio=acct_2#manual-entry');
     expect(brokerImportHref('a#b', 'manual')).toBe('/profile?tab=broker#data-in-a%23b');
     expect(brokerImportHref()).toBe('/profile?tab=broker');
 });

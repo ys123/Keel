@@ -1,70 +1,93 @@
-import Link from 'next/link';
-import InfoTip from '@/components/ui/info-tip';
-import { useLocale, useTranslations, useTimeZone } from 'next-intl';
-import { Building2 } from 'lucide-react';
 import type { IbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrConnectionForm from '@/components/ibkr/IbkrConnectionForm';
 import type { AuditRow } from '@/lib/audit';
 import { whenFormat } from '@/lib/display-time';
+import Link from 'next/link';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
+import { ArrowRight, FileUp, History } from 'lucide-react';
+import { TipText } from '@/components/ui/info-tip';
+import Panel from '@/components/Panel';
+import LedgerImport from '@/components/ledger/LedgerImport';
+import { entryHref, profileHref } from '@/lib/profile-tabs';
+import type { ActionRules } from '@/lib/ledger/schwab-csv';
+import type { PortfolioRole, PortfolioSource } from '@/lib/portfolio-rules';
 
-// The brokers only (R16): IBKR (R10) is pulled every day through the Flex Web Service, its row holds the token form,
-// the last pull, "Pull now" and the XML upload (setup steps folded). Schwab has no usable API: its row says how data gets
-// in (CSV import, further down this tab), when it last did, and whether the ledger matched the latest Schwab numbers. Data sources and
-// daily bars are system status and live in DataSourcesCard, in the right column.
 export type LedgerSummary = { lastImportAt: string | null; reconciled: boolean | null; lastReconciledAsOf?: string | null; account?: string };
 
-export default function BrokerConnectionCard({ ledger, ibkr, audit = [] }: { ledger: LedgerSummary; ibkr: IbkrStatus; audit?: AuditRow[] }) {
+export type BrokerPortfolio = {
+    id: string; name: string; role: PortfolioRole; source: PortfolioSource;
+    lastImport: { at: string; added: number; skipped: number } | null;
+    rules: { action: string; type: ActionRules[string] }[];
+    asOf?: string; matched?: boolean; syncTarget?: boolean;
+};
+
+export default function BrokerConnectionCard({ ledger, ibkr, audit = [], entry = [] }: {
+    ledger: LedgerSummary; ibkr: IbkrStatus; audit?: AuditRow[]; entry?: BrokerPortfolio[];
+}) {
     const t = useTranslations('BrokerConnectionCard');
+    const tp = useTranslations('ProfilePage');
+    const p = useTranslations('Portfolio');
+    const tl = useTranslations('LedgerPage');
+    const ui = useTranslations('ProfileUI');
     const locale = useLocale();
     const timeZone = useTimeZone() ?? 'UTC';
     const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
-
-    return (
-        <ul className="row-list">
-            <li id="ibkr" className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-start sm:gap-3">
-                <span className="bento-ico"><Building2 /></span>
-                <div className="w-full min-w-0 flex-1">
-                    <p className="mb-2 flex items-center gap-1 font-semibold">{t('ibkr')}<InfoTip label={t('ibkr')} guide="ibkr">{t('ibkrHow')}</InfoTip></p>
-                    <IbkrConnectionForm status={ibkr} />
+    const flex = entry.find(row => row.source === 'ibkr_flex' && row.syncTarget);
+    const csvs = entry.filter(row => row.source === 'schwab_csv');
+    return <>
+        <Panel id="broker-connection" title={t('ibkr')} info={<><TipText>{tp('brokerConnectionSub')}</TipText><TipText>{t('ibkrHow')}</TipText></>} guide="ibkr">
+            <div id="ibkr" className="p-4">
+                {!flex && <div className="profile-row justify-between text-faint">
+                    {ui('noFlex')}<Link href={profileHref('portfolio')} className="profile-link">{ui('manage')}<ArrowRight /></Link>
+                </div>}
+                {(flex || ibkr.connected || !entry.length) && <IbkrConnectionForm status={ibkr} portfolio={flex} />}
+            </div>
+        </Panel>
+        {csvs.map(row => <Panel key={row.id} id={`data-in-${row.id}`} title={row.name} info={tl('importHelp')} guide="schwab-import"
+            action={<span className="pill">{p(`roles.${row.role}`)}</span>}>
+            <div data-data-in={row.id} className="grid min-w-0 gap-3 p-4">
+                <div className="profile-row">
+                    <span className="bento-ico max-sm:hidden"><FileUp /></span>
+                    <div className="min-w-0 flex-1">
+                        <b>{p('sources.schwab_csv')}</b>
+                        <p className="text-xs text-faint">{t('schwabTraits')}</p>
+                    </div>
+                    <LedgerImport portfolioId={row.id} />
                 </div>
-                {ibkr.connected && ibkr.lastSyncOk !== undefined && !(ibkr.lastSyncOk && ibkr.lastWarnings?.length) && (
-                    <span className={`pill ${ibkr.lastSyncOk ? 'is-up' : 'is-down'}`}>{ibkr.lastSyncOk ? t('ibkrOk') : t('ibkrFailed')}</span>
-                )}
-            </li>
-            <li className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-start sm:gap-3">
-                <span className="bento-ico"><Building2 /></span>
-                <div className="w-full min-w-0 flex-1">
-                    <p className="flex items-center gap-1 font-semibold">{t('schwab')}<InfoTip label={t('schwab')} guide="schwab-import">{t('schwabHow')}</InfoTip></p>
-                    <p className="text-[12px] text-faint">{t('schwabTraits')}</p>
-                    <p className="text-[12px] text-faint">{ledger.lastImportAt ? t('lastImported', { time: when(ledger.lastImportAt) }) : t('neverImported')}</p>
-                    <p className="text-[12px] text-faint" data-last-reconciled>
-                        <Link href={ledger.account ? `/ledger?account=${encodeURIComponent(ledger.account)}#reconcile-${ledger.account}` : '/ledger'} className="underline underline-offset-2">{ledger.lastReconciledAsOf ? t('lastReconciled', { date: ledger.lastReconciledAsOf }) : t('neverReconciled')}</Link>
-                    </p>
-                    {ledger.account && <a href={`#data-in-${ledger.account}`} className="btn btn-ghost mt-2 h-7">{t('goImport')}</a>}
+                <p className="section-sub text-xs text-faint">{row.lastImport ? tl('lastImport', { time: when(row.lastImport.at), added: row.lastImport.added, skipped: row.lastImport.skipped }) : t('neverImported')}</p>
+                {row.rules.length > 0 && <details className="profile-disclosure">
+                    <summary>{tl('rulesTitle')} ({row.rules.length})</summary>
+                    <ul className="row-list">{row.rules.map(rule => <li key={rule.action} className="profile-row justify-between py-2"><span>{rule.action}</span><span>{tl(`types.${rule.type}`)}</span></li>)}</ul>
+                </details>}
+                <div className="profile-row justify-between border-t border-border pt-3" data-last-reconciled>
+                    <Link className="text-xs text-faint hover:underline" href={`/ledger?account=${encodeURIComponent(row.id)}#reconcile-${row.id}`}>
+                        {row.asOf ? t('lastReconciled', { date: row.asOf }) : t('neverReconciled')}
+                        {row.matched !== undefined && <span className={row.matched ? 'text-up' : 'text-down'}> · {t(row.matched ? 'reconciledOk' : 'reconciledBad')}</span>}
+                    </Link>
+                    <Link className="profile-link" href={entryHref(row.id, true)}>{ui('statement')}<ArrowRight /></Link>
                 </div>
-                {ledger.reconciled !== null && (
-                    <span className={`pill ${ledger.reconciled ? 'is-up' : 'is-down'}`}>{ledger.reconciled ? t('reconciledOk') : t('reconciledBad')}</span>
-                )}
-            </li>
-            {/* R35: saving, replacing, removing and testing a token or key; never the secret itself */}
-            <li className="px-3.5 py-3" data-audit>
-                <p className="text-[12px] font-semibold">{t('auditTitle')}</p>
-                {audit.length === 0 ? (
-                    <p className="text-[12px] text-faint">{t('auditNone')}</p>
-                ) : (
-                    <ul className="mt-1 space-y-0.5 text-[12px] text-faint">
-                        {audit.map((a, i) => (
-                            <li key={`${a.at}-${i}`} className="flex flex-wrap gap-x-2">
-                                <span className="tabular-nums">{when(a.at)}</span>
-                                <span>{t(`auditTarget.${a.target}`)}</span>
-                                <span>{t(`auditOp.${a.op}`)}</span>
-                                <span className={a.result === 'ok' ? '' : 'text-down'}>{a.result === 'ok' ? t('auditOk') : a.result}</span>
-                                {a.last4 && <span className="tabular-nums">…{a.last4}</span>}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </li>
-        </ul>
-    );
+            </div>
+        </Panel>)}
+        {!entry.length && ledger.account && <Link className="profile-link" href={`/ledger?account=${encodeURIComponent(ledger.account)}`}>{ui('ledger')}</Link>}
+        {entry.filter(row => row.source === 'manual').map(row => <Panel key={row.id} id={`data-in-${row.id}`}>
+            <div className="profile-row p-4"><b>{row.name}</b><span className="text-faint">{p('sources.manual')}</span>
+                <Link href={entryHref(row.id)} className="profile-link ms-auto">{ui('record')}<ArrowRight /></Link>
+            </div>
+        </Panel>)}
+        <Panel>
+            <details className="profile-disclosure p-4" data-audit>
+                <summary><History className="me-2 inline size-4" />{t('auditTitle')}</summary>
+                {audit.length === 0 ? <p className="text-xs text-faint">{t('auditNone')}</p> :
+                    <ul className="row-list text-xs text-faint">{audit.map((a, i) => (
+                        <li key={`${a.at}-${i}`} className="profile-row justify-between py-2">
+                            <span className="tabular-nums">{when(a.at)}</span>
+                            <span>{t(`auditTarget.${a.target}`)} {a.last4 && `…${a.last4}`}</span>
+                            <span>{t(`auditOp.${a.op}`)}</span>
+                            <span className={a.result === 'ok' ? 'text-up' : 'text-down'}>{a.result === 'ok' ? t('auditOk') : a.result}</span>
+                        </li>
+                    ))}</ul>}
+            </details>
+        </Panel>
+        <Link href={profileHref('portfolio')} className="profile-link self-end">{ui('manage')}<ArrowRight /></Link>
+    </>;
 }

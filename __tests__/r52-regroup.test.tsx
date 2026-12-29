@@ -35,10 +35,10 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
         // backlog 2026-12-16: data comes in on Profile → Brokers & records; the ledger only shows
         merged: {
             ibkrPullTitle: 'Profile broker tab (IbkrConnectionForm: pull now + XML upload)',
-            importTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
-            rulesTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
-            statementTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
-            manualTitle: 'Profile broker tab (components/profile/DataEntryPanels.tsx)',
+            importTitle: 'Profile broker tab (components/profile/BrokerConnectionCard.tsx)',
+            rulesTitle: 'Profile broker tab (components/profile/BrokerConnectionCard.tsx)',
+            statementTitle: 'Profile entry tab (components/profile/DataEntryPanels.tsx)',
+            manualTitle: 'Profile entry tab (components/profile/DataEntryPanels.tsx)',
             holdingsTitle: 'the dashboard (components/ledger/LedgerDashboard.tsx), a row of pictures per holding; the table is folded under details',
         },
     },
@@ -53,6 +53,7 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
     },
     {
         file: 'components/profile/ProfileSections.tsx',
+        merged: { apiKeysTitle: 'Provider settings in data sources', brokerConnectionTitle: 'Provider panels in BrokerConnectionCard', fundingTitle: 'Settings under investment policy' },
         // R58 (batch 10): the "details" block is gone; the name is edited in place in the header (ProfileHeader)
         before: ['apiKeysTitle', 'brokerConnectionTitle', 'dataSourcesTitle', 'focusTitle', 'fundingTitle', 'passwordTitle', 'policyTitle', 'secEmailTitle', 'signInMethodsTitle'],
     },
@@ -103,12 +104,15 @@ describe('no block lost (B179)', () => {
         const ledger = read('app/(root)/ledger/page.tsx');
         for (const form of ['LedgerImport', 'StatementForm', 'ManualEntryForm', 'IbkrSyncControls']) expect(ledger, form).not.toContain(form);
         const entry = read('components/profile/DataEntryPanels.tsx');
-        const at = (s: string) => { const i = entry.indexOf(s); expect(i, s).toBeGreaterThan(-1); return i; };
-        // a CSV Portfolio: import → rules → broker numbers; hand-entered rows last
-        expect(at("t('importTitle')")).toBeLessThan(at("t('rulesTitle')"));
-        expect(at("t('rulesTitle')")).toBeLessThan(at("t('statementTitle')"));
-        expect(at("t('statementTitle')")).toBeLessThan(at('id="manual-entry"'));
-        expect(read('components/ibkr/IbkrConnectionForm.tsx')).toContain('<IbkrSyncControls status={status} upload />');
+        const broker = read('components/profile/BrokerConnectionCard.tsx');
+        expect(broker).toContain('<LedgerImport portfolioId={row.id}');
+        expect(broker).toContain("tl('rulesTitle')");
+        expect(broker).not.toMatch(/ManualEntryForm|StatementForm/);
+        expect(entry).toContain('id="manual-entry"');
+        expect(entry).toContain('<ManualEntryForm');
+        expect(entry).toContain('<StatementForm');
+        expect(entry).not.toContain('<LedgerImport');
+        expect(read('components/ibkr/IbkrConnectionForm.tsx')).toContain('<IbkrSyncControls status={status} upload account={portfolio?.id} />');
     });
 
     it('Profile: API keys above data sources in the data tab (R59; stacked since 2026-12-13, user decision)', () => {

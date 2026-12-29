@@ -16,6 +16,7 @@ const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/;
 // out the cooling-off period, a reason card gets a new version.
 export default function StockPlansCard({ panels, open: initialOpen }: { panels: StockPanel[]; open?: string }) {
     const t = useTranslations('StockPlans');
+    const ui = useTranslations('ProfileUI');
     const tp = useTranslations('StockPlan');
     const locale = useLocale();
     const timeZone = useTimeZone() ?? 'UTC';
@@ -30,42 +31,36 @@ export default function StockPlansCard({ panels, open: initialOpen }: { panels: 
     return (
         <div className="flex flex-col text-[13px]" data-testid="stock-plans">
             {panels.length === 0 && !open && <p className="p-4 text-faint">{t('none')}</p>}
-            {panels.length > 0 && (
-                <div className="overflow-x-auto">
-                    <table className="data-table text-[12.5px] [&_td]:h-10 [&_th]:h-8">
-                        <thead>
-                            <tr>
-                                <th>{t('cols.symbol')}</th>
-                                <th className="is-num">{t('cols.budget')}</th>
-                                <th className="is-num">{t('cols.buys')}</th>
-                                <th>{t('cols.reason')}</th>
-                                <th>{t('cols.cooling')}</th>
-                                <th />
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {panels.map((p) => {
-                                const bought = boughtCount(p.status);
-                                const reason = p.reasons.at(-1);
-                                return (
-                                    <tr key={p.symbol} data-symbol={p.symbol}>
-                                        <td className="font-semibold">{p.symbol}</td>
-                                        <td className="is-num">{p.plan ? usd(p.plan.lossBudgetCents) : '—'}</td>
-                                        <td className="is-num">{p.plan ? `${bought ?? 0}/${p.plan.totalBuys}` : '—'}</td>
-                                        <td>{reason ? `v${reason.version}` : <span className="text-down">{t('reasonMissing')}</span>}</td>
-                                        <td className="text-faint">{p.pending.length ? t('coolingUntil', { version: p.pending[0].version, date: when(p.pending[0].effectiveAt) }) : '—'}</td>
-                                        <td className="text-right">
-                                            <button type="button" className="btn btn-ghost h-7 px-2 text-[12px]" aria-expanded={open === p.symbol} onClick={() => setOpen(open === p.symbol ? null : p.symbol)}>
-                                                {open === p.symbol ? <><X />{t('close')}</> : <><Pencil />{t('edit')}</>}
-                                            </button>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+            {panels.map(p => {
+                const bought = boughtCount(p.status) ?? 0;
+                const reason = p.reasons.at(-1);
+                return <div key={p.symbol} data-symbol={p.symbol} className="profile-stock-row">
+                    <div>
+                        <b className="text-[15px]">{p.symbol}</b>
+                        <p className="text-xs text-faint">{t('cols.budget')} {p.plan ? usd(p.plan.lossBudgetCents) : '—'}</p>
+                        {p.pending.length > 0 && <p className="text-xs text-warn">{t('coolingUntil', { version: p.pending[0].version, date: when(p.pending[0].effectiveAt) })}</p>}
+                    </div>
+                    <div className="profile-progress">
+                        {p.plan && <>
+                            <div className="profile-row justify-between text-xs">
+                                <span>{tp('summaryBought', { n: bought, total: p.plan.totalBuys })}</span>
+                                <span className="text-faint">{ui('remaining', { count: Math.max(0, p.plan.totalBuys - bought) })}</span>
+                            </div>
+                            <div className="mt-2 flex gap-1" aria-hidden>
+                                {Array.from({ length: p.plan.totalBuys }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-sm ${i < bought ? 'bg-brand' : 'bg-line'}`} />)}
+                            </div>
+                        </>}
+                    </div>
+                    <div className="profile-row justify-end">
+                        <button className={reason ? 'profile-link' : 'text-warn'} onClick={() => setOpen(p.symbol)}>
+                            {reason ? `${t('cols.reason')} v${reason.version}` : t('reasonMissing')}
+                        </button>
+                        <button type="button" className="btn btn-ghost h-8" aria-expanded={open === p.symbol} onClick={() => setOpen(open === p.symbol ? null : p.symbol)}>
+                            {open === p.symbol ? <><X />{t('close')}</> : <><Pencil />{t('edit')}</>}
+                        </button>
+                    </div>
+                </div>;
+            })}
             {target && (
                 <div className="border-t border-border" data-testid="stock-plan-editor" data-symbol={target.symbol}>
                     <p className="flex items-center justify-between px-4 pt-3 font-semibold">
@@ -79,7 +74,7 @@ export default function StockPlansCard({ panels, open: initialOpen }: { panels: 
                 </div>
             )}
             <form
-                className="flex flex-wrap items-center gap-1.5 border-t border-border p-4"
+                className="profile-row border-t border-border p-4"
                 onSubmit={(e) => { e.preventDefault(); if (SYMBOL.test(add)) { setOpen(add); setAdding(''); } }}
             >
                 <input className="h-8 w-36 rounded-md border border-input bg-transparent px-2 uppercase" value={adding} onChange={(e) => setAdding(e.target.value)} placeholder={t('addPlaceholder')} aria-label={t('add')} maxLength={10} />

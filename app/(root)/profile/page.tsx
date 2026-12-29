@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import ProfileHeader from "@/components/profile/ProfileHeader";
-import { BrokerTab, DataTab, PlanTab, PortfolioTab, PrefsTab, SecurityTab } from "@/components/profile/ProfileSections";
+import './profile.css';
+import { BrokerTab, EntryTab, DataTab, PlanTab, PortfolioTab, PrefsTab, SecurityTab } from "@/components/profile/ProfileSections";
 import { ProfileHashRedirect, ProfileTabBar, ProfileTabPanel, ProfileTabSkeleton, ProfileTabsProvider } from "@/components/profile/ProfileTabs";
 import { getSession } from "@/lib/better-auth/auth";
 import { loadProfileTab } from "@/lib/profile-tab-data";
@@ -23,6 +24,7 @@ async function TabContent({ tab, userId, bars, stock, portfolio }: { tab: Profil
         case 'plan': return <PlanTab data={data} />;
         case 'portfolio': return <PortfolioTab data={data} />;
         case 'broker': return <BrokerTab data={data} />;
+        case 'entry': return <EntryTab data={data} />;
         case 'data': return <DataTab data={data} />;
         case 'prefs': return <PrefsTab data={data} />;
         case 'security': return <SecurityTab data={data} />;
@@ -37,7 +39,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     const tab = parseProfileTab(params.tab);
 
     return (
-        <>
+        <div className="profile-page">
             <ProfileHeader name={user.name} email={user.email} />
 
             <ProfileTabsProvider tab={tab}>
@@ -60,6 +62,6 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <p className="px-1 pb-2 text-[11.5px] text-faint" data-source-link>
                 {t('basedOn')} · AGPL-3.0 · <a href={SOURCE_CODE_URL} target="_blank" rel="noopener noreferrer" className="underline">{t('sourceCode')}</a>
             </p>
-        </>
+        </div>
     );
 }

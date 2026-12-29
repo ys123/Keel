@@ -14,7 +14,7 @@ const sources = [...walk('app'), ...walk('components')].map((p) => ({ p, s: read
 // key → the file whose (i) now holds it
 const MOVED: Record<string, string> = {
     policySub: 'components/profile/ProfileSections.tsx',
-    brokerConnectionSub: 'components/profile/ProfileSections.tsx',
+    brokerConnectionSub: 'components/profile/BrokerConnectionCard.tsx',
     dataSourcesSub: 'components/profile/ProfileSections.tsx',
     apiKeysSub: 'components/profile/ProfileSections.tsx',
     signInMethodsSub: 'components/profile/ProfileSections.tsx',

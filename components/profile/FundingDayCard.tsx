@@ -25,16 +25,13 @@ export default function FundingDayCard({ state }: { state: FundingState }) {
         }
     });
     return (
-        <form className="flex flex-col gap-2 p-4 text-[13px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <div className="flex items-center gap-2">
-                <label htmlFor="funding-day">{t('label')}</label>
-                <input id="funding-day" type="number" min={MIN_FUNDING_DAY} max={MAX_FUNDING_DAY} step={1} value={value} onChange={(e) => setValue(e.target.value)}
+        <form className="flex flex-col gap-2 pt-2 text-[13px]" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <div className="profile-row">
+                <label htmlFor="funding-input">{t('label')}</label>
+                <input id="funding-input" type="number" min={MIN_FUNDING_DAY} max={MAX_FUNDING_DAY} step={1} value={value} onChange={(e) => setValue(e.target.value)}
                     className="num h-8 w-20 rounded-md border border-input bg-transparent px-2" />
                 <button type="submit" className="btn btn-primary h-8" disabled={pending || Number(value) === state.next}>{t('save')}</button>
             </div>
-            <p className="text-faint num">
-                {state.nextFrom ? t('pending', { current: state.current, next: state.next, from: state.nextFrom }) : t('inForce', { day: state.current })}
-            </p>
         </form>
     );
 }

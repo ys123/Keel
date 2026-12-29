@@ -20,6 +20,7 @@ function allZones(): string[] {
 // Display time zone: every date and time on screen (last pull, order deadline, quote time…) is shown in it. Without a
 // saved zone, the instance default (DISPLAY_TIMEZONE in .env, else UTC).
 export default function TimeZoneCard({ saved, fallback }: { saved: string; fallback: string }) {
+    const ui = useTranslations('ProfileUI');
     const t = useTranslations('TimeZone');
     const locale = useLocale();
     const router = useRouter();
@@ -70,6 +71,7 @@ export default function TimeZoneCard({ saved, fallback }: { saved: string; fallb
             <p className="text-faint num" data-testid="time-zone-preview">{now && t('preview', {
                 now: now.toLocaleString(locale, whenFormat(effective)), zone: timeZoneLabel(locale, effective),
             })}</p>
+            <p className="text-faint">{ui('timeNote')}</p>
         </form>
     );
 }
