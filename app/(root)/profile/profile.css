@@ -120,6 +120,9 @@
     .profile-metrics dt > svg { display: none; }
     .profile-metrics dt { font-size: 11.5px; }
     .profile-metrics dd { font-size: 12.5px; }
+    #portfolio .data-table :is(td,th) { padding-inline: 5px; }
+    #portfolio .data-table :is(td,th):first-child { padding-inline-start: 0; }
+    #portfolio .data-table :is(td,th):last-child { padding-inline-end: 0; }
     .profile-bars :is(td,th) { padding-inline: 6px; white-space: normal; }
     .profile-bars :is(td,th):nth-child(2) { min-width: 65px; }
     .profile-bars :is(td,th):nth-child(2) .pill { height: auto; white-space: normal; }

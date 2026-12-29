@@ -22,7 +22,12 @@ beforeAll(async () => {
         <NextIntlClientProvider locale="zh" messages={messages} timeZone="Asia/Singapore">
             {/* R59: every tab's content, one after another, each as wide as the real tab panel */}
             <PlanTab data={profileData} />
-            <PortfolioTab data={profileData} />
+            <PortfolioTab data={{ portfolios: [{
+                id: 'sample', name: '示例组合', source: 'schwab_csv', role: 'etf', order: 0, currency: 'USD', archivedAt: null,
+                records: 3, accountValueCents: 604305, cashCents: 79717, totalReturnCents: 4305,
+                statementCashCents: null, reconciled: null, connected: false,
+                holdings: [{ symbol: 'QQQI', qty: 78.25, avgCost: 67.62, firstBuy: '2026-10-12', marketValueCents: 524588 }],
+            }] }} />
             <BrokerTab data={{ ...profileData, entry: [{ id: 'flex', name: '自动同步', source: 'ibkr_flex', role: 'stock', lastImport: null, rules: [], syncTarget: true }, { id: 'sample', name: '示例组合', source: 'schwab_csv', role: 'etf', lastImport: null, rules: [] }] }} />
             <EntryTab data={{ portfolios: [{ id: 'sample', name: '示例组合', role: 'etf', source: 'schwab_csv', symbols: ['VOO'], reconcile: null }] }} />
             <DataTab data={profileData} />
@@ -50,10 +55,12 @@ async function measure(width: number) {
         const box = (id: string) => document.getElementById(id)!.getBoundingClientRect();
         const L = box('api-keys');
         const R = box('data-sources');
+        const holdings = document.querySelector('#portfolio table')!.parentElement!;
         const scroller = document.querySelector('.workspace') as HTMLElement;
         return {
             left: { top: L.top, bottom: L.bottom, x: L.left },
             right: { top: R.top, bottom: R.bottom, x: R.left },
+            holdingsOverflow: holdings.scrollWidth - holdings.clientWidth,
             scrollWidth: Math.max(document.documentElement.scrollWidth, scroller.scrollWidth),
             clientWidth: Math.min(document.documentElement.clientWidth, scroller.clientWidth),
             openDetails: [...document.querySelectorAll('details')].filter((d) => d.open).length,
@@ -86,6 +93,7 @@ describe('Profile tab layout (R16, R59)', () => {
         const m = await measure(375);
         expect(m.right.top).toBeGreaterThanOrEqual(m.left.bottom);
         expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth);
+        expect(m.holdingsOverflow).toBe(0);
     }, 30_000);
 
     it('opens with the IBKR setup folded; problem symbols lead the stored-bars table (B42, B235)', async () => {
