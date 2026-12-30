@@ -93,6 +93,11 @@ export default async function PerformancePage() {
                 </p>
             </Panel>
             <Panel title={t('behaviorTitle')} info={<><TipText>{t('behaviorSub')}</TipText><TipText>{t('behaviorNote')}</TipText></>} guide="focus-trial">
+                {behavior?.exposure && <p className="px-4 pt-3 text-[13px] text-faint">{t('marketExposure',behavior.exposure)}</p>}
+                {!!behavior?.unmatched?.length && <details className="px-4 py-2 text-[13px]">
+                    <summary>{t('unmatchedBuys',{n:behavior.unmatched.length})}</summary>
+                    {behavior.unmatched.map((f,i) => <div key={i} className="num">{f.date} · {f.symbol} × {f.qty}</div>)}
+                </details>}
                 {!behavior || behavior.blocks.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('behaviorNone')}</p> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[560px] text-[13px] tabular-nums">
@@ -252,6 +257,7 @@ export default async function PerformancePage() {
             {/* ④ shadow signals (recorded, never traded) */}
             <h2 className="section-title mt-2 px-1" id="shadow">{t('groups.shadow')}</h2>
             <Panel title={t('shadowTitle')} info={<><TipText>{t('shadowSub')}</TipText><TipText>{t('shadowInfo', { weeks: MIN_WEEKS, edge: (MIN_EDGE * 100).toFixed(1), tests: SHADOW_TESTS })}</TipText><TipText>{t('shadowNote')}</TipText></>} guide="shadow">
+                <p className="px-4 py-2 text-[13px] text-faint">{t('shadowCutoff')}</p>
                 {progress.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('shadowNone')}</p> : (
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[560px] text-[13px] tabular-nums">
@@ -266,16 +272,19 @@ export default async function PerformancePage() {
                             </thead>
                             <tbody>
                                 {progress.map((p) => (
-                                    <tr key={`${p.signal}-${p.symbol}`} className="border-t border-line align-top">
+                                    <tr key={[p.model,p.signal,p.symbol].join("-")} className="border-t border-line align-top">
                                         <td className="px-3.5 py-2.5">
-                                            <b>{t(`signals.${p.signal}`)}</b> <span className="mono text-faint">{p.symbol}</span>
+                                            <b>{t(`signals.${p.signal}`)} · {t(p.model === 'ideal' ? 'shadowIdeal' : 'shadowAccount')}</b> <span className="mono text-faint">{p.symbol}</span>
                                             <div className="text-[12px] text-faint">{t(`signalHelp.${p.signal}`)}</div>
                                         </td>
                                         <td className="px-3.5 py-2.5 text-end">{p.weeks} / {MIN_WEEKS}{p.pending > 0 && <div className="text-[12px] text-faint">{t('pending', { count: p.pending })}</div>}</td>
                                         <td className="px-3.5 py-2.5 text-end">{pct(p.meanEdge, 3)}</td>
                                         <td className="px-3.5 py-2.5 text-end">{p.t === null ? '—' : p.t.toFixed(2)}<div className="text-[12px] text-faint">{t('tNeeded', { t: p.tNeeded.toFixed(2) })}</div></td>
                                         <td className="px-3.5 py-2.5">
-                                            <span className={p.status === 'passed' ? 'text-up' : p.status === 'failing' ? 'text-down' : 'text-faint'}>{t(`statuses.${p.status}`)}</span>
+                                            {p.model === 'ideal' ? <span className="text-faint">{t('shadowTheory',{n:p.backfilled ?? 0})}</span> : <>
+                                            <div>{t(p.state === 'confirmed' ? 'forecastConfirmed' : p.state === 'preview' ? 'forecastPreview' : 'forecastMissing')}</div>
+                                            {p.misses && <div className="text-[12px] text-faint">{t('shadowMisses',p.misses)}</div>}
+                                            <span className={p.status === 'passed' ? 'text-up' : p.status === 'failing' ? 'text-down' : 'text-faint'}>{t(`statuses.${p.status}`)}</span></>}
                                             {p.suggestion && (
                                                 <div className="text-[12px]">
                                                     {t('suggestion', { date: p.suggestion.buyDate, limits: p.suggestion.ladder.map((l) => `$${(l.limitCents / 100).toFixed(2)} × ${Math.round(l.weight * 100)}%`).join(' · ') })}

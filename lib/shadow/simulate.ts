@@ -36,7 +36,7 @@ const markupAt = (bars: SimBar[], i: number, date = bars[i]?.date) => {
     return markupFromGaps(gapsFromBars(bars, i - 1, n));
 };
 
-export type Prediction = { referenceSplit?: number; predictedLimit: number; predictedLadder: LadderLeg[] };
+export type Prediction = { referenceCents?: number; referenceSplit?: number; predictedLimit: number; predictedLadder: LadderLeg[] };
 
 /** What is known before the open of the buy date: the rule's limit and the ladder's legs. */
 export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySet<string>, action?: SessionAdjustment): Prediction | null {
@@ -57,7 +57,7 @@ export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySe
     const mk = markupAt(bars, before, buyDate);
     const predictedLimit = capOf(P, mk);
     return {
-        predictedLimit,
+        predictedLimit, referenceCents: P,
         ...(a && a.split !== 1 && { referenceSplit: a.split }),
         predictedLadder: [
             { leg: 1, weight: LADDER_WEIGHTS[0], offset: mk, limitCents: predictedLimit },
