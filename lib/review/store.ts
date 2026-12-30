@@ -206,6 +206,7 @@ export async function getAnnualReview(): Promise<AnnualReview> {
 
 export type FillQualityView = {
     executions?: Execution[];
+    linkedFills?: string[];
     rows: QualityRow[];
     missed: MissedBuy[];
     cycles: CycleQuality[];
@@ -371,5 +372,5 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         return k;
     };
     const { cycles, total } = qualityByCycle(rows, missed, plannedDates, cycleKey);
-    return { executions, rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
+    return { executions, linkedFills: [...linked.keys()].filter((id): id is string => !!id), rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
 });

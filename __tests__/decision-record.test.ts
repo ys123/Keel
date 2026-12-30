@@ -50,6 +50,10 @@ it('freezes a validated card once and binds placement to the same ledger and acc
     expect(await acknowledgeExecution(ref!,1,"accepted")).toBe(false);
     await upload("12/09/2026,Buy,QQQI,ETF,1,50,0,-50.00");
     const id = String((await mongoose.connection.db!.collection("ledger_fills").findOne({account:"schwab"}))!._id);
+    const visibility = await import('@/lib/ledger/visible');
+    const filter = vi.spyOn(visibility,'visibleEntries').mockResolvedValue({ _id: { $nin:[new mongoose.Types.ObjectId(id)] } } as Awaited<ReturnType<typeof visibility.visibleEntries>>);
+    expect(await acknowledgeExecution(ref!,0,"fill",id)).toBe(false);
+    filter.mockRestore();
     expect(await acknowledgeExecution(ref!,0,"fill",id)).toBe(true);
     expect(await acknowledgeExecution(ref!,0,"fill",id)).toBe(false);
     expect(await acknowledgeExecution(ref!,0,"cancelled")).toBe(true);

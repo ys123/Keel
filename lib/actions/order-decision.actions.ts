@@ -122,11 +122,17 @@ export async function acknowledgeExecution(ref: string, index: number, status: R
     if (!d || !leg || !await events.exists({userId,type:'order_placed',date:d.date,'data.account':account,'data.decisionRef':ref})) return false;
     const version = await ledgerVersion(db,userId,account);
     const previous = await events.find({userId,type:'order_receipt','data.account':account,'data.ref':ref,'data.leg':index}).lean();
-    const state = execution({...d,ref,placed:true},leg,index,previous.map(x => x.data as Receipt));
+    const earlier = previous.map(x => x.data as Receipt);
+    const referenced = earlier.flatMap(r => r.fillId ? [r.fillId] : []);
+    if (referenced.length && (await fillModel(db).countDocuments({
+        $and:[await visibleEntries(userId)],userId,account,_id:{$in:referenced},symbol:d.symbol,reinvestment:{$ne:true},
+    })) !== referenced.length) return false;
+    const state = execution({...d,ref,placed:true},leg,index,earlier);
     if (state.status === 'unknown' || state.status === 'settled' || (status === 'accepted' && state.status !== 'placed')) return false;
     const data: Receipt = {ref, leg:index, status};
     if (status === 'fill') {
-        const fill = await fillModel(db).findOne({...await visibleEntries(userId), userId,account,_id:fillId,
+        // Visibility may contain its own _id exclusions after a broker correction.
+        const fill = await fillModel(db).findOne({$and:[await visibleEntries(userId)], userId,account,_id:fillId,
             symbol:d.symbol,qty:{$gt:0},amountCents:{$lt:0},reinvestment:{$ne:true}}).lean();
         if (!fill || fill.effectiveDate < d.date || fill.effectiveDate > nowInNewYork().date ||
             (leg.tif === 'Day' && fill.effectiveDate !== d.date) || !(fill.price > 0 && fill.price <= leg.L / 100) ||

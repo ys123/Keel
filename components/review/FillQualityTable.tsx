@@ -26,7 +26,7 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                     <TipText>{view.iex ? t('qualityIexOn') : t('qualityIexOff')}</TipText>
                 </InfoTip>
             </div>
-            {view.executions?.length ? <OrderReceipts executions={view.executions} rows={view.rows} /> : null}
+            {view.executions?.length ? <OrderReceipts executions={view.executions} rows={view.rows.filter(f => !view.linkedFills?.includes(f.id))} /> : null}
             <div className="overflow-x-auto">
                 <table className="w-full min-w-[860px] text-[13px] tabular-nums">
                     <thead className="whitespace-nowrap text-[12px] text-faint">
