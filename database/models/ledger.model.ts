@@ -7,7 +7,9 @@ import { CASH_FLOW_TYPES, type CashFlowRow, type FillRow, type LedgerAccount } f
 // Collections are prefixed ledger_ in the app's database, so one mongodump backs up everything.
 
 type Owned<T> = Omit<T, 'kind'> & { userId: string; createdAt: Date; updatedAt: Date; importId?: string; note?: string };
-export type IFill = Owned<FillRow>;
+export type IFill = Owned<FillRow> & {
+    reviewedTrade?: { status: 'retained' | 'superseded'; statement: string; replacement?: string; at: Date };
+};
 export type ICashFlow = Owned<CashFlowRow>;
 
 const common = {
@@ -30,6 +32,10 @@ const FillSchema = new Schema<IFill>({
     symbol: { type: String, required: true },
     qty: { type: Number, required: true },
     price: { type: Number, required: true },
+    reviewedTrade: { type: new Schema({
+        status: { type: String, enum: ['retained', 'superseded'], required: true },
+        statement: { type: String, required: true }, at: { type: Date, required: true }, replacement: String,
+    }, { _id: false }), default: undefined },
     brokerOrderId: String,
     executionTime: { type: String, match: /^\d{12}$/ },
     feesCents: { type: Number, default: 0, validate: Number.isSafeInteger },
@@ -55,7 +61,7 @@ export interface ILedgerImport {
     rowsSha256?: string;
     accountScopeDigest?: string;
     reclassified?: number;
-    review?: { scope: string; keys: string[]; excluded: string[]; prefix?: number };
+    review?: { scope: string; amountThrough?: string; keys: string[]; excluded: string[]; prefix?: number };
     creditReview?: string;
     creditDecisions?: { incoming: string; prior: string; choice: 'same' | 'distinct' }[];
     reviewedAt?: Date;
@@ -71,7 +77,7 @@ const ImportSchema = new Schema<ILedgerImport>({
     rowsSha256: String,
     accountScopeDigest: String,
     reclassified: Number,
-    review: { type: new Schema({ scope: String, keys: [String], excluded: [String], prefix: Number }, { _id: false }), default: undefined },
+    review: { type: new Schema({ scope: String, amountThrough: String, keys: [String], excluded: [String], prefix: Number }, { _id: false }), default: undefined },
     creditReview: String,
     creditDecisions: { type: [{ incoming: String, prior: String, choice: String, _id: false }], default: undefined },
     reviewedAt: Date,

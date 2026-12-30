@@ -64,7 +64,7 @@ function csvProofs(text: string, invalidLines?: Set<number>): Proof[] {
     });
 }
 
-export async function holdRejectedImport(userId: string, account: string, source: Source, text: string, invalidLines?: Set<number>) {
+export async function holdRejectedImport(userId: string, account: string, source: Source, text: string, invalidLines?: Set<number>, amountConflict = false) {
     const csv = source === 'schwab_csv';
     const xml = csv ? null : flexDocument(text);
     if (!csv && !xml && !/<FlexStatement[\s>]/.test(text)) return;
@@ -83,7 +83,8 @@ export async function holdRejectedImport(userId: string, account: string, source
             for (const r of [...fills, ...flows]) excluded.push(digest(csv ? r.sourceRef.replace(/^portfolio:[^:]+:/, '') : r.sourceRef));
         }
         const keys = proof.map(p => p.ref ? 'id:' + digest(p.ref) : p.anonymous ? p.key : 'row:' + p.key);
-        const review = { scope, keys, excluded, ...(!csv && !xml && { prefix: text.length }) };
+        const amountThrough = amountConflict ? proof.map(p => p.day).sort().at(-1) : undefined;
+        const review = { scope, keys, excluded, amountThrough, ...(!csv && !xml && { prefix: text.length }) };
         await ledgerImportModel(db).updateOne({ userId, account, source, fileSha256, state: 'failed', 'review.scope': scope },
             { $setOnInsert: { added: 0, skipped: 0, warnings: [], review } }, { upsert: true });
     });
@@ -104,7 +105,7 @@ export function resolveReviews<T extends Pick<ILedgerImport, 'fileSha256' | 'rev
     })) : flexProofs(flexDocument(text) ?? '');
     for (const hold of holds) {
         const review = hold.review;
-        if (!review || review.scope !== scope) continue;
+        if (!review || review.amountThrough || review.scope !== scope) continue;
         if (review.prefix && (text.length <= review.prefix || digest(text.slice(0, review.prefix)) !== hold.fileSha256)) continue;
         if (!review.keys.length && !review.prefix) continue;
         const required = new Set(review.keys.filter(k => k.startsWith('id:')));

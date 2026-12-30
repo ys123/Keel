@@ -2,6 +2,7 @@ import { ledgerVersion, checkLedgerVersion } from '@/lib/ledger/revision';
 import 'server-only';
 import type { connectToDatabase } from '@/database/mongoose';
 import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
+import { activeTrades, disputedTrades } from './trade-review';
 import { settlementEvidence } from './settlement-evidence';
 import { reconcileAt } from '@/lib/ledger/reconcile-history';
 import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
@@ -13,7 +14,7 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean }> {
     const version = await ledgerVersion(db, userId, account);
     type Totals = { total: number; opening: number; principal: number; income: number };
-    const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
+    const match = { $match: { userId, account, ...activeTrades, effectiveDate: { $lte: today } } };
     const debit = { $lt: ['$amountCents', 0] };
     // Keep debits conservative. Positive amounts cannot fund an order before posting.
     const posted = { $ifNull: ['$postedDate', '$effectiveDate'] };
@@ -43,7 +44,7 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     ]);
     // Standalone MongoDB has no multi-collection transactions. A crashed
     // write stays quarantined until the same export is successfully replayed.
-    const [statement, blocked, shorts, invalidTrade] = await Promise.all([
+    const [statement, blocked, shorts, invalidTrade, disputes] = await Promise.all([
         ledgerStatementModel(db).findOne({ userId, account, asOf: { $lte: today } }).sort({ asOf: -1, createdAt: -1 }).lean(),
         ledgerImportModel(db).exists({ userId, account, state: { $in: ['pending', 'failed'] } }),
         fillModel(db).aggregate([match,
@@ -57,10 +58,12 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
             { action: 'BUY', amountCents: { $gte: 0 } },
             { action: /^TRANSFER\b/i, qty: { $gt: 0 }, price: { $not: { $gt: 0 } } },
         ] }),
+        disputedTrades(db, userId, account),
     ]);
+    if (disputes.length) return { cash: null, unreconciled: true };
     if (blocked || shorts.length || invalidTrade) throw new Error('Unverified ledger');
     if (statement) {
-        const scope = { userId, account, effectiveDate: { $lte: statement.asOf } };
+        const scope = { userId, account, ...activeTrades, effectiveDate: { $lte: statement.asOf } };
         const proj = { _id: 0, effectiveDate: 1, postedDate: 1, amountCents: 1, sourceRef: 1 };
         const [trades, movements, settlement] = await Promise.all([
             fillModel(db).find(scope, { ...proj, symbol: 1, qty: 1 }).lean(),

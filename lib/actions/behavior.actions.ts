@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { visibleEntries } from '@/lib/ledger/visible';
 import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { userPrefModel } from '@/database/models/user-pref.model';
@@ -73,7 +74,7 @@ export async function getRegretPrompt(): Promise<RegretPrompt | null> {
         const userId = await requireUserIdForRead();
         const db = await connectToDatabase();
         const since = new Date(Date.now() - PROMPT_DAYS * 24 * 3600_000).toISOString().slice(0, 10);
-        const fills = await fillModel(db).find({ userId, account: await roleAccount(userId, 'etf'), qty: { $gt: 0 }, reinvestment: { $ne: true }, effectiveDate: { $gte: since } }).sort({ effectiveDate: -1 }).limit(10).lean();
+        const fills = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: await roleAccount(userId, 'etf'), qty: { $gt: 0 }, reinvestment: { $ne: true }, effectiveDate: { $gte: since } }).sort({ effectiveDate: -1 }).limit(10).lean();
         if (!fills.length) return null;
         const answered = new Set((await behaviorEventModel(db).find({ userId, type: 'regret_score', ref: { $in: fills.map((f) => String(f._id)) } }, { ref: 1 }).lean()).map((e) => e.ref));
         const f = fills.find((x) => !answered.has(String(x._id)));
@@ -88,7 +89,7 @@ export async function recordRegret(fillId: string, score: number | null): Promis
     const userId = await requireUserId();
     if (score !== null && !(Number.isInteger(score) && score >= 1 && score <= 5)) return { ok: false };
     const db = await connectToDatabase();
-    const fill = await fillModel(db).findOne({ _id: String(fillId), userId }).lean().catch(() => null);
+    const fill = await fillModel(db).findOne({ _id: String(fillId), userId, $and: [await visibleEntries(userId)] }).lean().catch(() => null);
     if (!fill || fill.reinvestment) return { ok: false };
     try {
         await behaviorEventModel(db).create({ userId, type: 'regret_score', at: new Date(), ref: String(fill._id), date: fill.effectiveDate, score });

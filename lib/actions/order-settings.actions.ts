@@ -4,6 +4,7 @@ import { LedgerChanged, ledgerVersion, checkLedgerVersion, ledgerWrite } from '@
 import { revalidatePath } from 'next/cache';
 import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
+import { activeTrades } from '@/lib/ledger/trade-review';
 import { cashFlowModel, fillModel, ledgerImportModel } from '@/database/models/ledger.model';
 import { importState, type ImportState } from '@/lib/order-guard';
 import { orderSettingsModel } from '@/database/models/order-settings.model';
@@ -139,7 +140,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
             needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source, state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' } }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean() : Promise.resolve(null),
             accountCash(db, userId, account, today, (mode !== 'off' || etf.reinvestmentMode === 'drip') && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
             fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
-                { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
+                { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).where(activeTrades).lean(),
             behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lt: (cyc?.next ?? today) + '~' } },
                 { ref: 1, data: 1, _id: 0 }).lean(),
             etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' ? readDividendCredits(db, userId, account, from, today, etf.reinvestmentMode) : Promise.resolve([]),
@@ -201,13 +202,11 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
         if (boundary?.d1 !== date || !isMerged(boundary, choices)) return { ok: false };
         const prev = boundary.lastCycle;
         const principal = parseCents(settings.month[prev.key]) ?? 0;
-        const [rows, credits] = await Promise.all([
-            fillModel(db).find({ userId, account: etf.id, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: prev.dates[0], $lt: date, $lte: today } }, { effectiveDate: 1, amountCents: 1, reinvestment: 1 }).lean(),
-            etf.reinvestmentMode === 'dca' ? readDividendCredits(db, userId, etf.id, prev.dates[0], today, 'dca') : Promise.resolve([]),
-        ]);
-        const spent = rows.filter(f => !f.reinvestment).reduce((s, f) => s - f.amountCents, 0);
-        const credit = etf.reinvestmentMode === 'dca' && guide.importState.state === 'ok' && guide.cashCents !== null ? dividendCredit({ asOf: today, from: prev.dates[0], buys: [], placed: [], dividendCredits: credits,
-            reinvestments: rows.filter(f => f.reinvestment).map(f => ({ date: f.effectiveDate, spent: -f.amountCents })) }, prev.dates[0], boundary.last) : 0;
+        const activity = guide.activity;
+        if (!activity || activity.from > prev.dates[0]) return { ok: false };
+        const spent = activity.buys.filter(f => f.date >= prev.dates[0] && f.date < date).reduce((s, f) => s + f.spent, 0);
+        const credit = etf.reinvestmentMode === 'dca' && guide.importState.state === 'ok' && guide.cashCents !== null
+            ? dividendCredit(activity, prev.dates[0], boundary.last) : 0;
         if (!Number.isSafeInteger(spent) || !Number.isSafeInteger(credit) || carry > principal + credit - spent) return { ok: false };
     }
     // Legacy rows use the bare date. Keep them readable without mutating

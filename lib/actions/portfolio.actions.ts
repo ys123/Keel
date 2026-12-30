@@ -8,6 +8,7 @@ import { ledgerWrite } from '@/lib/ledger/revision';
 import { isRolloverMode, validReserve, type RolloverMode } from '@/lib/ledger/rollover';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
+import { visibleEntries } from '@/lib/ledger/visible';
 import { connectToDatabase } from '@/database/mongoose';
 import { cashFlowModel, fillModel, ledgerImportModel, ledgerStatementModel } from '@/database/models/ledger.model';
 import { portfolioModel } from '@/database/models/portfolio.model';
@@ -228,9 +229,10 @@ export async function exportPortfolioCsv(id: string): Promise<Result<{ fileName:
     const p = (await getAllPortfolios(userId)).find((x) => x.id === String(id));
     if (!p) return { ok: false, error: 'notFound' };
     const db = await connectToDatabase();
+    const visible = await visibleEntries(userId);
     const [fills, flows, statements] = await Promise.all([
-        fillModel(db).find({ userId, account: p.id }).sort({ effectiveDate: 1 }).lean(),
-        cashFlowModel(db).find({ userId, account: p.id }).sort({ effectiveDate: 1 }).lean(),
+        fillModel(db).find({ userId, ...visible, account: p.id }).sort({ effectiveDate: 1 }).lean(),
+        cashFlowModel(db).find({ userId, ...visible, account: p.id }).sort({ effectiveDate: 1 }).lean(),
         ledgerStatementModel(db).find({ userId, account: p.id }).sort({ asOf: 1 }).lean(),
     ]);
     const head = ['kind', 'postedDate', 'effectiveDate', 'symbol', 'qty', 'price', 'feesCents', 'amountCents', 'type', 'action', 'description', 'source', 'sourceRef', 'note', 'reinvestment', 'executionTime'];

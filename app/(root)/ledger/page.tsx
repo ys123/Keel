@@ -1,7 +1,7 @@
 import ReconcileSummary from '@/components/ledger/ReconcileSummary';
 import { brokerImportHref, entryHref } from '@/lib/profile-tabs';
 import { getLocale, getTimeZone, getTranslations } from 'next-intl/server';
-import ImportReview from '@/components/ledger/ImportReview';
+import ImportReview, { TradeReview } from '@/components/ledger/ImportReview';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import EntryList, { type FillMark } from '@/components/ledger/EntryList';
@@ -250,7 +250,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
             {ledgers.map(v => (
                 <div key={v.account} className="empty:hidden text-sm">
-                    {v.incompleteImport && <p role="alert" className="text-warn">{t('incompleteBatch', { name: v.portfolio.name })}</p>}
+                    {v.tradeReview && <TradeReview key={v.tradeReview.version} account={v.account} name={v.portfolio.name} review={v.tradeReview} />}
+                    {v.incompleteImport && (!v.tradeReview || !!v.reviewItems?.length) && <p role="alert" className="text-warn">{t('incompleteBatch', { name: v.portfolio.name })}</p>}
                     {v.reviewItems?.length && <ImportReview account={v.account} name={v.portfolio.name} items={v.reviewItems} />}
                     {v.estimatedCost?.length && <p role="alert" className="text-warn">{t('estimatedCost', { name: v.portfolio.name, symbols: v.estimatedCost.join(', ') })}</p>}
                     {v.missingBasis?.length && <p role="alert" className="text-warn">{t('missingBasis', { name: v.portfolio.name, symbols: v.missingBasis.join(', ') })}</p>}
