@@ -7,7 +7,7 @@
 //            IEX volume only, not the whole market).
 //   limit L = the order card's rule recomputed from the bars known that morning (lib/order-calc.ts: previous close ×
 //            (1 + markup), the window in force that day; a stock uses its own clamp and the new-listing +3%). Marked
-//            "recomputed": the card itself is never stored.
+//            Used only as an estimate when there is no frozen card.
 //   limit savings = (open − fill) × shares, cents; only for the plan's own buys (the ETF Portfolio) that have a
 //            recomputed limit and filled at or under it (test report BUG-05/06). Any other fill (off-plan, a stock, no
 //            limit to compare, or above the limit, so not filled by the card's limit order) shows "—" and is left out
@@ -16,14 +16,15 @@
 // is a missed buy. Its cost = (price of the next buy of that symbol − that day's L) × planned shares, cents; positive =
 // paid more for having missed. No later buy yet: pending. Net effect = Σ savings − Σ missed cost (pending left out).
 
+import { orderFor, ladderFor, type Order, type ShareMode } from '@/lib/order-calc';
 import { productCents } from '@/lib/ledger/money';
 import { addDays } from '@/lib/nyse-calendar';
 import { sessionReference, capOf, gapsFromBars, markupFromGaps, markupWindowOn, stockMarkup } from '@/lib/order-calc';
 
 export type QualityBar = { date: string; open: number; high: number; low: number; close: number; splitFactor?: number; divCash?: number };
-export type QualityFill = { id: string; account: string; symbol: string; date: string; qty: number; price: number };
+export type QualityFill = { brokerOrderId?: string; executionTime?: string; id: string; account: string; symbol: string; date: string; qty: number; price: number };
 
-export function inPlanBasket(fill: QualityFill, account: string | null, targets: readonly { symbol: string }[] | undefined, fallback: string) {
+export function inPlanBasket(fill: Pick<QualityFill, "symbol" | "account">, account: string | null, targets: readonly { symbol: string }[] | undefined, fallback: string) {
     return fill.account === account && (targets?.length
         ? targets.some(t => t.symbol.toUpperCase() === fill.symbol.toUpperCase())
         : fill.symbol.toUpperCase() === fallback.toUpperCase());
@@ -72,7 +73,10 @@ export function recomputedLimit(bars: readonly QualityBar[], date: string, kind:
     return { L: capOf(P, markup), markup, P };
 }
 
+export type Attribution = 'recorded' | 'estimated' | 'unknown';
 export type QualityRow = Comparison & {
+    basis?: Attribution;
+    recalculated?: number | null;
     id: string;
     account: string;
     symbol: string;
@@ -93,10 +97,15 @@ export type QualityRow = Comparison & {
 const byDate = (bars: readonly QualityBar[]) => new Map(bars.map((b) => [b.date, b]));
 
 /** One row per buy fill, newest first. `kindOf` tells ETFs from stocks; `iex` holds the stored IEX average per fill id. */
-export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonly<Record<string, readonly QualityBar[]>>, iex: ReadonlyMap<string, number | null>, kindOf: (symbol: string) => 'etf' | 'stock', isPlan: (fill: QualityFill) => boolean = () => true): QualityRow[] {
+export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonly<Record<string, readonly QualityBar[]>>, iex: ReadonlyMap<string, number | null>, kindOf: (symbol: string) => 'etf' | 'stock', isPlan: (fill: QualityFill) => boolean = () => true,
+    actual?: (fill: QualityFill) => number | null | undefined): QualityRow[] {
+    // Round the running order total, then attribute only the change in cents to each fill.
+    const amounts = new Map<string, bigint>();
+    const rounded = (x: bigint) => Number((x < BigInt(0) ? -BigInt(1) : BigInt(1)) * (((x < BigInt(0) ? -x : x) + BigInt(500000000000)) / BigInt(1000000000000)));
     const index = new Map<string, Map<string, QualityBar>>();
     return fills
         .filter((f) => f.qty > 0 && f.price > 0)
+        .sort((a,b) => a.id.localeCompare(b.id))
         .map((f) => {
             const bars = barsBySymbol[f.symbol] ?? [];
             let days = index.get(f.symbol);
@@ -104,15 +113,27 @@ export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonl
             const bar = days.get(f.date) ?? null;
             const iexVwap = iex.get(f.id) ?? null;
             const lim = recomputedLimit(bars, f.date, kindOf(f.symbol));
-            const withinLimit = lim ? f.price <= lim.L / 100 : null;
+            const saved = actual?.(f);
+            const limit = saved === undefined ? lim?.L ?? null : saved;
+            const withinLimit = limit ? f.price <= limit / 100 : null;
             const plan = isPlan(f);
+            let savingsCents: number | null = null;
+            if (bar && plan && withinLimit && Number.isFinite(bar.open)) {
+                const group = JSON.stringify([f.account, f.date, f.symbol, f.brokerOrderId ?? '', limit]);
+                const prev = amounts.get(group) ?? BigInt(0);
+                const delta = BigInt(Math.round(bar.open * 1e8)) - BigInt(Math.round(f.price * 1e8));
+                const total = prev + delta * BigInt(Math.round(f.qty * 1e6));
+                amounts.set(group, total);
+                savingsCents = rounded(total) - rounded(prev);
+            }
             return {
                 id: f.id, account: f.account, symbol: f.symbol, date: f.date, qty: f.qty, price: f.price, iexVwap,
                 ...compareFill(f.price, bar, iexVwap),
-                limit: lim?.L ?? null,
+                limit, recalculated: lim?.L ?? null,
+                basis: (!limit ? 'unknown' : saved ? 'recorded' : 'estimated') as Attribution,
                 withinLimit,
                 plan,
-                savingsCents: bar && plan && withinLimit === true ? Math.round((bar.open - f.price) * f.qty * 100) : null,
+                savingsCents,
             };
         })
         .sort((a, b) => b.date.localeCompare(a.date) || a.symbol.localeCompare(b.symbol));
@@ -122,6 +143,7 @@ export function qualityRows(fills: readonly QualityFill[], barsBySymbol: Readonl
 export const missedCostCents = (nextPriceCents: number, limitCents: number, shares: number) => Math.round((nextPriceCents - limitCents) * shares);
 
 export type MissedBuy = {
+    basis?: Attribution;
     date: string;
     symbol: string;
     limit: number | null;          // that day's recomputed L, cents
@@ -132,6 +154,9 @@ export type MissedBuy = {
 };
 
 export type MissedInput = {
+    account?: string;
+    legs?: (date: string) => readonly Order[] | null | undefined;
+    mode?: (date: string) => { shares: ShareMode; ladder: boolean };
     /** Planned buy dates whose week has ended (oldest first) */
     dates: readonly string[];
     /** Last trading day of each date's week */
@@ -147,33 +172,59 @@ export type MissedInput = {
 
 /** Every planned buy date with no buy fill in its week (from that day to the week's last trading day). */
 export function missedBuys(input: MissedInput): MissedBuy[] {
-    const buys = input.fills.filter((f) => f.qty > 0).sort((a, b) => a.date.localeCompare(b.date));
+    const buys = input.fills.filter(f => f.qty > 0 && f.price > 0 && (!input.account || f.account === input.account))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     const out: MissedBuy[] = [];
-    for (const [i, date] of input.dates.entries()) {
-        // Two unmerged cycles can buy in the same week. A fill belongs to only one window.
+    const consumed = new Set<string>();
+    const dates = [...new Set(input.dates)].sort();
+    for (const [i, date] of dates.entries()) {
         const friday = input.weekEnd(date);
-        const following = input.dates[i + 1];
+        const following = dates[i + 1];
         const end = following && following <= friday ? addDays(following, -1) : friday;
-        if (buys.some((f) => f.date >= date && f.date <= end)) continue;
-        const after = buys.find((f) => f.date > end);
-        const symbol = after?.symbol ?? input.plannedSymbol(date);
-        const next = buys.find((f) => f.date > end && f.symbol === symbol) ?? null;
-        const lim = recomputedLimit(input.barsBySymbol[symbol] ?? [], date, 'etf');
-        const amount = lim ? input.plannedAmount(date, lim.L) : null;
-        if (amount === 0) continue; // whole shares: the plan had fewer buys than dates this cycle, and not this one
-        const plannedShares = lim && amount !== null ? Math.floor(amount / lim.L) : null;
+        const symbol = input.plannedSymbol(date);
+        const eligible = buys.filter(f => f.symbol === symbol && f.date >= date);
+        if (eligible.some(f => f.date <= end)) continue;
+
+        const saved = input.legs?.(date);
+        const bars = input.barsBySymbol[symbol] ?? [];
+        const lim = recomputedLimit(bars, date, 'etf');
+        const amount = lim && saved === undefined ? input.plannedAmount(date, lim.L) : null;
+        if (amount === 0) continue;
+        let legs = saved;
+        if (lim && amount && saved === undefined) {
+            const mode = input.mode?.(date) ?? { shares: 'whole', ladder: false };
+            const orders = mode.ladder ? ladderFor(amount, lim.P, mode.shares, lim.markup).legs
+                : [orderFor(amount, lim.P, mode.shares, lim.markup)];
+            legs = orders.every(o => o.ok) ? orders : null;
+        }
+        const qty = (o: Order) => o.mode === 'whole' ? o.n : o.mode === 'frac' ? o.qh / 100 : o.amount / o.L;
+        const plannedShares = legs?.length ? legs.reduce((n, o) => n + qty(o), 0) : null;
+        const cost = legs?.reduce((n, o) => n + qty(o) * o.L, 0);
+        const limit = legs?.length === 1 ? legs[0].L : legs?.length ? null : lim?.L ?? null;
+        const first = eligible[0];
+        const group = eligible.filter(f => f.date === first?.date);
+        const timed = group.length && group.every(f => f.executionTime);
+        const earliest = timed ? group.map(f => f.executionTime!).sort()[0] : null;
+        const candidates = earliest ? group.filter(f => f.executionTime === earliest) : group;
+        const order = candidates[0]?.brokerOrderId;
+        const sameOrder = order && candidates.every(f => f.brokerOrderId === order);
+        const matched = sameOrder ? group.filter(f => f.brokerOrderId === order) : candidates;
+        const ambiguous = !sameOrder && new Set(matched.map(f => f.price)).size > 1;
+        let next: MissedBuy['next'] = null;
         let costCents: number | null = null;
-        if (next && lim && plannedShares !== null) {
-            const units = (input.barsBySymbol[symbol] ?? []).reduce((factor, b) =>
-                b.date > date && b.date <= next.date ? factor * (b.splitFactor ?? 1) : factor, 1);
+        if (first && !ambiguous && !matched.some(f => consumed.has(f.id)) && plannedShares && cost) {
+            const price = matched.reduce((s,f) => s + f.price * f.qty, 0) / matched.reduce((s,f) => s + f.qty, 0);
+            const units = bars.reduce((factor, b) =>
+                b.date > date && b.date <= first.date ? factor * (b.splitFactor ?? 1) : factor, 1);
             if (units > 0 && Number.isFinite(units)) {
-                costCents = productCents(plannedShares, next.price * units) - plannedShares * lim.L;
+                next = { date: first.date, price };
+                costCents = productCents(plannedShares, price * units) - Math.round(cost);
+                for (const f of matched) consumed.add(f.id);
             }
         }
-        out.push({
-            date, symbol, limit: lim?.L ?? null, plannedShares, next: next ? { date: next.date, price: next.price } : null, costCents,
-            status: costCents !== null ? 'done' : !next ? 'pending' : 'unknown',
-        });
+        out.push({ date, symbol, limit, plannedShares, next, costCents,
+            ...(input.legs && { basis: saved ? 'recorded' : plannedShares ? 'estimated' : 'unknown' }),
+            status: costCents !== null ? 'done' : !first && plannedShares ? 'pending' : 'unknown' });
     }
     return out;
 }

@@ -20,6 +20,7 @@ import { orderBudget } from '@/lib/order-budget';
 import { brokerImportHref } from '@/lib/profile-tabs';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
+import { captureDecision } from '@/lib/actions/order-decision.actions';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
 import { displayDay, timeZoneLabel } from '@/lib/display-time';
 import { DEFAULT_ORDER_SETTINGS, marketOpenAt, SYMBOL_RE, type OrderSettings } from '@/lib/order-settings';
@@ -366,10 +367,24 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
             hint={next ? t('calNext', { date: fmt(next), amount: me && C > 0 ? usd(C) : '—' }) : undefined} />
     ) : null;
 
+    const recordCard = async () => {
+        if (!guide?.account || guide.ledgerVersion === undefined || !usable || !next || gate || !lines.length) return null;
+        if (dirty.current) await new Promise(resolve => setTimeout(resolve, SAVE_DELAY_MS + 20));
+        await saves.current;
+        const ref = dirty.current || revision.current < 0 ? null : await captureDecision({
+            account: guide.account, version: guide.ledgerVersion, date: next, symbol: sym,
+            reference: P, amount: C, verified, lines,
+        }).catch(() => null);
+        if (!ref) { toast.error(t('saveFailed')); loadGuide(); }
+        return ref;
+    };
+    const beforeCopy = async () => !!(await recordCard());
     const placeOrder = async () => {
         if (!guide?.buyDate || !usable) return;
         const carry = guide.buyDate === next ? Math.min(budget?.carry ?? 0, reserved) : 0;
-        const res = await markOrderPlaced(guide.buyDate, sym, { carry, ladder: isLadder }).catch(() => ({ ok: false }));
+        const decisionRef = guide.buyDate === next ? await recordCard() : undefined;
+        if (decisionRef === null) return;
+        const res = await markOrderPlaced(guide.buyDate, sym, { carry, ladder: isLadder, decisionRef }).catch(() => ({ ok: false }));
         if (res.ok) { toast.success(t('stepPlacedSaved')); loadGuide(); } else toast.error(t('saveFailed'));
     };
     const choose = async (c: Choice) => {
@@ -412,7 +427,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         const qty = o.mode === 'amt' ? (o.amount / 100).toFixed(2) : o.mode === 'frac' ? (o.qh / 100).toFixed(2) : String(o.n);
         const pct = ((o.L / P - 1) * 100).toFixed(2);
         const field = (label: string, value: string, big = false) => copy
-            ? <CopyField label={label} value={value} big={big} />
+            ? <CopyField beforeCopy={beforeCopy} label={label} value={value} big={big} />
             : <div className="flex flex-col gap-0.5 rounded-md border border-down/40 px-2.5 py-1.5"><span className="text-[11px] text-faint">{label}</span><span className={cn('num', big ? 'text-[18px]' : 'text-[15px]')}>{value}</span></div>;
         return (
             <div key={i} className={cn('card flex flex-col gap-2.5 p-3.5', !copy && 'border-down/60')}>
@@ -585,7 +600,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <>
                             {orders.map((o, i) => orderBox(o, i, { ladder: isLadder, gate, amountC: C }))}
                             {lines.length > 1 && !gate && (
-                                <button type="button" className="btn btn-ghost self-start" onClick={() => navigator.clipboard.writeText(lines.join('\n')).then(() => toast.success(t('copiedAll')))}>
+                                <button type="button" className="btn btn-ghost self-start" onClick={async () => await beforeCopy() && navigator.clipboard.writeText(lines.join('\n')).then(() => toast.success(t('copiedAll'))).catch(() => toast.error(t('copyFailed')))}>
                                     {t('copyAll', { count: lines.length })}
                                 </button>
                             )}

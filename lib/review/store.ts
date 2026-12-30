@@ -1,3 +1,5 @@
+import { execution, type Execution } from '@/lib/review/execution';
+import { decisionHistory, executionReceipts } from '@/lib/order-decision';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { cache } from 'react';
@@ -20,7 +22,7 @@ import { getTiingoCredentials } from '@/lib/secrets/api-keys';
 import { lastTradingDayOfWeek } from '@/lib/shadow/simulate';
 import { MARKUP_HISTORY_DAYS, monthlyPlan } from '@/lib/order-calc';
 import { buyDates } from '@/lib/nyse-calendar';
-import { inPlanBasket, missedBuys, qualityByCycle, qualityRows, vwapFromIntraday, type CycleQuality, type MissedBuy, type QualityBar, type QualityFill, type QualityRow, type QualitySummary } from '@/lib/review/fill-quality';
+import { recomputedLimit, inPlanBasket, missedBuys, qualityByCycle, qualityRows, vwapFromIntraday, type CycleQuality, type MissedBuy, type QualityBar, type QualityFill, type QualityRow, type QualitySummary } from '@/lib/review/fill-quality';
 import { cashEntries, cycleOf, cycleTotals, cycleTotalsByWindow, idleCash, idleTotals, reviewCycles, type CycleBar, type CycleFill, type CycleRow, type CycleTotals, type IdleRow, type WindowTotals, type IdleTotals } from '@/lib/review/cycle';
 import { buildSeries, type SeriesBar } from '@/lib/chart/series';
 import { readWithholding } from '@/lib/chart/store';
@@ -80,6 +82,12 @@ export async function getCycleReview(): Promise<CycleReview> {
     const bars = await readStoredBars(symbols, addDays(from, -40));
     const etf = await portfolioByRole(userId, 'etf');
     const rows = reviewCycles(fills, bars, schedule, today, etf?.id ?? null);
+    const history = await readPolicyVersions(userId);
+    for (const r of rows) {
+        const start = policyAt(history, new Date(r.d1 + 'T12:00:00Z')).current;
+        const end = policyAt(history, new Date(r.next + 'T00:00:00Z')).current;
+        r.eligible = start?.version === end?.version && inPlanBasket(r, etf?.id ?? null, start?.settings.etfTargets, start?.settings.symbol ?? 'QQQI');
+    }
 
     let touch21: CycleReview['touch21'] = null;
     for (const s of [...new Set([...(rows[0] ? [rows[0].symbol] : []), REFERENCE_SYMBOL])]) {
@@ -156,9 +164,9 @@ export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEnt
     ];
 });
 
-/** Close on or before a date, from bars sorted oldest first. */
+/** Annual review already chooses the last trading session. Never silently substitute an older quote. */
 export function closeLookup(bars: Readonly<Record<string, readonly CycleBar[]>>): CloseLookup {
-    return (symbol, date) => {
+    const lookup: CloseLookup = (symbol, date) => {
         const list = bars[symbol];
         if (!list?.length) return null;
         let lo = 0;
@@ -169,8 +177,12 @@ export function closeLookup(bars: Readonly<Record<string, readonly CycleBar[]>>)
             if (list[mid].date <= date) lo = mid;
             else hi = mid - 1;
         }
-        return list[lo].close;
+        return list[lo].date === date ? list[lo].close : null;
     };
+    lookup.splits = Object.entries(bars).flatMap(([symbol, rows]) => rows
+        .filter(b => b.splitFactor != null && b.splitFactor !== 1)
+        .map(b => ({ symbol, date: b.date, factor: b.splitFactor! })));
+    return lookup;
 }
 
 /** /performance → "Each year" (R37). */
@@ -192,6 +204,7 @@ export async function getAnnualReview(): Promise<AnnualReview> {
 // ---- R56: fill quality ----
 
 export type FillQualityView = {
+    executions?: Execution[];
     rows: QualityRow[];
     missed: MissedBuy[];
     cycles: CycleQuality[];
@@ -256,42 +269,47 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const userId = await requireUserIdForRead();
     const db = await connectToDatabase();
     const [raw, schedule, settings, versions, creds] = await Promise.all([
-        fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, amountCents: { $lt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
+        fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, amountCents: { $lt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1, brokerOrderId: 1, executionTime: 1 }).lean(),
         readPlanSchedule(userId),
         readOrderSettings(userId),
         readPolicyVersions(userId).catch(() => []),
         getTiingoCredentials().catch(() => ({ key: null, plan: 'starter' as const })),
     ]);
     const today = nowInNewYork().date;
-    const fills: QualityFill[] = raw.map((f) => ({ id: String(f._id), account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, price: f.price }));
+    const fills: QualityFill[] = raw.map((f) => ({ id: String(f._id), brokerOrderId: f.brokerOrderId, executionTime: f.executionTime, account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, price: f.price }));
     // R60: the plan's buys are the ETF Portfolio's (Schwab before)
     const etfId = (await portfolioByRole(userId, 'etf'))?.id ?? null;
     const schwab = fills.filter((f) => f.account === etfId);
     const baskets = new Set(versions.flatMap((v) => v.settings.etfTargets.map((x) => x.symbol.toUpperCase())));
+    const decisions = await decisionHistory(userId, etfId);
+    const receipts = etfId && decisions.size ? await executionReceipts(userId,etfId,new Set(schwab.map(f=>f.id))) : [];
+    const executions = [...decisions.values()].flatMap(d => d?.placed ? d.legs.map((leg,i) => execution(d,leg,i,receipts)) : []);
+    const linked = new Map(receipts.filter(r=>r.fillId && r.qty).map(r=>[r.fillId,r]));
+    const ruleAt = (date: string) => policyAt(versions, new Date(date + 'T12:00:00Z')).current?.settings;
     const plannedSymbol = (date: string) => {
-        const s = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings;
-        return (s?.etfTargets[0]?.symbol ?? settings.sym ?? 'QQQI').toUpperCase();
+        if (decisions.has(date)) return decisions.get(date)?.symbol ?? '';
+        const s = ruleAt(date);
+        const targets = s?.etfTargets.filter(t => t.weight > 0) ?? [];
+        if (targets.length > 1) return '';
+        // Legacy plans began with a single default symbol. Never infer one from a future fill or today's selection.
+        return (targets[0]?.symbol ?? s?.symbol ?? 'QQQI').toUpperCase();
     };
 
     // Planned buy dates from the first Schwab buy's cycle, whose week has ended
     const firstBuy = schwab.reduce((m, f) => (f.date < m ? f.date : m), '9999-12-31');
     const done = lastCompleteSession();
-    const fromCycle = firstBuy < '9999' ? cycleOf(firstBuy, schedule).d1 : '9999-12-31';
+    const first = [...decisions.keys()].reduce((a,b) => a < b ? a : b, firstBuy);
+    const fromCycle = first < '9999' ? cycleOf(first, schedule).d1 : '9999-12-31';
     const choices = await readBoundaryChoices(userId);
     const weekEnd = (d: string) => lastTradingDayOfWeek(d, schedule.closed);
-    const plannedDates = planBuyDates(today, schedule).filter(d => d >= fromCycle && weekEnd(d) <= done &&
+    const candidates = [...new Set([...planBuyDates(today, schedule), ...decisions.keys()])].sort().filter(d => d >= fromCycle && weekEnd(d) <= done &&
         !(choices[d] === 'merge' && boundaryOf(d, schedule.closed, schedule.funding)?.last === d));
 
-    const symbols = [...new Set([...fills.map((f) => f.symbol), ...plannedDates.map(plannedSymbol)])];
-    const earliest = [firstBuy, ...fills.map((f) => f.date)].reduce((m, d) => (d < m ? d : m), today);
+    const symbols = [...new Set([...fills.map((f) => f.symbol), ...candidates.map(plannedSymbol).filter(Boolean)])];
+    const earliest = [first, ...fills.map((f) => f.date)].reduce((m, d) => (d < m ? d : m), today);
     const bars = await readQualityBars(symbols, addDays(earliest, -MARKUP_HISTORY_DAYS));
     const iex = await iexAverages(userId, fills, fetchIex && creds.plan === 'power' && !!creds.key, today);
 
-    const plannedFill = (f: QualityFill) => {
-        const targets = policyAt(versions, new Date(f.date + 'T12:00:00Z')).current?.settings.etfTargets;
-        return inPlanBasket(f, etfId, targets, plannedSymbol(f.date));
-    };
-    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), plannedFill);
     const plannedAmount = (date: string, limitCents: number) => {
         const c = cycleOf(date, schedule);
         const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
@@ -300,7 +318,45 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
             schedule.closed, schedule.funding, choices);
         return projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
     };
-    const missed = missedBuys({ dates: plannedDates, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount });
+    const plannedDates = candidates.filter(d => {
+        if (decisions.has(d)) return true;
+        const limit = recomputedLimit(bars[plannedSymbol(d)] ?? [], d, 'etf');
+        return !limit || plannedAmount(d, limit.L) !== 0;
+    });
+    const plannedFill = (f: QualityFill) => {
+        if (f.account !== etfId) return false;
+        if (linked.has(f.id)) return true;
+        if (decisions.has(f.date)) return decisions.get(f.date)?.symbol === f.symbol;
+        const targets = ruleAt(f.date)?.etfTargets;
+        return inPlanBasket(f, etfId, targets, plannedSymbol(f.date));
+    };
+    const recordedLimit = (f: QualityFill) => {
+        const receipt = linked.get(f.id);
+        if (receipt) {
+            const leg = executions.find(e => e.ref === receipt.ref && e.leg === receipt.leg);
+            return leg && leg.status !== 'unknown' ? Math.round(leg.price * 100) : null;
+        }
+        if (f.account !== etfId) return undefined;
+        if (!decisions.has(f.date)) {
+            if (!plannedDates.includes(f.date) && weekEnd(f.date) <= done) return null;
+            const policy = ruleAt(f.date);
+            if ((policy?.etfTargets.length ?? 0) > 1 || policy?.orderType === 'ladder') return null;
+            return undefined;
+        }
+        const d = decisions.get(f.date);
+        if (!d || d.symbol !== f.symbol || d.legs.length !== 1 || d.placed) return null;
+        const leg = d.legs[0];
+        const buys = schwab.filter(r => r.date === f.date && r.symbol === f.symbol);
+        const qty = Math.round(buys.reduce((sum,r) => sum + r.qty, 0) * 1e6) / 1e6;
+        if (leg.mode === 'amt' ? buys.reduce((s,b) => s + b.qty * b.price * 100, 0) > leg.amount + .5 :
+            qty > (leg.mode === 'frac' ? leg.qh / 100 : leg.n)) return null;
+        return leg.L;
+    };
+    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some(f => f.symbol === s) ? 'etf' : 'stock'), plannedFill, recordedLimit);
+    const missed = missedBuys({ dates: plannedDates, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount,
+        legs: d => decisions.has(d) ? decisions.get(d)?.legs ?? null : undefined,
+        mode: d => ({ shares: ruleAt(d)?.shares ?? 'whole', ladder: ruleAt(d)?.orderType === 'ladder' }),
+    });
     const keyOf = new Map<string, string>();
     const cycleKey = (d: string) => {
         let k = keyOf.get(d);
@@ -308,5 +364,5 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         return k;
     };
     const { cycles, total } = qualityByCycle(rows, missed, plannedDates, cycleKey);
-    return { rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
+    return { executions, rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
 });

@@ -27,14 +27,18 @@ export type AnnualEntry = {
 };
 
 /** Close of `symbol` on `date` or the latest session before it; null when unknown. */
-export type CloseLookup = (symbol: string, date: string) => number | null;
+export type CloseLookup = ((symbol: string, date: string) => number | null) & {
+    splits?: { symbol: string; date: string; factor: number }[];
+};
+export type ValuationIssue = 'unverifiedSplit' | 'missingPrice' | 'missingTransfer' | 'noUniqueRate';
 
 // R60: one column per Portfolio (its id) and 'all'; archived Portfolios are left out by the caller
 export type Scope = LedgerAccount | 'all';
 
-export type Period = { from: string | null; to: string; xirr: number | null; flows: number; startCents: number | null; endCents: number | null };
+export type Period = { issue?: ValuationIssue; from: string | null; to: string; xirr: number | null; flows: number; startCents: number | null; endCents: number | null };
 
 export type AnnualRow = {
+    issues?: Record<Scope, ValuationIssue | undefined>;
     year: number;
     ytd: boolean;                       // this year so far (annualised)
     xirr: Record<Scope, number | null>;
@@ -62,8 +66,27 @@ export function lastSessionOnOrBefore(date: string, closed: ReadonlySet<string> 
 const inScope = (e: AnnualEntry, s: Scope) => s === 'all' || e.account === s;
 const isDeposit = (e: AnnualEntry) => e.kind === 'cash_flow' && e.type === 'deposit';
 
+function missingSplit(entries: readonly AnnualEntry[], date: string, close: CloseLookup) {
+    return close.splits?.some(s => {
+        if (s.date > date) return false;
+        const units = new Map<string, number>(), adjustments = new Map<string, number>();
+        for (const e of entries) {
+            if (e.kind !== 'fill' || e.symbol !== s.symbol || !e.qty) continue;
+            if (e.date < s.date) units.set(e.account, (units.get(e.account) ?? 0) + e.qty);
+            if (e.date === s.date && /^(CA\b|(?:reverse )?(?:stock )?split)/i.test(e.action ?? '') && !e.amountCents)
+                adjustments.set(e.account, (adjustments.get(e.account) ?? 0) + e.qty);
+        }
+        for (const [account, before] of units) {
+            if (roundQty(before) && (!(s.factor > 0) || !Number.isFinite(s.factor) ||
+                roundQty(before * (s.factor - 1)) !== roundQty(adjustments.get(account) ?? 0))) return true;
+        }
+        return false;
+    }) ?? false;
+}
+
 /** Shares × close + cash at the end of `date`; null when a held symbol has no price. */
 export function valueAt(entries: readonly AnnualEntry[], date: string, close: CloseLookup): number | null {
+    if (missingSplit(entries, date, close)) return null;
     let cash = 0;
     const qty = new Map<string, number>();
     for (const e of entries) {
@@ -100,7 +123,11 @@ function period(entries: readonly AnnualEntry[], from: string | null, to: string
     const flows = periodFlows(entries, from, to, startCents, endCents);
     const missing = endCents === null || (from !== null && startCents === null) ||
         entries.some(e => (from === null || e.date > from) && e.date <= to && transferValue(e) === null);
-    return { from, to, xirr: missing ? null : xirr(flows), flows: flows.length, startCents, endCents };
+    const rate = missing ? null : xirr(flows);
+    const issue: ValuationIssue | undefined = rate !== null ? undefined :
+        missingSplit(entries,to,close) ? 'unverifiedSplit' :
+        endCents === null || (from && startCents === null) ? 'missingPrice' : missing ? 'missingTransfer' : 'noUniqueRate';
+    return { from, to, xirr: rate, ...(issue && { issue }), flows: flows.length, startCents, endCents };
 }
 
 export function annualReview(input: {
@@ -129,16 +156,19 @@ export function annualReview(input: {
         const ytd = y === lastYear;
         const to = ytd ? valuationDate : lastSessionOnOrBefore(`${y}-12-31`, closed);
         const prevEnd = lastSessionOnOrBefore(`${y - 1}-12-31`, closed);
+        const issues: Record<Scope, ValuationIssue | undefined> = {};
         const xirrBy = {} as Record<Scope, number | null>;
         for (const s of SCOPES) {
             const mine = entries.filter((e) => inScope(e, s));
             if (!mine.length || mine[0].date > to) { xirrBy[s] = null; continue; }
             const opened = Number(mine[0].date.slice(0, 4)) === y;
-            xirrBy[s] = period(mine, opened ? null : prevEnd, to, input.close).xirr;
+            const result = period(mine, opened ? null : prevEnd, to, input.close);
+            xirrBy[s] = result.xirr;
+            if (result.issue) issues[s] = result.issue;
         }
         const inYear = entries.filter((e) => e.date.slice(0, 4) === String(y));
         years.push({
-            year: y, ytd, xirr: xirrBy,
+            year: y, ytd, xirr: xirrBy, issues,
             depositsCents: inYear.reduce((s, e) => s + (isDeposit(e) ? e.amountCents : transferValue(e) ?? 0), 0),
             endValueCents: valueAt(entries, to, input.close),
             ...distributionsOf(inYear),

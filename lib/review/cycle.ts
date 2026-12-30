@@ -24,6 +24,7 @@ export type CycleBar = { date: string; open: number; close: number; splitFactor?
 export type CycleStatus = 'done' | 'running' | 'incomplete';
 
 export type CycleRow = {
+    eligible?: boolean;
     key: string;          // 'YYYY-MM'
     d1: string;
     next: string;         // the next cycle's d1 (exclusive end)
@@ -80,7 +81,7 @@ export function cycleTradingDays(c: Pick<CycleBounds, 'd1' | 'next'>, closed: Re
 
 /** B = n / Σ(1/P_i). */
 export const dailyAverage = (closes: readonly number[]): number | null =>
-    closes.length && closes.every((p) => p > 0) ? closes.length / closes.reduce((s, p) => s + 1 / p, 0) : null;
+    closes.length && closes.every((p) => p > 0) ? (closes.every(p => p === closes[0]) ? closes[0] : closes.length / closes.reduce((s, p) => s + 1 / p, 0)) : null;
 
 /** Split factor taking a price on `date` to the basis of the cycle's last day: the product of the splits after it. */
 function splitFactorAfter(date: string, bars: readonly CycleBar[]): number {
@@ -106,14 +107,16 @@ export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: s
     let gross = 0;
     let fees = 0;
     for (const f of buys) {
-        qty += f.qty * splitFactorAfter(f.date, inCycle);
+        qty += Math.round(f.qty * 1e6) * splitFactorAfter(f.date, inCycle);
         gross += grossCents(f);
         fees += Math.abs(f.feesCents);
     }
+    const microshares = Math.round(qty);
+    qty = microshares / 1e6;
     const base: CycleRow = {
         key: c.key, d1: c.d1, next: c.next, account, symbol, status: 'done', buys: buys.length,
         offPlan: planned ? buys.filter((f) => !planned.has(f.date)).length : 0,
-        qty, feesCents: fees, avgA: qty > 0 ? gross / 100 / qty : null, avgB: null, p1: null, tradingDays: days.length,
+        qty, feesCents: fees, avgA: qty > 0 ? gross * 10000 / microshares : null, avgB: null, p1: null, tradingDays: days.length,
         timingUsd: null, splitVsLumpUsd: null, markupWindow: cycleMarkupWindow(c), onPlan,
     };
     if (today < c.next) return { ...base, status: 'running' };

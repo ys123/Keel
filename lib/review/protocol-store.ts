@@ -4,7 +4,7 @@ import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
 import type { BehaviorReview } from '@/lib/behavior-review';
 import { readWithholding } from '@/lib/chart/store';
-import { nowInNewYork } from '@/lib/nyse-calendar';
+import { FIRST_CYCLE, nowInNewYork } from '@/lib/nyse-calendar';
 import type { AnnualReview } from '@/lib/review/annual';
 import { evaluateProtocol, PROTOCOL, PROTOCOL_VERSION, protocolKey, REVIEW_DATE, type ProtocolConstants, type ProtocolQuestion } from '@/lib/review/protocol';
 import type { CycleReview, FillQualityView } from '@/lib/review/store';
@@ -59,7 +59,24 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
     const [versions, setting] = await Promise.all([syncProtocolSnapshot(userId), readWithholding(userId)]);
 
     // Questions 1 and 2 are about the plan's weekly buys, in the ETF Portfolio; other accounts' series are not the plan's cycles
-    const done = (input.cycles?.rows ?? []).filter((r) => r.onPlan && r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0);
+    const groups = new Map<string, CycleReview['rows']>();
+    for (const row of input.cycles?.rows ?? []) {
+        if (!row.onPlan || row.key < FIRST_CYCLE || !row.buys) continue;
+        const key = row.account + ':' + row.key;
+        const list = groups.get(key) ?? [];
+        list.push(row);
+        groups.set(key, list);
+    }
+    const done = [...groups.values()].filter(group => group.every(r => r.status === 'done' && r.markupWindow !== null &&
+        r.avgA && r.avgA > 0 && r.avgB && r.avgB > 0 && r.p1 && r.p1 > 0 && r.qty > 0 && r.eligible !== false))
+        .map(group => {
+            const total = (key: 'avgA' | 'avgB' | 'p1') => group.reduce((sum, r) => sum + r[key]! * r.qty, 0);
+            return { avgA: total('avgA'), avgB: total('avgB'), p1: total('p1'),
+                offPlan: group.reduce((sum, r) => sum + r.offPlan, 0) };
+        });
+    const counted = input.quality?.cycles.filter(c => c.key >= FIRST_CYCLE && c.counted > 0 &&
+        !input.quality?.rows.some(r => r.plan && r.basis === 'unknown' && input.quality?.cycleOf[r.date] === c.key) &&
+        !input.quality?.missed.some(m => input.quality?.cycleOf[m.date] === c.key && m.status === 'unknown')) ?? [];
     const years = input.annual?.years ?? [];
     const gross = years.reduce((s, y) => s + y.distributionsGrossCents, 0);
     const withheld = years.reduce((s, y) => s + y.withheldCents, 0);
@@ -73,16 +90,16 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
         today: nowInNewYork().date,
         timingPct: done.map((r) => ((r.avgA! - r.avgB!) / r.avgB!) * 100),
         splitVsLumpPct: done.map((r) => ((r.p1! - r.avgA!) / r.avgA!) * 100),
-        series: new Set(done.map((r) => `${r.account}:${r.symbol}`)).size,
+        series: 1,
         offPlanFills: done.reduce((s, r) => s + r.offPlan, 0),
         regretMean: scores ? scored.reduce((s, b) => s + (b.regretMean ?? 0) * b.regretCount, 0) / scores : null,
         focus: { on: side(summary?.on), off: side(summary?.off) },
         withholding: { actual: gross > 0 ? withheld / gross : null, setting },
         idle: { waitDays: input.cycles?.idleTotals.waitDays ?? null },
         // Only cycles with something counted (a plan buy within its limit, or a settled missed buy) are the sample (BUG-05)
-        limitNet: input.quality && input.quality.total.counted > 0 ? {
-            netCents: input.quality.total.netCents, savingsCents: input.quality.total.savingsCents, missedCents: input.quality.total.missedCents,
-            pending: input.quality.total.pending, cycles: input.quality.cycles.filter((c) => c.counted > 0).length,
+        limitNet: input.quality && counted.length > 0 ? {
+            netCents: counted.reduce((s,c) => s + c.netCents, 0), savingsCents: counted.reduce((s,c) => s + c.savingsCents, 0), missedCents: counted.reduce((s,c) => s + c.missedCents, 0),
+            pending: counted.reduce((s,c) => s + c.pending, 0), cycles: counted.length,
         } : null,
     });
     return { reviewDate: REVIEW_DATE, version: versions.at(-1)?.version ?? PROTOCOL_VERSION, questions, versions };

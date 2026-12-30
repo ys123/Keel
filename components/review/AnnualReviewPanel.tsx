@@ -1,7 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
-import type { AnnualReview, Scope } from '@/lib/review/annual';
+import type { AnnualReview, Scope, ValuationIssue } from '@/lib/review/annual';
 
 const pct = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(2)}%`);
 const money = (c: number | null) => (c === null ? '—' : `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -13,6 +13,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
     // R60: a column per Portfolio, by its name, and all together
     const scopes: Scope[] = review?.scopes ?? ['all'];
     const label = (s: Scope) => (s === 'all' ? t('scopes.all') : review?.names?.[s] ?? s);
+    const unavailable = (reason?: ValuationIssue) => reason && <small className="block text-faint">{t(reason)}</small>;
     const years = review?.years ?? [];
     return (
         <Panel id="annual-review-panel" title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText><TipText>{t('yearReinvestedHelp')}</TipText></>} guide="xirr">
@@ -34,7 +35,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
                             </tr>
                             <tr className="border-t border-line font-semibold" data-since-open>
                                 <td className="px-3.5 py-2">{t('sinceOpen')}</td>
-                                {scopes.map((s) => <td key={s} className="px-3.5 py-2 text-end">{pct(review?.sinceOpen[s]?.xirr)}</td>)}
+                                {scopes.map((s) => <td key={s} className="px-3.5 py-2 text-end">{pct(review?.sinceOpen[s]?.xirr)}{unavailable(review?.sinceOpen[s]?.issue)}</td>)}
                                 <td className="px-3.5 py-2" colSpan={8} />
                             </tr>
                         </thead>
@@ -42,7 +43,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
                             {years.map((y) => (
                                 <tr key={y.year} className="border-t border-line align-top" data-year={y.year}>
                                     <td className="px-3.5 py-2">{y.year}{y.ytd && <div className="text-[11.5px] text-faint">{t('ytd')}</div>}</td>
-                                    {scopes.map((s) => <td key={s} className="px-3.5 py-2 text-end">{pct(y.xirr[s])}</td>)}
+                                    {scopes.map((s) => <td key={s} className="px-3.5 py-2 text-end">{pct(y.xirr[s])}{unavailable(y.issues?.[s])}</td>)}
                                     <td className="px-3.5 py-2 text-end">{money(y.depositsCents)}</td>
                                     <td className="px-3.5 py-2 text-end">{money(y.endValueCents)}</td>
                                     <td className="px-3.5 py-2 text-end" data-dist-gross>{money(y.distributionsGrossCents)}</td>
