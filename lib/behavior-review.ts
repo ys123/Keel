@@ -14,20 +14,24 @@ import { sessionMode, watchWeeks, type WatchWeek } from '@/lib/watch';
 import { roleAccount } from '@/lib/portfolio';
 
 export type WatchNote = { id: string; at: string; symbol: string; time: string; text: string; view: string | null };
-export type BehaviorReview = { blocks: Block[]; summary: ReturnType<typeof summarize>; since: number | null; watch: WatchWeek[]; notes: WatchNote[] };
+export type BehaviorReview = {
+    exposure?: { hidden: number; visible: number; unknown: number };
+    unmatched?: {date:string;symbol:string;qty:number}[];
+    blocks: Block[]; summary: ReturnType<typeof summarize>; since: number | null; watch: WatchWeek[]; notes: WatchNote[] };
 export const MAX_NOTES_SHOWN = 50;
 
 // A fill's time for the blocks: its trade date at the 16:00 New York close (21:00 UTC, near enough in summer too)
 const closeOf = (date: string) => Date.parse(`${date}T21:00:00Z`);
 
 /** Brings off_plan_fill events up to date with the ledger (the review page, and /market's recovery rule, R30). */
-export async function syncOffPlanFills(userId: string): Promise<void> {
+export async function syncOffPlanFills(userId: string) {
     const db = await connectToDatabase();
     const Events = behaviorEventModel(db);
 
     // The plan buys ETFs in the ETF Portfolio (R60; Schwab before); other accounts' trades are never off-plan fills of
     // this plan (R10)
-    const fills = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: await roleAccount(userId, 'etf'), effectiveDate: { $lte: nowInNewYork().date }, amountCents: { $ne: 0 } }, { effectiveDate: 1, symbol: 1, qty: 1, reinvestment: 1 }).lean();
+    const account = await roleAccount(userId, 'etf');
+    const fills = await fillModel(db).find({ userId, ...await visibleEntries(userId), account, effectiveDate: { $lte: nowInNewYork().date }, amountCents: { $ne: 0 } }, { effectiveDate: 1, symbol: 1, qty: 1, reinvestment: 1 }).lean();
     const dates = planBuyDates(nowInNewYork().date, await readPlanSchedule(userId));
     const versions = await readPolicyVersions(userId).catch(() => []);
     // Correct earlier off-plan flags for fills that a later Flex report has explicitly tagged as DRIP.
@@ -44,12 +48,13 @@ export async function syncOffPlanFills(userId: string): Promise<void> {
             },
         })), { ordered: false });
     }
+    return { fills, account, off };
 }
 
 // Brings off_plan_fill events up to date with the ledger, then builds the four-week blocks for the review page.
 export async function getBehaviorReview(): Promise<BehaviorReview> {
     const userId = await requireUserIdForRead();
-    await syncOffPlanFills(userId);
+    const { fills,account,off } = await syncOffPlanFills(userId);
     const db = await connectToDatabase();
     const Events = behaviorEventModel(db);
     const versions = await readPolicyVersions(userId).catch(() => []);
@@ -62,7 +67,16 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
         .filter((r) => r.type === 'page_view' || r.type === 'off_plan_fill' || r.type === 'regret_score')
         .map((r) => ({ at: new Date(r.at).getTime(), type: r.type as BlockEvent['type'], score: r.score ?? null }));
     // The trial starts with the first page view or focus switch; older off-plan fills are history, not the trial
-    const starts = [...rows.filter((r) => r.type === 'page_view' || r.type === 'rule_change').map((r) => new Date(r.at).getTime())];
+    const pages = rows.filter(r => r.type === 'page_view');
+    const starts = [...pages.map(r => new Date(r.at).getTime()),...toggles.map(t => t.at)];
+    const hidden = pages.filter(p=>p.data?.marketHidden === true).length;
+    const visible = pages.filter(p=>p.data?.marketHidden === false).length;
+    const exposure = {hidden,visible,unknown:pages.length-hidden-visible};
+    const linked = new Set(rows.filter(r=>String(r.type) === 'order_receipt' && r.data?.account === account &&
+        r.data?.status === 'fill').map(r=>r.data?.fillId));
+    const outside = new Set(off.map(f=>String(f._id)));
+    const unmatched = fills.filter(f=>f.qty > 0 && !f.reinvestment && !linked.has(String(f._id)) && !outside.has(String(f._id)))
+        .map(f=>({date:f.effectiveDate,symbol:f.symbol,qty:f.qty})).sort((a,b)=>b.date.localeCompare(a.date));
     const since = starts.length ? Math.min(...starts) : null;
     const blocks = since === null ? [] : blocksOf(events, toggles, since, Date.now());
     // R30: watching per week, beside off-plan fills and policy changes
@@ -79,5 +93,5 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
         const d = (r.data ?? {}) as { symbol?: unknown; time?: unknown; text?: unknown; view?: unknown };
         return { id: String(r.ref ?? ''), at: new Date(r.at).toISOString(), symbol: String(d.symbol ?? ''), time: String(d.time ?? ''), text: String(d.text ?? ''), view: parseView(d.view) };
     });
-    return { blocks, summary: summarize(blocks), since, watch, notes };
+    return { exposure,unmatched,blocks, summary: summarize(blocks), since, watch, notes };
 }

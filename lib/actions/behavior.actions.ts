@@ -39,7 +39,10 @@ export async function recordPageView(path: string): Promise<void> {
         if (!PATH.test(clean)) return;
         if (isRepeat(userId, clean)) return;
         const db = await connectToDatabase();
-        await behaviorEventModel(db).create({ userId, type: 'page_view', at: new Date(), path: clean });
+        const pref = await userPrefModel(db).findOne({ userId }, {focusMode:1,focusHidesMarket:1}).lean();
+        const focusMode = pref?.focusMode === true;
+        await behaviorEventModel(db).create({ userId, type: 'page_view', at: new Date(), path: clean,
+            data: { focusMode, marketHidden: focusMode && pref?.focusHidesMarket === true } });
     } catch { /* never break a page over a counter */ }
 }
 
@@ -58,7 +61,9 @@ export async function setFocusMode(on: boolean): Promise<{ ok: boolean }> {
     const userId = await requireUserId();
     const value = on === true;
     const db = await connectToDatabase();
-    await userPrefModel(db).updateOne({ userId }, { $set: { focusMode: value } }, { upsert: true });
+    const before = await userPrefModel(db).findOneAndUpdate({ userId }, { $set: { focusMode: value } },
+        { upsert: true, returnDocument: 'before' }).lean();
+    if ((before?.focusMode === true) === value) return {ok:true};
     await behaviorEventModel(db).create({ userId, type: 'rule_change', at: new Date(), data: { setting: 'focusMode', value } });
     for (const p of ['/profile', '/watchlist', '/performance']) revalidatePath(p);
     revalidatePath('/stocks/[symbol]', 'page');
