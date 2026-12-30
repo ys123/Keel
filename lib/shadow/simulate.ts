@@ -11,7 +11,7 @@
 // Its fill price is the amount-weighted average: total amount / total shares.
 
 import { productCents } from '@/lib/ledger/money';
-import { sessionReference, type SessionAdjustment, capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
+import { sessionCents, type SessionAdjustment, capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
 import { addDays, dayOfWeek, isTradingDay } from '@/lib/nyse-calendar';
 
 export type SimBar = { date: string; open: number; low: number; close: number; splitFactor?: number; divCash?: number };
@@ -52,7 +52,7 @@ export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySe
     }
     // Only announced adjustments are available before the open.
     const a = action?.day === buyDate ? action : undefined;
-    const P = cents(sessionReference(bars[before - 1].close, a?.split, a?.dividend));
+    const P = sessionCents(bars[before - 1].close, a?.split, a?.dividend);
     if (P <= 0) return null;
     const mk = markupAt(bars, before, buyDate);
     const predictedLimit = capOf(P, mk);
@@ -111,7 +111,7 @@ export function settleWeek(bars: SimBar[], buyDate: string, saved?: Prediction, 
     const standing = (j: number, limit: number) => execute(j, Math.floor(limit / units[j] + 1e-9));
     function retry(from: number, sweep: boolean): number | null {
         for (let j = from; j < end; j++) {
-            const prev = cents(sessionReference(bars[j - 1].close, split(bars[j]), bars[j].divCash));
+            const prev = sessionCents(bars[j - 1].close, split(bars[j]), bars[j].divCash);
             if (!prev) return null;
             const filled = execute(j, capOf(prev, sweep ? SWEEP_MARKUP : markupAt(bars, j)));
             if (filled !== null) return filled;

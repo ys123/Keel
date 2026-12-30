@@ -17,9 +17,14 @@ export type LiveCompare =
 
 /** Live price against the (highest) limit, both in cents. */
 export function compareLive(priceCents: number, limitCents: number): LiveCompare | null {
-    if (!(priceCents > 0) || !(limitCents > 0)) return null;
+    if (!Number.isFinite(priceCents) || !Number.isFinite(limitCents) || !(priceCents > 0) || !(limitCents > 0)) return null;
     if (priceCents <= limitCents) return { kind: 'fills', priceCents, limitCents };
     return { kind: 'above', priceCents, limitCents, pct: priceCents / limitCents - 1 };
+}
+
+// Scaling an exactly equal quote (e.g. 19.99) can also introduce a last-bit error.
+export function compareQuote(price: number, limitCents: number) {
+    return compareLive(price === limitCents / 100 ? limitCents : price * 100, limitCents);
 }
 
 /** Whether the card should fall back to Finnhub: in regular hours and no streamed price for two minutes. */

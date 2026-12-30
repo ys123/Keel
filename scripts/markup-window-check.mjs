@@ -46,7 +46,7 @@ if (csv) {
         await client.connect();
         for (const symbol of symbols) {
             const bars = await client.db().collection('market_daily_bars')
-                .find({ symbol }, { projection: { _id: 0, date: 1, open: 1, high: 1, low: 1, close: 1 } })
+                .find({ symbol }, { projection: { _id: 0, date: 1, open: 1, high: 1, low: 1, close: 1, divCash: 1, splitFactor: 1 } })
                 .sort({ date: 1 }).toArray();
             report(symbol, bars.filter((b) => b.open > 0 && b.low > 0 && b.close > 0));
         }

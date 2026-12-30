@@ -1,6 +1,5 @@
 import { ledgerVersion, checkLedgerVersion } from '@/lib/ledger/revision';
-import { sessionReference } from '@/lib/order-calc';
-import { productCents } from '@/lib/ledger/money';
+import { sessionCents } from '@/lib/order-calc';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { portfolioByRole, roleAccount } from '@/lib/portfolio';
@@ -75,10 +74,10 @@ async function stockReference(symbol: string, now = new Date(), forOrder = true)
     if (i < 0) return null;
     const window = markupWindowOn(nowInNewYork(now).date);
     const action = forOrder ? await orderAdjustment(symbol, daily.bars[i].date, now) : undefined;
-    const value = sessionReference(daily.bars[i].close, action?.split, action?.dividend);
+    const value = sessionCents(daily.bars[i].close, action?.split, action?.dividend);
     if (!value) return null;
     return {
-        date: daily.bars[i].date, closeCents: productCents(1, value), markup: stockMarkup(daily.bars, i, window),
+        date: daily.bars[i].date, closeCents: value, markup: stockMarkup(daily.bars, i, window),
         newListing: i + 1 < NEW_LISTING_SESSIONS, gaps: gapsFromBars(daily.bars, i, window).length, window, freshness: assessFreshness(daily.bars[i].date, now),
     };
 }

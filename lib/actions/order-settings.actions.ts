@@ -12,6 +12,8 @@ import { readPlanSchedule } from '@/lib/plan-schedule';
 import { readOrderSettings } from '@/lib/order-settings-store';
 import { readBoundaryChoices } from '@/lib/boundary-store';
 import { boundaryOf, isMerged, orderCycle, type BoundaryChoices } from '@/lib/boundary';
+import { payoutProjection } from '@/lib/ledger/payout-budget';
+import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
 import { accountCash } from '@/lib/ledger/account-cash';
 import { rolloverMode, validReserve, type OpeningCash, type RolloverMode } from '@/lib/ledger/rollover';
 import { dividendCredit, type BudgetActivity } from '@/lib/order-budget';
@@ -75,6 +77,7 @@ export type OrderGuide = {
     rolloverMode?: RolloverMode;
     cashReserveCents?: number;
     opening?: OpeningCash;
+    payoutPendingCents?: number;
     reinvestmentConflict?: boolean;
     reconciliationConflict?: boolean;
     next?: string;
@@ -135,17 +138,22 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         if (!validReserve(cashReserveCents)) return { ...empty, failed: true };
         const source = etf.source;
         const needsImport = source !== 'manual';
-        const [lastImportRow, balance, debits, marks, credits, conflict] = await Promise.all([
+        const payouts = cyc && (mode !== 'off' || etf.reinvestmentMode !== 'cash') ?
+            await readPayouts(db, userId, account, from, cyc.dates[0], today, etf.reinvestmentMode ?? 'cash') : null;
+        const credits = payouts?.raw ?? [];
+        const [lastImportRow, balance, debits, marks, conflict] = await Promise.all([
             needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source, state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' } }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean() : Promise.resolve(null),
-            accountCash(db, userId, account, today, (mode !== 'off' || etf.reinvestmentMode === 'drip') && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
+            accountCash(db, userId, account, today, (mode !== 'off' || etf.reinvestmentMode === 'drip') && cyc ? { start: cyc.dates[0], month: cyc.key + '-01', openingDelta: payouts?.openingDelta } : undefined),
             fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
                 { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
             behaviorEventModel(db).find({ userId, type: 'order_placed', ref: { $gte: from, $lt: (cyc?.next ?? today) + '~' } },
                 { ref: 1, data: 1, _id: 0 }).lean(),
-            etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' ? readDividendCredits(db, userId, account, from, today, etf.reinvestmentMode) : Promise.resolve([]),
             cashFlowModel(db).exists({ userId, account, $or: [{ action: SCHWAB_REINVEST_SHARES }, { action: SCHWAB_REINVEST_DIVIDEND, type: { $ne: 'distribution' } }] }),
         ]);
         if (conflict) return { ...empty, failed: true, reinvestmentConflict: true };
+        if (payouts?.uncertain && (etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' || mode === 'all')) {
+            return { ...empty, account, failed: true, payoutPendingCents: payouts.uncertain };
+        }
         if (balance.unreconciled) return { ...empty, account, failed: true, reconciliationConflict: true };
         await checkLedgerVersion(db, userId, account, version);
         const { cash, opening } = balance;
@@ -156,7 +164,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
             from, asOf: today,
             buys: debits.filter(f => !f.reinvestment).map(f => ({ date: f.effectiveDate, symbol: f.symbol, spent: -f.amountCents })),
             reinvestments: debits.filter(f => f.reinvestment).map(f => ({ date: f.effectiveDate, spent: -f.amountCents })),
-            dividendCredits: credits,
+            dividendCredits: credits, settledPayouts: payouts?.credits,
             placed: marks.filter(m => (m.data?.account ?? MIGRATED_ETF_ID) === account).map(m => ({
                 date: m.ref!.slice(0, 10), symbol: String(m.data?.symbol ?? ''), ladder: m.data?.ladder === true,
                 carry: typeof m.data?.carry === 'number' && m.data.carry > 0 ? m.data.carry : 0,
@@ -201,13 +209,11 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
         if (boundary?.d1 !== date || !isMerged(boundary, choices)) return { ok: false };
         const prev = boundary.lastCycle;
         const principal = parseCents(settings.month[prev.key]) ?? 0;
-        const [rows, credits] = await Promise.all([
-            fillModel(db).find({ userId, account: etf.id, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: prev.dates[0], $lt: date, $lte: today } }, { effectiveDate: 1, amountCents: 1, reinvestment: 1 }).lean(),
-            etf.reinvestmentMode === 'dca' ? readDividendCredits(db, userId, etf.id, prev.dates[0], today, 'dca') : Promise.resolve([]),
-        ]);
-        const spent = rows.filter(f => !f.reinvestment).reduce((s, f) => s - f.amountCents, 0);
-        const credit = etf.reinvestmentMode === 'dca' && guide.importState.state === 'ok' && guide.cashCents !== null ? dividendCredit({ asOf: today, from: prev.dates[0], buys: [], placed: [], dividendCredits: credits,
-            reinvestments: rows.filter(f => f.reinvestment).map(f => ({ date: f.effectiveDate, spent: -f.amountCents })) }, prev.dates[0], boundary.last) : 0;
+        const activity = guide.activity;
+        if (!activity || activity.from > prev.dates[0]) return { ok: false };
+        const spent = activity.buys.filter(f => f.date >= prev.dates[0] && f.date < date).reduce((s, f) => s + f.spent, 0);
+        const credit = etf.reinvestmentMode === 'dca' && guide.importState.state === 'ok' && guide.cashCents !== null
+            ? dividendCredit(activity, prev.dates[0], boundary.last) : 0;
         if (!Number.isSafeInteger(spent) || !Number.isSafeInteger(credit) || carry > principal + credit - spent) return { ok: false };
     }
     // Legacy rows use the bare date. Keep them readable without mutating
@@ -226,10 +232,22 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     return { ok: true };
 }
 
-// A payout is available only once posted and effective. Never use projected ex-dividend cash or another account.
-async function readDividendCredits(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string, from: string, today: string, mode: 'drip' | 'dca') {
-    const rows = await cashFlowModel(db).find({ userId, account, postedDate: { $lte: today }, effectiveDate: { $lte: today },
-        $or: [{ postedDate: { $gte: from } }, { effectiveDate: { $gte: from } }] },
-        { postedDate: 1, effectiveDate: 1, type: 1, symbol: 1, action: 1, amountCents: 1 }).lean();
-    return rows.map(row => ({ date: row.postedDate > row.effectiveDate ? row.postedDate : row.effectiveDate, amount: dividendCashCredit(row, mode) })).filter(r => r.amount !== 0);
+// The same account-scoped projection feeds both the preview and the placement
+// check. Include earlier payouts, since a delayed posting can cross the boundary.
+async function readPayouts(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
+    from: string, start: string, today: string, mode: ReinvestmentMode) {
+    const scope = { userId, account, effectiveDate: { $lte: today } };
+    const fields = { postedDate: 1, effectiveDate: 1, source: 1, symbol: 1, amountCents: 1, _id: 0 } as const;
+    const [rows, drips] = await Promise.all([
+        cashFlowModel(db).find({ ...scope, postedDate: { $lte: today }, $or: [
+            { type: 'distribution' }, { type: 'other', action: WITHHOLDING_PATTERN },
+            { amountCents: { $lt: 0 }, postedDate: { $gte: from } },
+        ] }, { ...fields, type: 1, action: 1 }).lean(),
+        fillModel(db).find({ ...scope, reinvestment: true, amountCents: { $lt: 0 },
+            'reviewedTrade.status': { $ne: 'superseded' } }, fields).lean(),
+    ]);
+    const raw = mode === 'cash' ? [] : rows.map(row => ({
+        date: row.postedDate > row.effectiveDate ? row.postedDate : row.effectiveDate, amount: dividendCashCredit(row, mode),
+    })).filter(r => r.amount !== 0 && r.date >= from);
+    return { ...payoutProjection(rows, drips, start, from, today, mode === 'dca'), raw };
 }
