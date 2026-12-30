@@ -11,6 +11,7 @@ const DAY_MS = 86_400_000;
 const yearsFrom = (t0: number, date: string) => (Date.parse(`${date}T00:00:00Z`) - t0) / DAY_MS / 365;
 
 export function xirr(flows: readonly Flow[]): number | null {
+    if (flows.some(f => !Number.isFinite(f.cents) || !Number.isFinite(Date.parse(f.date)))) return null;
     // Equal and opposite same-day flows have zero NPV for every rate.
     const net = new Map<string, number>();
     for (const f of flows) if (Number.isFinite(f.cents)) net.set(f.date, (net.get(f.date) ?? 0) + f.cents);
@@ -21,6 +22,40 @@ export function xirr(flows: readonly Flow[]): number | null {
     const npv = (r: number) => pts.reduce((s, p) => s + p.c / (1 + r) ** p.y, 0);
     const dnpv = (r: number) => pts.reduce((s, p) => s - (p.y * p.c) / (1 + r) ** (p.y + 1), 0);
     const scale = pts.reduce((s, p) => s + Math.abs(p.c), 0);
+
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    const turns = list.slice(1).filter((f, i) => Math.sign(f.cents) !== Math.sign(list[i].cents)).length;
+    if (turns > 1) {
+        // Interval bounds in log(1+r). Each discounted term and its derivative are
+        // monotone. Discard intervals excluding zero and prove simple crossings
+        // before accepting a rate. Tangencies and unresolved intervals fail closed.
+        let remaining = 2048;
+        const roots: number[] = [];
+        const visit = (a: number, b: number, depth: number): boolean => {
+            if (--remaining < 0 || depth > 48) return false;
+            let min = 0, max = 0, dlo = 0, dhi = 0, left = 0, right = 0;
+            for (const p of pts) {
+                const u = p.c * Math.exp(-a * p.y), v = p.c * Math.exp(-b * p.y);
+                left += u; right += v;
+                min += Math.min(u, v); max += Math.max(u, v);
+                dlo -= p.y * Math.max(u, v); dhi -= p.y * Math.min(u, v);
+            }
+            if (![min,max,dlo,dhi].every(Number.isFinite)) return false;
+            if (min > 0 || max < 0) return true;
+            const mid = (a + b) / 2;
+            if (dlo <= 0 && dhi >= 0) return visit(a,mid,depth+1) && visit(mid,b,depth+1);
+            if (left * right > 0) return true;
+            if (!left && a !== Math.log1p(XIRR_MIN)) return true;
+            for (let i = 0; i < 60; i++) {
+                const x = (a + b) / 2;
+                if (left * npv(Math.expm1(x)) <= 0) b = x;
+                else a = x;
+            }
+            roots.push(Math.expm1((a+b)/2));
+            return roots.length === 1;
+        };
+        return visit(Math.log1p(XIRR_MIN), Math.log1p(XIRR_MAX), 0) && roots.length === 1 ? roots[0] : null;
+    }
 
     let r = 0.1;
     for (let i = 0; i < 100; i++) {

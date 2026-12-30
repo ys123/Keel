@@ -125,7 +125,7 @@ export type ProtocolInput = {
     /** One value per finished cycle, percent */
     timingPct: number[];
     splitVsLumpPct: number[];
-    /** Distinct account × symbol series the cycles come from (each adds one cycle a month) */
+    /** Legacy input. A funding month contributes at most one observation. */
     series: number;
     offPlanFills: number;
     regretMean: number | null;
@@ -137,8 +137,8 @@ export type ProtocolInput = {
 };
 
 function cycleQuestion(id: CycleQuestion['id'], xs: number[], input: ProtocolInput): CycleQuestion {
-    const sample = summarizeSample(xs);
-    const projectedN = sample.n + cyclesUntilReview(input.today) * Math.max(1, input.series);
+    const sample = summarizeSample(xs.map(x => Math.abs(x) < 1e-10 ? 0 : x));
+    const projectedN = sample.n + cyclesUntilReview(input.today);
     const projectedMde = sample.sd !== null ? mde(sample.sd, projectedN) : null;
     const precise = sample.enough && sample.lo !== null && sample.hi !== null && (sample.hi - sample.lo) / 2 <= PRECISION_PCT;
     let status: QuestionStatus = !precise ? 'insufficient' : 'running';

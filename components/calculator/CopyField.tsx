@@ -7,11 +7,12 @@ import { Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // One tap-to-copy cell of an order card (Symbol / Quantity or Amount / Limit). Shared by the ETF and stock cards.
-export default function CopyField({ label, value, big }: { label: string; value: string; big?: boolean }) {
+export default function CopyField({ label, value, big, beforeCopy }: { beforeCopy?: () => Promise<boolean>; label: string; value: string; big?: boolean }) {
     const t = useTranslations('Calculator');
     const [done, setDone] = useState(false);
     const copy = async () => {
         try {
+            if (beforeCopy && !(await beforeCopy())) return;
             await navigator.clipboard.writeText(value);
             toast.success(t('copied', { value }));
             setDone(true);

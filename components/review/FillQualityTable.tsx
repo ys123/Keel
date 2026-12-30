@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import OrderReceipts from './OrderReceipts';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import type { FillQualityView } from '@/lib/review/store';
 import type { MissedBuy, QualityRow } from '@/lib/review/fill-quality';
@@ -14,7 +15,7 @@ type Line = { date: string; fill?: QualityRow; missed?: MissedBuy };
 // says what to do next time. Formulas: lib/review/fill-quality.ts.
 export default async function FillQualityTable({ view }: { view: FillQualityView | null }) {
     const t = await getTranslations('Performance');
-    if (!view || (!view.rows.length && !view.missed.length)) return null;
+    if (!view || (!view.executions?.length && !view.rows.length && !view.missed.length)) return null;
     const total = view.total;
     return (
         <div className="border-t border-line" data-fill-quality>
@@ -25,6 +26,7 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                     <TipText>{view.iex ? t('qualityIexOn') : t('qualityIexOff')}</TipText>
                 </InfoTip>
             </div>
+            {view.executions?.length ? <OrderReceipts executions={view.executions} rows={view.rows.filter(f => !view.linkedFills?.includes(f.id))} /> : null}
             <div className="overflow-x-auto">
                 <table className="w-full min-w-[860px] text-[13px] tabular-nums">
                     <thead className="whitespace-nowrap text-[12px] text-faint">
@@ -60,7 +62,7 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsOpenPct)}</td>
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsTypicalPct)}</td>
                                         <td className="px-3.5 py-2 text-end">{pct(l.fill.vsIexPct)}</td>
-                                        <td className="px-3.5 py-2 text-end">{dollars(l.fill.limit)}{l.fill.withinLimit !== null && <span className="ms-1 text-[11px] text-faint">{l.fill.withinLimit ? t('qualityWithin') : t('qualityAbove')}</span>}</td>
+                                        <td className="px-3.5 py-2 text-end">{dollars(l.fill.limit)}<small className="block text-faint">{t(l.fill.basis === 'recorded' ? 'savedLimit' : l.fill.basis === 'estimated' ? 'estimatedLimit' : 'unknownLimit')}{l.fill.basis === 'recorded' && l.fill.recalculated !== l.fill.limit && ' · ' + t('estimatedLimit') + ' ' + dollars(l.fill.recalculated ?? null)}</small>{l.fill.withinLimit !== null && <span className="ms-1 text-[11px] text-faint">{l.fill.withinLimit ? t('qualityWithin') : t('qualityAbove')}</span>}</td>
                                         <td className="px-3.5 py-2 text-end">
                                             {money(l.fill.savingsCents)}
                                             {l.fill.savingsCents === null && <span className="ms-1 text-[11px] text-faint" data-not-counted>{!l.fill.plan ? t('qualityOffPlan') : t('qualityNotCounted')}</span>}
@@ -71,9 +73,9 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                                         <td className="px-3.5 py-2">{l.missed!.date}</td>
                                         <td className="px-3.5 py-2 font-semibold">{l.missed!.symbol}</td>
                                         <td className="px-3.5 py-2 text-end text-faint" colSpan={4}>
-                                            {l.missed!.next ? t('qualityMissedNext', { date: l.missed!.next.date, price: l.missed!.next.price.toFixed(2), shares: l.missed!.plannedShares ?? '—' }) : t('qualityMissed')}
+                                            {l.missed!.status === 'unknown' ? t('unknownLimit') : l.missed!.next ? t('qualityMissedNext', { date: l.missed!.next.date, price: l.missed!.next.price.toFixed(2), shares: l.missed!.plannedShares ?? '—' }) : t('qualityMissed')}
                                         </td>
-                                        <td className="px-3.5 py-2 text-end">{dollars(l.missed!.limit)}</td>
+                                        <td className="px-3.5 py-2 text-end">{dollars(l.missed!.limit)}<small className="block text-faint">{t(l.missed!.basis === 'recorded' ? 'savedLimit' : l.missed!.basis === 'estimated' ? 'estimatedLimit' : 'unknownLimit')}</small></td>
                                         <td className="px-3.5 py-2 text-end">{l.missed!.status === 'pending' ? t('qualityPending') : money(l.missed!.costCents === null ? null : -l.missed!.costCents)}</td>
                                     </tr>
                                 )),

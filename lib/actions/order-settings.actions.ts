@@ -55,6 +55,7 @@ export async function saveOrderSettings(raw: unknown): Promise<{ ok: boolean }> 
 }
 
 export type OrderGuide = {
+    ledgerVersion?: number;
     cycleKey: string | null;
     prefill: Prefill;
     buyDate: string | null;   // this week's buy
@@ -167,7 +168,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const uploaded = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
         const lastImport = uploaded && lastImportRow?.through && lastImportRow.through < uploaded ? lastImportRow.through : uploaded;
         const imports = needsImport ? importState(lastImport, today) : { state: 'ok' as const, days: null };
-        return { account, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode),
+        return { ledgerVersion: version, account, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode),
             reinvestmentModeMismatch: etf.reinvestmentMode !== 'drip' && debits.some(f => f.reinvestment), activity, next: cyc?.next };
     } catch {
         return { ...empty, failed: true };
@@ -175,7 +176,7 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
 }
 
 /** Step 2: "I've placed this week's order" (logged once per buy date in behavior_events). */
-export async function markOrderPlaced(buyDate: string, symbol: string, details?: { carry: number; ladder: boolean }): Promise<{ ok: boolean }> {
+export async function markOrderPlaced(buyDate: string, symbol: string, details?: { carry: number; ladder: boolean; decisionRef?: string }): Promise<{ ok: boolean }> {
     const userId = await requireUserId();
     const date = buyDate;
     const carry = details?.carry ?? 0;
@@ -195,6 +196,17 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     if (version === null) return { ok: false };
     const guide = await getOrderGuide(symbol);
     if (guide.failed || guide.account !== etf.id) return { ok: false };
+    const decisionRef = details?.decisionRef;
+    if (decisionRef !== undefined) {
+        if (typeof decisionRef !== 'string' || !/^[0-9a-f]{64}$/.test(decisionRef)) return { ok: false };
+        const snapshot = await behaviorEventModel(db).exists({
+            userId, type: 'order_decision', ref: decisionRef, date,
+            'data.account': etf.id, 'data.symbol': symbol, 'data.ledgerVersion': version,
+            'data.carry': carry, 'data.ladder': details?.ladder, 'data.asOf': today,
+            'data.settingsVersion': (await getOrderSettings())?.revision,
+        });
+        if (!snapshot) return { ok: false };
+    }
     if (carry > 0) {
         // A client cannot arbitrarily increase the new cycle's budget with a carry credit.
         const boundary = boundaryOf(date, closed, funding);
@@ -215,7 +227,7 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     if (guide.activity?.placed.some(p => p.date === date)) return { ok: true };
     const marked = await ledgerWrite(db, userId, etf.id, async () => behaviorEventModel(db).updateOne(
         { userId, type: 'order_placed', ref: date + ':' + etf.id },
-        { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol } } },
+        { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol, ...(decisionRef && { decisionRef }) } } },
         { upsert: true },
     ), version).catch(error => {
         if (error instanceof LedgerChanged) return null;
