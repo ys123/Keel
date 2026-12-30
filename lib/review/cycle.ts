@@ -168,14 +168,17 @@ export type CycleTotals = { cycles: number; timingUsd: number; splitVsLumpUsd: n
 
 /** Sum and mean over the finished cycles (running and incomplete ones are left out). */
 export function cycleTotals(rows: readonly CycleRow[]): CycleTotals {
-    const done = rows.filter((r) => r.status === 'done' && r.timingUsd !== null && r.splitVsLumpUsd !== null);
+    const keyOf = (r: CycleRow) => r.account + ':' + r.key;
+    const incomplete = new Set(rows.filter(r => r.status !== 'done' || r.timingUsd === null || r.splitVsLumpUsd === null).map(keyOf));
+    const done = rows.filter(r => !incomplete.has(keyOf(r)));
+    const cycles = new Set(done.map(keyOf)).size;
     const timingUsd = done.reduce((s, r) => s + r.timingUsd!, 0);
     const splitVsLumpUsd = done.reduce((s, r) => s + r.splitVsLumpUsd!, 0);
     return {
-        cycles: done.length, timingUsd, splitVsLumpUsd,
+        cycles, timingUsd, splitVsLumpUsd,
         feesCents: rows.reduce((s, r) => s + r.feesCents, 0),
-        meanTimingUsd: done.length ? timingUsd / done.length : null,
-        meanSplitVsLumpUsd: done.length ? splitVsLumpUsd / done.length : null,
+        meanTimingUsd: cycles ? timingUsd / cycles : null,
+        meanSplitVsLumpUsd: cycles ? splitVsLumpUsd / cycles : null,
     };
 }
 

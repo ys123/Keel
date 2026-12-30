@@ -29,7 +29,7 @@ const init=async (date:string)=>{
 const days=(y:number,m:number)=>cycleTradingDays(cycleBounds(y,m,DEFAULT_SCHEDULE),DEFAULT_SCHEDULE.closed);
 const bar=(symbol:string,date:string,p=100,lo=p)=>({symbol,date,open:p,high:p,low:lo,close:p,adjClose:p,source:'tiingo',fetchedAt:new Date()});
 const fill=(date:string,symbol:string,q=1,p=100,index=0)=>({userId:'reader',account:'schwab',symbol,postedDate:date,effectiveDate:date,
-  action:'Buy',source:'schwab_csv',sourceRef:date+symbol+'-'+index,qty:q,price:p,amountCents:-Math.round(p*q*100),feesCents:0});
+  action:'Buy',source:'schwab_csv' as const,sourceRef:date+symbol+'-'+index,qty:q,price:p,amountCents:-Math.round(p*q*100),feesCents:0});
 const behaviorInput=async()=>{
   await behaviorEventModel(mongoose).create([{userId:'reader',type:'page_view',at:new Date('2026-12-09T14:00:00Z')},
     {userId:'reader',type:'regret_score',ref:'first',score:1,at:new Date('2026-12-09T20:30:00Z')}]);
@@ -107,4 +107,24 @@ it('rounds partial savings once per order',()=>{
   const quotes={Q:[bar('Q','2026-12-09'),bar('Q',trade.date,100.25)]};
   const rows=qualityRows([trade,{...trade,id:'b'}],quotes,new Map(),()=> 'etf');
   expect(rows.reduce((s,r)=>s+r.savingsCents!,0)).toBe(25);
+});
+
+import { readOrderSettings } from '@/lib/order-settings-store';
+it('an undated selection cannot backfill an old plan, a dated legacy plan can be estimated', async()=>{
+  await init('2027-01-15');
+  const first='2026-12-09';
+  const settings=await readOrderSettings('reader') as {sym:string;month:Record<string,string>;savedAt?:string};
+  const source=await import('@/lib/order-settings-store');
+  settings.sym='AAA';
+  settings.month={'2026-12':'100.25'};
+  vi.spyOn(source,'readOrderSettings').mockResolvedValue(settings as Awaited<ReturnType<typeof readOrderSettings>>);
+  await marketDailyBarModel(mongoose).insertMany(['2026-12-08',...days(2026,12)].map(d=>bar('AAA',d,d==='2026-12-08'?100:d==='2026-12-21'?110:103)));
+  await fillModel(mongoose).create(fill('2026-12-21','AAA',1,110));
+  const noProof=await getFillQuality(false);
+  expect(noProof.missed.find(m=>m.date===first)).toMatchObject({symbol:'',status:'unknown',costCents:null});
+  expect(noProof.total.counted).toBe(0);
+  settings.savedAt='2026-12-08T18:00:00Z';
+  const known=await getFillQuality(false);
+  expect(known.missed.find(m=>m.date===first)).toMatchObject({symbol:'AAA',basis:'estimated',costCents:975});
+  expect(known.total.planned).toBe(1);
 });

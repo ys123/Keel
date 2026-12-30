@@ -67,7 +67,7 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
         list.push(row);
         groups.set(key, list);
     }
-    const done = [...groups.values()].filter(group => group.every(r => r.status === 'done' && r.markupWindow !== null &&
+    const done = [...groups.values()].filter(group => group.every(r => r.status === 'done' &&
         r.avgA && r.avgA > 0 && r.avgB && r.avgB > 0 && r.p1 && r.p1 > 0 && r.qty > 0 && r.eligible !== false))
         .map(group => {
             const total = (key: 'avgA' | 'avgB' | 'p1') => group.reduce((sum, r) => sum + r[key]! * r.qty, 0);
@@ -75,8 +75,8 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
                 offPlan: group.reduce((sum, r) => sum + r.offPlan, 0) };
         });
     const counted = input.quality?.cycles.filter(c => c.key >= FIRST_CYCLE && c.counted > 0 &&
-        !input.quality?.rows.some(r => r.plan && r.basis === 'unknown' && input.quality?.cycleOf[r.date] === c.key) &&
-        !input.quality?.missed.some(m => input.quality?.cycleOf[m.date] === c.key && m.status === 'unknown')) ?? [];
+        !input.quality?.rows?.some(r => r.plan && r.basis === 'unknown' && input.quality?.cycleOf?.[r.date] === c.key) &&
+        !input.quality?.missed?.some(m => input.quality?.cycleOf?.[m.date] === c.key && m.status === 'unknown')) ?? [];
     const years = input.annual?.years ?? [];
     const gross = years.reduce((s, y) => s + y.distributionsGrossCents, 0);
     const withheld = years.reduce((s, y) => s + y.withheldCents, 0);

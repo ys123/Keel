@@ -86,7 +86,8 @@ export async function getCycleReview(): Promise<CycleReview> {
     for (const r of rows) {
         const start = policyAt(history, new Date(r.d1 + 'T12:00:00Z')).current;
         const end = policyAt(history, new Date(r.next + 'T00:00:00Z')).current;
-        r.eligible = start?.version === end?.version && inPlanBasket(r, etf?.id ?? null, start?.settings.etfTargets, start?.settings.symbol ?? 'QQQI');
+        r.eligible = start?.version === end?.version && (!start ||
+            inPlanBasket(r, etf?.id ?? null, start.settings.etfTargets, start.settings.symbol));
     }
 
     let touch21: CycleReview['touch21'] = null;
@@ -291,8 +292,14 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         const s = ruleAt(date);
         const targets = s?.etfTargets.filter(t => t.weight > 0) ?? [];
         if (targets.length > 1) return '';
-        // Legacy plans began with a single default symbol. Never infer one from a future fill or today's selection.
-        return (targets[0]?.symbol ?? s?.symbol ?? 'QQQI').toUpperCase();
+        if (s) return (targets[0]?.symbol ?? s.symbol).toUpperCase();
+        const start = cycleOf(date,schedule);
+        if (!settings.month[start.key]) return '';
+        // A legacy plan may be estimated from a dated selection or a single
+        // symbol already purchased earlier in this cycle. Never look forward.
+        if (settings.savedAt && settings.savedAt < date + 'T12:00:00Z') return settings.sym.toUpperCase();
+        const preceding = new Set(schwab.filter(f => f.date >= start.d1 && f.date < date).map(f => f.symbol));
+        return preceding.size === 1 ? [...preceding][0] : '';
     };
 
     // Planned buy dates from the first Schwab buy's cycle, whose week has ended

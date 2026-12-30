@@ -147,7 +147,7 @@ export type MissedBuy = {
     date: string;
     symbol: string;
     limit: number | null;          // that day's recomputed L, cents
-    plannedShares: number | null;  // floor(planned amount ÷ L); null without the cycle's amount
+    plannedShares: number | null;  // quantity after tightening and allocation
     next: { date: string; price: number } | null;
     costCents: number | null;      // null: pending (no later buy yet) or unknown (no amount or no L)
     status: 'done' | 'pending' | 'unknown';
@@ -164,7 +164,7 @@ export type MissedInput = {
     /** Schwab buy fills */
     fills: readonly QualityFill[];
     barsBySymbol: Readonly<Record<string, readonly QualityBar[]>>;
-    /** The symbol the plan would have bought that day when no later buy names it */
+    /** The original or estimated plan symbol. An empty value is unknown. */
     plannedSymbol: (date: string) => string;
     /** The plan's amount for that buy, cents, given its limit (null: no amount typed for the cycle; 0: not a buy of the plan) */
     plannedAmount: (date: string, limitCents: number) => number | null;
@@ -243,10 +243,11 @@ export type QualitySummary = {
 export function summarizeQuality(rows: readonly QualityRow[], missed: readonly MissedBuy[], plannedFilled: number): QualitySummary {
     const savingsCents = rows.reduce((s, r) => s + (r.savingsCents ?? 0), 0);
     const missedCents = missed.reduce((s, m) => s + (m.costCents ?? 0), 0);
+    const confirmedDates = missed.filter(m=>m.status !== 'unknown').length;
     return {
         filled: rows.length,
-        planned: plannedFilled + missed.length,
-        missed: missed.length,
+        planned: plannedFilled + confirmedDates,
+        missed: confirmedDates,
         pending: missed.filter((m) => m.status === 'pending').length,
         savingsCents,
         missedCents,
