@@ -10,7 +10,7 @@ import type { OpeningCash } from '@/lib/ledger/rollover';
 // One aggregation per collection, scoped exactly like the account balance. Only
 // totals cross the server boundary. Never feed a rollover back into the ledger.
 export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
-    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean }> {
+    today: string, cycle?: { start: string; month: string; openingDelta?: number }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean }> {
     const version = await ledgerVersion(db, userId, account);
     type Totals = { total: number; opening: number; principal: number; income: number };
     const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
@@ -81,9 +81,12 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
     const cash = fills || flows || statement ? sum('total') : null;
     if (cash !== null && !Number.isSafeInteger(cash)) throw new Error('Invalid cash balance');
     if (!cycle) return { cash };
-    const balance = Math.max(0, sum('opening'));
+    // A booked distribution can settle an earlier reinvestment. Reclassify the
+    // covered amount without adding a cent to cash or to the principal source.
+    const shift = cycle.openingDelta ?? 0;
+    const balance = Math.max(0, sum('opening') + shift);
     const principal = Math.min(balance, Math.max(0, sum('principal')));
-    const dividends = Math.min(balance - principal, Math.max(0, sum('income')));
+    const dividends = Math.min(balance - principal, Math.max(0, sum('income') + shift));
     if (![balance, principal, dividends].every(Number.isSafeInteger)) throw new Error('Invalid opening balance');
     return { cash, opening: { start: cycle.start, principal, dividends, other: balance - principal - dividends } };
 }

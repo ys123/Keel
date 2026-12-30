@@ -14,6 +14,7 @@ export type BudgetActivity = {
     from: string;
     buys: { date: string; symbol: string; spent: number }[];
     reinvestments?: { date: string; spent: number }[];
+    settledPayouts?: { date: string; amount: number }[];
     dividendCredits?: { date: string; amount: number }[];
     placed: { date: string; symbol: string; carry: number; ladder: boolean }[];
 };
@@ -47,6 +48,11 @@ type Inputs = {
 // are included as negative credits by the server. Prior-cycle dividend balances need explicit allocation.
 function dividendBalance(activity: BudgetActivity, from: string, through: string) {
     const inCycle = (date: string) => date >= from && date <= through && date <= activity.asOf;
+    if (activity.settledPayouts) {
+        const sum = activity.settledPayouts.reduce((s, c) => inCycle(c.date) ? s + c.amount : s, 0);
+        if (!Number.isSafeInteger(sum)) throw Error('Invalid dividend balance');
+        return sum;
+    }
     const credits = (activity.dividendCredits ?? []).filter(c => inCycle(c.date)).reduce((sum, c) => sum + c.amount, 0);
     const spent = (activity.reinvestments ?? []).filter(c => inCycle(c.date)).reduce((sum, c) => sum + c.spent, 0);
     const net = credits - spent;
@@ -148,7 +154,7 @@ export function orderBudget(input: Inputs) {
     // A broker may post a dividend before d1 and the corresponding DRIP after d1.
     // Release only what has already reduced the cash balance.
     const priorDrip = opening && ledger?.reinvestmentMode === 'drip' && ledger.activity
-        ? Math.max(0, opening.dividends + Math.min(0, dividendBalance(ledger.activity, dates[0], next))) : 0;
+        ? Math.max(0, opening.dividends + (ledger.activity.settledPayouts ? 0 : Math.min(0, dividendBalance(ledger.activity, dates[0], next)))) : 0;
     const pool = ledger?.cashCents != null && (enabled || priorDrip > 0)
         ? { ...ledger, cashCents: Math.max(0, ledger.cashCents - reserve - priorDrip) } : ledger;
     // A carry cannot spend a dividend just paid on d1. The current leg

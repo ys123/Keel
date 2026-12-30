@@ -18,7 +18,7 @@
 
 import { productCents } from '@/lib/ledger/money';
 import { addDays } from '@/lib/nyse-calendar';
-import { sessionReference, capOf, gapsFromBars, markupFromGaps, markupWindowOn, stockMarkup } from '@/lib/order-calc';
+import { sessionCents, capOf, gapsFromBars, markupFromGaps, markupWindowOn, stockMarkup } from '@/lib/order-calc';
 
 export type QualityBar = { date: string; open: number; high: number; low: number; close: number; splitFactor?: number; divCash?: number };
 export type QualityFill = { id: string; account: string; symbol: string; date: string; qty: number; price: number };
@@ -65,7 +65,7 @@ export function recomputedLimit(bars: readonly QualityBar[], date: string, kind:
     // A split on the fill date changes units, not the economics of yesterday's close.
     const factor = bars[i + 1]?.date === date ? bars[i + 1].splitFactor ?? 1 : 1;
     if (!Number.isFinite(factor) || factor <= 0) return null;
-    const P = productCents(1, sessionReference(bars[i].close, factor, bars[i + 1]?.date === date ? bars[i + 1].divCash : 0));
+    const P = sessionCents(bars[i].close, factor, bars[i + 1]?.date === date ? bars[i + 1].divCash : 0);
     if (P <= 0) return null;
     const window = markupWindowOn(date);
     const markup = kind === 'stock' ? stockMarkup(bars, i, window) : markupFromGaps(gapsFromBars(bars, i, window));

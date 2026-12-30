@@ -10,7 +10,7 @@ import type { AllocationView } from '@/lib/market/allocation';
 import { recordRegret, type RegretPrompt } from '@/lib/actions/behavior.actions';
 import type { PolicyState } from '@/lib/actions/policy.actions';
 import { useLiveQuotes } from '@/hooks/useLiveQuotes';
-import { compareLive, freshOrderQuote, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM_SILENCE_MS, type LiveSource } from '@/lib/order-live';
+import { compareQuote, freshOrderQuote, FINNHUB_POLL_MS, isRegularHours, shouldPollFinnhub, STREAM_SILENCE_MS, type LiveSource } from '@/lib/order-live';
 import type { Reference } from '@/lib/market/reference';
 import type { BaseRates } from '@/lib/base-rates';
 import type { ExposureView } from '@/lib/market/exposure';
@@ -322,7 +322,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const nextBuy = cyc?.dates.find((d) => d > (next ?? '') && plan[d]);
     // Against the highest limit on the card (leg 1 of a ladder): would the order fill at today's price?
     const topLimit = okOrders.reduce((m, o) => Math.max(m, o.L), 0);
-    const liveCmp = live && topLimit ? compareLive(Math.round(live.price * 100), topLimit) : null;
+    const liveCmp = live && topLimit ? compareQuote(live.price, topLimit) : null;
     // R28: the decision chart on the stock page draws these limits as they are; it never works them out itself
     const limitsKey = next && today && okOrders.length && !gate ? `${sym}|${next}|${today}|${okOrders.map((o) => o.L).join(',')}` : '';
     // Test report BUG-13: once the card has no order for this symbol (amount or close cleared, a typed close not yet
@@ -542,6 +542,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <div className="card flex flex-col gap-2 p-4 text-sm text-down" role="alert" data-guard="budget_failed">
                             {guide?.reconciliationConflict
                                 ? <Link className="underline" href="/ledger">{t('reconciliationConflict')}</Link>
+                                : guide?.payoutPendingCents ? t('unmatchedPayout', { amount: usd(guide.payoutPendingCents) })
                                 : guide?.reinvestmentConflict ? t('reinvestmentConflict') : t('budgetFailed')}
                             <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
                         </div>

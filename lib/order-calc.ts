@@ -129,12 +129,8 @@ export function stockOrderLimit(amountCents: number, reference: { closeCents: nu
 
 export type SessionAdjustment = { day: string; split: number; dividend: number };
 
-/** Raw previous close, expressed per new share, less the current distribution. */
-export function sessionReference(close: number, split = 1, dividend = 0): number {
-    if (![close, split, dividend].every(Number.isFinite) || close <= 0 || split <= 0 || dividend < 0) return 0;
-    const price = close / split - dividend;
-    return Number.isFinite(price) && price > 0 ? price : 0;
-}
+import { sessionReference } from './session-price.mjs';
+export { sessionReference, sessionCents } from './session-price.mjs';
 
 /** Opening gaps from daily bars (oldest first), ending at bar `lastIndex`, newest `max` of them. A symbol with fewer
  *  bars than the window uses all it has (R55; under 20 gaps markupFromGaps falls back to 0.5%). */

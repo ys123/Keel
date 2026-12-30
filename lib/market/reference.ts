@@ -4,11 +4,10 @@ import 'server-only';
 // order card then asks for the close by hand. Bars more than one session old are returned but marked stale, and the
 // card shows "market data out of date" instead of a limit.
 
-import { productCents } from '@/lib/ledger/money';
 import { daysAgo, getDailyBarsResult, type DailyBar } from '@/lib/market/daily-bars';
 import { sessionClose } from '@/lib/chart/intraday';
 import { assessFreshness, type Freshness } from '@/lib/market/freshness';
-import { sessionReference, type SessionAdjustment, gapsFromBars, markupFromGaps, markupWindowOn, MARKUP_HISTORY_DAYS } from '@/lib/order-calc';
+import { sessionCents, type SessionAdjustment, gapsFromBars, markupFromGaps, markupWindowOn, MARKUP_HISTORY_DAYS } from '@/lib/order-calc';
 import { watchAdjustment } from '@/lib/market/tiingo';
 import { isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 
@@ -48,9 +47,9 @@ export function referenceFromBars(symbol: string, bars: readonly (Pick<DailyBar,
     const day = nowInNewYork(now).date;
     const pending = day > bars[i].date && isTradingDay(day);
     const a = pending && action?.day === day ? action : undefined;
-    const price = sessionReference(bars[i].close, a?.split, a?.dividend);
+    const price = sessionCents(bars[i].close, a?.split, a?.dividend);
     if (!price) return null;
-    return { symbol, date: bars[i].date, closeCents: productCents(1, price),
+    return { symbol, date: bars[i].date, closeCents: price,
         ...(a && (a.split !== 1 || a.dividend > 0) && { adjustment: a }), ...(pending && !a && { adjustmentUnknown: true }), markup: markupFromGaps(gaps), gaps: gaps.length, window, source: 'tiingo', freshness: freshness.lastDate === bars[i].date ? freshness : assessFreshness(bars[i].date, now) };
 }
 
