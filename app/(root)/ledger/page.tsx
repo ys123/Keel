@@ -16,7 +16,7 @@ import { getPendingEvents } from '@/lib/actions/events.actions';
 import { getEntryAudit } from '@/lib/market/entry-audit';
 import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
-import { LedgerActions, PortfolioBar, AccountCard, AccountSection, AccountSwitchProvider, AccountView } from '@/components/ledger/AccountSwitch';
+import { PortfolioBar, AccountCard, AccountSection, AccountSwitchProvider, AccountView } from '@/components/ledger/AccountSwitch';
 import LedgerDashboard, { cameBad, cameText, statusOk } from '@/components/ledger/LedgerDashboard';
 import { Sparkline } from '@/components/ledger/charts';
 import { buildView, colorsOf, type CheckState, type DataCame, type PortfolioInput } from '@/lib/ledger/dashboard-model';
@@ -246,13 +246,13 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     );
     const pendingChecks = inputs.filter((p) => !statusOk(p.came, p.check)).length;
 
-    const rows = inputs.map((p, i) => ({ id: p.id, name: p.name, source: p.source,
+    const rows = inputs.map((p, i) => ({ id: p.id, name: p.name,
         check: !statusOk(p.came, p.check) || !!ledgers[i].incompleteImport || !!ledgers[i].reviewItems?.length }));
     const entries = ledgers.flatMap(v => v.entries.map(e => ({ ...e, account: v.account, portfolioName: v.portfolio.name })))
         .sort((a, b) => b.postedDate.localeCompare(a.postedDate));
     return (
         <AccountSwitchProvider initial={selected?.account ?? null} ids={ledgers.map((v) => v.account)}>
-            <Workspace page="ledger" initial={tab} selection={<PortfolioBar rows={rows} />} action={<LedgerActions rows={rows} />}>
+            <Workspace page="ledger" initial={tab} selection={<PortfolioBar rows={rows} />}>
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
                 {ledgers.map(v => (
                     <AccountSection key={v.account} id={v.account}>

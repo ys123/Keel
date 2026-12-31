@@ -1,7 +1,5 @@
 {
   "Finance": {
-    "manualEntry": "手动补记",
-    "brokerSync": "券商导入",
     "assets": "资产总览",
     "positions": "持仓明细",
     "records": "交易记录",
@@ -22,7 +20,6 @@
     "seeLedger": "查看账本",
     "checkLedger": "核对流水",
     "seePlan": "本周下单",
-    "seeReview": "复盘收益",
     "noData": "暂无可用记录",
     "unavailable": "数据暂不可用，请刷新重试。",
     "estimate": "暂算",

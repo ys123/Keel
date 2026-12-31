@@ -1,4 +1,3 @@
-import { FinanceLink } from '@/components/finance/Workspace';
 import { getTimeZone, getTranslations } from 'next-intl/server';
 import { displayDay } from '@/lib/display-time';
 import Calculator from '@/components/calculator/Calculator';
@@ -43,10 +42,7 @@ export default async function PlanPage() {
     const [stocks, pending, reviews, t] = await Promise.all([getStockCards(), pendingChecks(), getStockReviews(), getTranslations('EtfPreCheck')]);
     return (
         <div className="finance-page plan-page">
-            <header className="finance-header"><h1>{f('plan')}</h1>
-                <div className="finance-inline"><FinanceLink href="/ledger">{f('seeLedger')}</FinanceLink>
-                    <FinanceLink href="/performance">{f('seeReview')}</FinanceLink></div>
-            </header>
+            <header className="finance-header"><h1>{f('plan')}</h1></header>
             <Calculator />
             {pending.map((p) => (
                 <Panel key={p.version} title={t('pendingTitle', { version: p.version })} sub={t('pendingSub', { date: displayDay(p.effectiveAt, timeZone) })} guide="etf-precheck">

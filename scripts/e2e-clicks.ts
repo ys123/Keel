@@ -83,6 +83,23 @@ async function main() {
         await first.goto(`${BASE}/ledger`, { waitUntil: 'networkidle' });
         const ids = (await first.locator('[data-account-card]').evaluateAll((els) => els.map((e) => e.getAttribute('data-account-card')))).filter((x): x is string => !!x && x !== 'all');
         if (ids.length < 2) problems.push(`ledger shows ${ids.length} Portfolio cards`);
+        for (const path of ['ledger', 'plan', 'performance']) {
+            if (path !== 'ledger') await first.goto(`${BASE}/${path}`, { waitUntil: 'domcontentloaded' });
+            const header = first.locator('main .finance-header');
+            await header.locator('h1').waitFor({ state: 'visible' });
+            if (await header.locator('a, button').count()) problems.push(`${path} repeats navigation in its title row`);
+        }
+        // A ledger drill-down still needs a way back to the exact filters, outside the page header.
+        const previous = new URLSearchParams({ symbol: 'QQQI', kind: 'buy', source: 'manual' });
+        const review = new URLSearchParams({ tab: 'cycles', ledger: previous.toString() });
+        await first.goto(`${BASE}/performance?${review}`, { waitUntil: 'networkidle' });
+        const back = first.locator('main [role="tabpanel"] a:visible');
+        const restored = await back.evaluateAll((links, search) => links.some(link => {
+            const url = new URL((link as HTMLAnchorElement).href);
+            return url.pathname === '/ledger' && url.searchParams.get('tab') === 'records'
+                && Object.entries(search).every(([key, value]) => url.searchParams.get(key) === value);
+        }), Object.fromEntries(previous));
+        if (!restored) problems.push('review lost the return link to the filtered ledger');
         await signIn.close();
 
         const cases: Case[] = [

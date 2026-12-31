@@ -43,9 +43,9 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     const account = portfolios.find(p => p.id === requested)?.id;
     const etf = portfolios.find(p => p.role === 'etf' && (!account || account === p.id));
     const plan = etf && { id: etf.id, source: etf.source };
-    const back = typeof previous === 'string' && previous.length < 1500 ? new URLSearchParams(previous) : null;
+    const back = typeof previous === 'string' && previous.length > 0 && previous.length < 1500 ? new URLSearchParams(previous) : null;
     const priorAccount = portfolios.find(p => p.id === back?.get('account'))?.id;
-    const ledger = back ? '/ledger?' + new URLSearchParams({ tab: 'records', ...ledgerFilters(back), ...(priorAccount && { account: priorAccount }) }) : '/ledger' + (account ? '?account=' + encodeURIComponent(account) : '');
+    const returnHref = back ? '/ledger?' + new URLSearchParams({ tab: 'records', ...ledgerFilters(back), ...(priorAccount && { account: priorAccount }) }) : null;
     const t = await getTranslations('Performance');
     const [rawCycles, returns, progress, behavior, policy, fundingChanges, boundary, stocks, rawQuality] = await Promise.all([getCycleReview().catch(() => null), getReturnReview(account).catch(() => null), getShadowProgress().catch(() => []), getBehaviorReview().catch(() => null), getPolicyState(), getFundingChanges(), getBoundaryReview().catch(() => null), getStockHistory(), getFillQuality().catch(() => null)]);
     const cycles = scopeCycles(rawCycles, account);
@@ -75,8 +75,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
     const num = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d));
     return (
-        <Workspace page="performance" initial={tab} accounts={portfolios.map(({ id, name }) => ({ id, name }))} account={account}
-            action={<FinanceLink href={ledger}>{f(back ? 'backFiltered' : 'seeLedger')}</FinanceLink>}>
+        <Workspace page="performance" initial={tab} accounts={portfolios.map(({ id, name }) => ({ id, name }))} account={account}>
+            {returnHref && <div className="finance-inline"><FinanceLink href={returnHref}>{f('backFiltered')}</FinanceLink></div>}
             <TabContent name="summary">
                 <div id="review" className="finance-stack">
                     <ReviewOverview key={account ?? 'all'} periods={returns?.periods ?? null} account={account} plan={plan}

@@ -2,8 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { FinanceLink, TabLink } from '@/components/finance/Workspace';
-import { brokerImportHref, entryHref } from '@/lib/profile-tabs';
+import { TabLink } from '@/components/finance/Workspace';
 import { cn } from '@/lib/utils';
 
 // /ledger Portfolio cards (R60, fixed 2026-12-13): every Portfolio's section is already on the page (the "All" view
@@ -88,7 +87,7 @@ export function AccountView({ id, also = false, children }: { id: string | null;
     );
 }
 
-type PortfolioScope = { id: string; name: string; source: string; check: boolean };
+type PortfolioScope = { id: string; name: string; check: boolean };
 
 export function PortfolioBar({ rows }: { rows: PortfolioScope[] }) {
     const t = useTranslations('Finance');
@@ -103,15 +102,4 @@ export function PortfolioBar({ rows }: { rows: PortfolioScope[] }) {
         </nav>
         {!!count && <span className="finance-inline text-warn"><TabLink name="reconcile">{t('pendingAccounts', { count })}</TabLink></span>}
     </div>;
-}
-
-export function LedgerActions({ rows }: { rows: Pick<PortfolioScope, 'id' | 'source'>[] }) {
-    const t = useTranslations('Finance');
-    const { selected } = useSwitch();
-    const row = rows.find(r => r.id === selected) ?? (rows.length === 1 ? rows[0] : undefined);
-    return <>
-        <FinanceLink href={'/performance' + (selected ? '?account=' + encodeURIComponent(selected) : '')}>{t('seeReview')}</FinanceLink>
-        {row?.source !== 'manual' && <FinanceLink href={brokerImportHref(row?.id, row?.source)}>{t('brokerSync')}</FinanceLink>}
-        <FinanceLink href={row ? entryHref(row.id) : '/profile?tab=entry#manual-entry'} className="btn">{t('manualEntry')}</FinanceLink>
-    </>;
 }
