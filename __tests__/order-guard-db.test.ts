@@ -10,7 +10,7 @@ vi.mock('@/lib/better-auth/auth', () => ({
 }));
 
 import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db';
-import { getOrderGuide, markOrderPlaced } from '@/lib/actions/order-settings.actions';
+import { getOrderGuide, markOrderPlaced, reconcileOrderLeg } from '@/lib/actions/order-settings.actions';
 
 const col = (name: string) => mongoose.connection.db!.collection(name);
 // Wednesday 2026-12-16, 08:00 in New York
@@ -185,5 +185,74 @@ describe('ETF rollover opening balance', () => {
             opening: { start: '2026-12-09', principal: 980, dividends: 220, other: 5000 } });
         expect((await getOrderGuide('SCHD')).opening).toEqual(guide.opening);
         expect(await col('ledger_cash_flows').countDocuments()).toBe(9);
+    });
+});
+
+describe('order terms remain pinned through reconciliation', () => {
+    const date = '2026-12-14';
+    const account = 'schwab';
+    const ticket = [
+        { duration: 'Day' as const, hundredths: 200, limit: 5100, reserved: 10200 },
+        { duration: 'GTC' as const, hundredths: 100, limit: 5000, reserved: 5000 },
+    ];
+    it('rejects overfilled dollar orders on the server without releasing funds or rewriting debits', async () => {
+        vi.setSystemTime(new Date('2026-12-14T12:30:00Z'));
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,
+            postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
+        const before = await getOrderGuide('QQQI');
+        const terms = [{ ...ticket[0], hundredths: null, reserved: 10000 }];
+        expect(await markOrderPlaced(date, 'QQQI', { account, ticket: terms, version: before.version!, carry: 0, ladder: false })).toEqual({ ok: true });
+        const rows = await col('ledger_fills').insertMany([
+            fill(date, { qty: 1.5, feesCents: 10, amountCents: -7510, sourceRef: 'a' }),
+            fill(date, { qty: 1, amountCents: -5000, sourceRef: 'b' }),
+            fill(date, { qty: 0.5, feesCents: 5, amountCents: -2505, sourceRef: 'c' }),
+        ]);
+        const [a, b, c] = Object.values(rows.insertedIds).map(String);
+        const fresh = await getOrderGuide('QQQI');
+        const edit = { account, date, index: 0, version: fresh.version!, state: 'open' as const, fills: [a, b] };
+        expect(await reconcileOrderLeg(edit)).toBe(false);
+        expect((await getOrderGuide('QQQI')).reservations?.[date]).toBe(10000);
+        expect(await reconcileOrderLeg({ ...edit, fills: [a] })).toBe(true);
+        const partial = await getOrderGuide('QQQI');
+        expect(partial.reservations?.[date]).toBe(2500);
+        expect(await reconcileOrderLeg({ ...edit, version: partial.version!, fills: [a, c] })).toBe(true);
+        const done = await getOrderGuide('QQQI');
+        expect(done.reservations?.[date]).toBe(0);
+        expect(done.cashCents).toBe(24985);
+        expect(done.cashCents).toBe(fresh.cashCents);
+    });
+    it('enforces owner, ledger version, original limit and unique links on partial fills and cancellations', async () => {
+        vi.setSystemTime(new Date('2026-12-14T12:30:00Z'));
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,
+            postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
+        const before = await getOrderGuide('QQQI');
+        expect(before).toMatchObject({ buyDate: date, next: date, cashCents: 40000 });
+        const initial = { account, ticket, version: before.version!, carry: 0, ladder: true };
+        expect(await markOrderPlaced(date, 'QQQI', { ...initial, version: -1 })).toEqual({ ok: false });
+        expect(await markOrderPlaced(date, 'QQQI', { ...initial, account: 'ibkr' })).toEqual({ ok: false });
+        expect(await markOrderPlaced(date, 'QQQI', initial)).toEqual({ ok: true });
+        expect(await markOrderPlaced(date, 'QQQI', initial)).toEqual({ ok: false });
+        const foreign = await col('ledger_fills').insertOne(fill(date, { userId: 'user-b', qty: 1, amountCents: -5000 }));
+        const posted = await col('ledger_fills').insertOne(fill(date, { qty: 1, amountCents: -5000 }));
+        const fresh = await getOrderGuide('QQQI');
+        expect(fresh.reservations?.[date]).toBe(15200);
+        expect(fresh.executions).toHaveLength(1);
+        const edit = { account, date, index: 0, version: fresh.version!, state: 'open' as const, fills: [String(posted.insertedId)] };
+        expect(await reconcileOrderLeg({ ...edit, fills: [String(foreign.insertedId)] })).toBe(false);
+        expect(await reconcileOrderLeg({ ...edit, fills: [...edit.fills, ...edit.fills] })).toBe(false);
+        expect(await reconcileOrderLeg({ ...edit, account: 'ibkr' })).toBe(false);
+        expect(await reconcileOrderLeg(edit)).toBe(true);
+        const partial = await getOrderGuide('QQQI');
+        expect(partial.reservations?.[date]).toBe(10100);
+        expect(await reconcileOrderLeg({ ...edit, state: 'cancelled' })).toBe(false);
+        expect(await reconcileOrderLeg({ ...edit, version: partial.version!, index: 1 })).toBe(false);
+        expect(await reconcileOrderLeg({ ...edit, version: partial.version!, state: 'cancelled' })).toBe(true);
+        const updated = await getOrderGuide('QQQI');
+        expect(updated.tickets?.[0].legs[0]).toMatchObject({ limit: 5100, hundredths: 200, state: 'cancelled' });
+        expect(updated.reservations?.[date]).toBe(5000);
+        expect(updated.cashCents).toBe(35000);
+        expect(await col('ledger_fills').countDocuments()).toBe(2);
+        await col('ledger_fills').deleteOne({ _id: posted.insertedId });
+        expect((await getOrderGuide('QQQI')).reservations?.[date]).toBe(15200);
     });
 });

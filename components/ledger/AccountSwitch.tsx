@@ -1,6 +1,9 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import { FinanceLink, TabLink } from '@/components/finance/Workspace';
+import { brokerImportHref, entryHref } from '@/lib/profile-tabs';
 import { cn } from '@/lib/utils';
 
 // /ledger Portfolio cards (R60, fixed 2026-12-13): every Portfolio's section is already on the page (the "All" view
@@ -14,6 +17,7 @@ const urlFor = (id: string | null) => {
     const url = new URL(window.location.href);
     if (id) url.searchParams.set('account', id);
     else url.searchParams.delete('account');
+    url.searchParams.delete('entry');
     url.hash = '';
     return `${url.pathname}${url.search}`;
 };
@@ -25,6 +29,7 @@ export function AccountSwitchProvider({ initial, ids, children }: { initial: str
             const id = new URL(window.location.href).searchParams.get('account');
             setSelected(id && ids.includes(id) ? id : null);
         };
+        onPop();
         window.addEventListener('popstate', onPop);
         return () => window.removeEventListener('popstate', onPop);
     }, [ids]);
@@ -36,7 +41,7 @@ export function AccountSwitchProvider({ initial, ids, children }: { initial: str
     return <Ctx.Provider value={{ selected, select }}>{children}</Ctx.Provider>;
 }
 
-const useSwitch = (): Switch => useContext(Ctx) ?? { selected: null, select: () => {} };
+export const useSwitch = (): Switch => useContext(Ctx) ?? { selected: null, select: () => {} };
 
 /** One card on top: "all" (id null) or a Portfolio. A real link (opens in a new tab with ⌘/Ctrl), handled in place on a plain click. */
 export function AccountCard({ id, href, children }: { id: string | null; href: string; children: ReactNode }) {
@@ -64,7 +69,7 @@ export function AccountCard({ id, href, children }: { id: string | null; href: s
 export function AccountSection({ id, children }: { id: string; children: ReactNode }) {
     const { selected } = useSwitch();
     return (
-        <div className={cn('flex flex-col gap-3', selected !== null && selected !== id && 'hidden')} data-portfolio={id} hidden={selected !== null && selected !== id}>
+        <div className={cn('finance-stack', selected !== null && selected !== id && 'hidden')} data-portfolio={id} hidden={selected !== null && selected !== id}>
             {children}
         </div>
     );
@@ -81,4 +86,32 @@ export function AccountView({ id, also = false, children }: { id: string | null;
             {children}
         </div>
     );
+}
+
+type PortfolioScope = { id: string; name: string; source: string; check: boolean };
+
+export function PortfolioBar({ rows }: { rows: PortfolioScope[] }) {
+    const t = useTranslations('Finance');
+    const { selected, select } = useSwitch();
+    const count = rows.filter(r => (!selected || selected === r.id) && r.check).length;
+    if (!rows.length) return null;
+    return <div className="finance-line">
+        <nav className="finance-scopes" aria-label={t('portfolio')}>
+            {rows.length > 1 && <button aria-current={!selected ? 'page' : undefined} onClick={() => select(null)}>{t('all')}</button>}
+            {rows.map(r => <button type="button" key={r.id} aria-current={selected === r.id || rows.length === 1 ? 'page' : undefined}
+                onClick={() => select(r.id)}>{r.name}</button>)}
+        </nav>
+        {!!count && <span className="finance-inline text-warn"><TabLink name="reconcile">{t('pendingAccounts', { count })}</TabLink></span>}
+    </div>;
+}
+
+export function LedgerActions({ rows }: { rows: Pick<PortfolioScope, 'id' | 'source'>[] }) {
+    const t = useTranslations('Finance');
+    const { selected } = useSwitch();
+    const row = rows.find(r => r.id === selected) ?? (rows.length === 1 ? rows[0] : undefined);
+    return <>
+        <FinanceLink href={'/performance' + (selected ? '?account=' + encodeURIComponent(selected) : '')}>{t('seeReview')}</FinanceLink>
+        {row?.source !== 'manual' && <FinanceLink href={brokerImportHref(row?.id, row?.source)}>{t('brokerSync')}</FinanceLink>}
+        <FinanceLink href={row ? entryHref(row.id) : '/profile?tab=entry#manual-entry'} className="btn">{t('manualEntry')}</FinanceLink>
+    </>;
 }

@@ -39,6 +39,7 @@ const PAGES: { file: string; before: string[]; merged?: Record<string, string> }
             rulesTitle: 'Profile broker tab (components/profile/BrokerConnectionCard.tsx)',
             statementTitle: 'Profile entry tab (components/profile/DataEntryPanels.tsx)',
             manualTitle: 'Profile entry tab (components/profile/DataEntryPanels.tsx)',
+            entriesTitle: 'components/ledger/LedgerRecords.tsx under the records tab, scoped to the active selection',
             holdingsTitle: 'the dashboard (components/ledger/LedgerDashboard.tsx), a row of pictures per holding; the table is folded under details',
         },
     },
@@ -79,25 +80,28 @@ describe('no block lost (B179)', () => {
         expect(src).toContain('data-reference');
     });
 
-    it('/performance reads: review → behaviour → rule changes → shadow', () => {
+    it('/performance reads: summary → cycles → annual results → protocol → activity, rule changes and shadow', () => {
         const src = read('app/(root)/performance/page.tsx');
         const at = (s: string) => { const i = src.indexOf(s); expect(i, s).toBeGreaterThan(-1); return i; };
-        const order = ['<ProtocolPanel', '<CycleReviewPanel', '<AnnualReviewPanel', "t('boundaryTitle')", "t('behaviorTitle')", "t('watchTitle')", "t('stockTitle')", "t('policyTitle')", "t('fundingTitle')", "t('shadowTitle')"].map(at);
+        const order = ['<ReviewOverview', '<Receipts', '<CycleReviewPanel', '<AnnualReviewPanel', '<ProtocolPanel', '<TabContent name="history"', "t('boundaryTitle')", "t('behaviorTitle')", "t('watchTitle')", "t('stockTitle')", "t('policyTitle')", "t('fundingTitle')", "t('shadowTitle')"].map(at);
         expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
 
-    it('/ledger: formula cards → dashboards → per Portfolio data status → reconcile → holdings table → entries → audits; pending events last (backlog 2026-12-16)', () => {
+    it('/ledger: retains portfolio comparison, pending events, per-portfolio status, reconciliation, holdings and audits across the five tabs', () => {
         const src = read('app/(root)/ledger/page.tsx');
         const at = (s: string, from = 0) => { const i = src.indexOf(s, from); expect(i, s).toBeGreaterThan(-1); return i; };
         const sec = at('<h2 id={`portfolio-${v.account}`}');
         expect(sec).toBeLessThan(at('{dataStatus(inputs[i])}', sec));
         expect(at('{dataStatus(inputs[i])}', sec)).toBeLessThan(at('{reconcilePanel(v', sec));
         expect(at('{reconcilePanel(v', sec)).toBeLessThan(at('{holdingsPanel(v)}', sec));
-        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{recordPanels(v', sec));
-        // the formula row, then a dashboard per view (mockup v3), then the details per Portfolio
-        expect(at('data-testid="account-cards"')).toBeLessThan(at('<LedgerDashboard'));
-        expect(at('<LedgerDashboard')).toBeLessThan(at('{sections}'));
-        expect(at('{sections}')).toBeLessThan(at('id="pending-events"'));
+        expect(at('{holdingsPanel(v)}', sec)).toBeLessThan(at('{recordPanels(audits[i]', sec));
+        expect(at('<PortfolioBar')).toBeLessThan(at('<LedgerDashboard'));
+        expect(at('<LedgerDashboard')).toBeLessThan(at('data-testid="account-cards"'));
+        expect(at('<TabContent name="records">')).toBeLessThan(at('<LedgerRecords'));
+        expect(at('<LedgerRecords')).toBeLessThan(at('id="pending-events"'));
+        expect(at('id="pending-events"')).toBeLessThan(at('{sections}'));
+        const dashboard = read('components/ledger/LedgerDashboard.tsx');
+        for (const tab of ['assets', 'positions', 'flow', 'reconcile']) expect(dashboard).toContain(`<TabContent name="${tab}">`);
     });
 
     it('/ledger only shows: no import, broker-number or hand-entry form; Profile has them (backlog 2026-12-16)', () => {

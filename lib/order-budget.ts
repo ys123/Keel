@@ -27,6 +27,8 @@ export type BudgetLedger = {
     rolloverMode?: RolloverMode;
     cashReserveCents?: number;
     opening?: OpeningCash;
+    /** Remaining amounts of explicitly saved order tickets, keyed by buy day, including still-open GTC legs. */
+    reservations?: Record<string, number>;
 };
 
 type Inputs = {
@@ -92,6 +94,10 @@ function allocate(key: string, dates: string[], target: string, input: Inputs, i
             spent -= applied;
             mergedFromOpening += applied;
         }
+        if (mark && ledger.reservations?.[date] !== undefined) {
+            covered.add(date);
+            continue;
+        }
         if (mark && (!paid || mark.ladder)) pending = true;
         if (!paid && plan[date]) held += plan[date].amount;
     }
@@ -112,7 +118,9 @@ function allocate(key: string, dates: string[], target: string, input: Inputs, i
     const rollover = opening ? Math.max(0, opening.principal + extra - mergedFromOpening) : 0;
     const dividendReserve = ledger.reinvestmentMode === 'drip'
         ? Math.max(0, netDividends - Math.max(0, spent - monthly - rollover)) : 0;
-    const principal = monthly + credit + rollover - spent;
+    const heldInCycle = Object.entries(ledger.reservations ?? {}).reduce((n, [date, hold]) =>
+        date >= dates[0] && date < target ? n + hold : n, 0);
+    const principal = monthly + credit + rollover - spent - heldInCycle;
     // A missing debit can affect both the cycle and the account. Reserve it once against
     // the smaller pool. Otherwise an incomplete ledger could use the same cash twice.
     const available = Math.max(0, (rolling ? Math.min(principal, ledger.cashCents! - dividendReserve) : principal) - held);
@@ -149,8 +157,9 @@ export function orderBudget(input: Inputs) {
     // Release only what has already reduced the cash balance.
     const priorDrip = opening && ledger?.reinvestmentMode === 'drip' && ledger.activity
         ? Math.max(0, opening.dividends + Math.min(0, dividendBalance(ledger.activity, dates[0], next))) : 0;
-    const pool = ledger?.cashCents != null && (enabled || priorDrip > 0)
-        ? { ...ledger, cashCents: Math.max(0, ledger.cashCents - reserve - priorDrip) } : ledger;
+    const reservedOrders = Object.entries(ledger?.reservations ?? {}).reduce((n, [date, hold]) => date !== next ? n + hold : n, 0);
+    const pool = ledger?.cashCents != null && (enabled || priorDrip > 0 || reservedOrders > 0)
+        ? { ...ledger, cashCents: Math.max(0, ledger.cashCents - reserve - priorDrip - reservedOrders) } : ledger;
     // A carry cannot spend a dividend just paid on d1. The current leg
     // computes its own reserve on the balance left after the capped carry.
     const newDrip = pool?.reinvestmentMode === 'drip' && pool.activity
@@ -179,12 +188,12 @@ export function orderBudget(input: Inputs) {
     // A previous-cycle order that has no matching fill may still consume cash.
     // Confirmation is local to this quote, never a change to the ledger.
     const activity = ledger?.activity;
-    const unresolved = enabled && activity?.placed.some(mark => mark.date < dates[0] &&
+    const unresolved = enabled && activity?.placed.some(mark => mark.date < dates[0] && ledger?.reservations?.[mark.date] === undefined &&
         (mark.ladder || !activity.buys.some(b => b.symbol === mark.symbol && b.date >= mark.date &&
             b.date < dates[0] && b.date < buyWeekEnd(mark.date) && b.date <= activity.asOf)));
     const pending = !!unresolved || current.pending || !!previous?.pending || (!!previous?.missing && previous.rolling);
-    const blocked = unavailable || current.done || invalid || (pending && !input.verified) ||
+    const blocked = (reservedOrders > 0 && ledger?.cashCents == null) || unavailable || current.done || invalid || (pending && !input.verified) ||
         input.ledger?.importState.state === 'stale' || (!!input.ledger && !input.monthly(key));
     const amount = blocked ? 0 : manual ?? me?.amount ?? 0;
-    return { ...current, unavailable, reserve, priorDrip, plan, planFor, basePlanFor, carry, pending, invalid, amount };
+    return { ...current, unavailable, reservedOrders, reserve, priorDrip, plan, planFor, basePlanFor, carry, pending, invalid, amount };
 }

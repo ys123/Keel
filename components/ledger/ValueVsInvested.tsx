@@ -19,12 +19,12 @@ const short = (cents: number) => {
 // filled red where the value is under the money in. "3 months · All" picks the window in the browser.
 export default function ValueVsInvested({ points }: { points: Point[] }) {
     const t = useTranslations('LedgerPage.dash');
-    const [range, setRange] = useState<'3m' | 'all'>('all');
+    const [range, setRange] = useState<'1m' | '3m' | 'all'>('3m');
     const [hover, setHover] = useState<number | null>(null);
     const shown = useMemo(() => {
         if (range === 'all' || !points.length) return points;
         const last = points.at(-1)!.d;
-        const from = new Date(Date.parse(`${last}T00:00:00Z`) - 92 * 86_400_000).toISOString().slice(0, 10);
+        const from = new Date(Date.parse(`${last}T00:00:00Z`) - (range === '1m' ? 31 : 92) * 86_400_000).toISOString().slice(0, 10);
         return points.filter((p) => p.d >= from);
     }, [points, range]);
 
@@ -53,14 +53,14 @@ export default function ValueVsInvested({ points }: { points: Point[] }) {
     return (
         <div className="flex flex-col gap-2" data-value-vs-invested>
             <div className="flex justify-end gap-1 text-[12px]">
-                {(['3m', 'all'] as const).map((r) => (
+                {(['1m', '3m', 'all'] as const).map((r) => (
                     <button key={r} type="button" onClick={() => { setRange(r); setHover(null); }} aria-pressed={range === r}
                         className={`rounded px-2 py-0.5 ${range === r ? 'bg-hover font-semibold text-foreground' : 'text-faint'}`}>{t(`range.${r}`)}</button>
                 ))}
             </div>
             <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={t('historyTitle')}
-                onMouseLeave={() => setHover(null)}
-                onMouseMove={(e) => {
+                onPointerLeave={() => setHover(null)}
+                onPointerMove={(e) => {
                     const box = e.currentTarget.getBoundingClientRect();
                     const px = ((e.clientX - box.left) / box.width) * W;
                     const k = Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (shown.length - 1));

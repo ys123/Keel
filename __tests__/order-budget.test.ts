@@ -229,3 +229,23 @@ describe('optional ETF cash rollover', () => {
         expect(calc(1).available).toBe(130000 - first.amount);
     });
 });
+
+describe('pinned order reservations', () => {
+    it('withholds outstanding orders once against each pool even after manual verification', () => {
+        const x = inputs(1, [buy(dates[0], 9500)], [placed(dates[0], 0, true)], 81000);
+        x.ledger.reservations = { [dates[0]]: 10000 };
+        expect(orderBudget({ ...x, verified: true })).toMatchObject({ available: 71000, reservedOrders: 10000, held: 0 });
+        x.ledger.cashCents = 200000;
+        expect(orderBudget(x)).toMatchObject({ available: 80500, held: 0, pending: false });
+        x.ledger.reservations[dates[0]] = 0;
+        expect(orderBudget(x).available).toBe(90500);
+    });
+
+    it('preserves GTC holds across cycles and fails closed on an unknown cash balance', () => {
+        const x = inputs(0, [], [], 42000);
+        x.ledger.reservations = { '2026-11-09': 14000 };
+        expect(orderBudget(x)).toMatchObject({ available: 28000, reservedOrders: 14000 });
+        x.ledger.cashCents = null;
+        expect(orderBudget(x).amount).toBe(0);
+    });
+});

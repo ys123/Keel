@@ -1,8 +1,10 @@
+import { behaviorEventModel } from '@/database/models/behavior-event.model';
+import { receiptKey, returnPeriods } from './overview';
 import { visibleEntries } from '@/lib/ledger/visible';
 import 'server-only';
 import { cache } from 'react';
 import { connectToDatabase } from '@/database/mongoose';
-import { cashFlowModel, fillModel } from '@/database/models/ledger.model';
+import { cashFlowModel, fillModel, ledgerImportModel } from '@/database/models/ledger.model';
 import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
 import { getBaseRates } from '@/lib/market/base-rates';
@@ -145,13 +147,13 @@ async function basketReturns(userId: string, basket: readonly EtfTarget[], from:
 export const readAnnualEntries = cache(async (userId: string): Promise<AnnualEntry[]> => {
     const db = await connectToDatabase();
     const [fills, flows] = await Promise.all([
-        fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, action: 1, price: 1, note: 1, reinvestment: 1 }).lean(),
+        fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, amountCents: 1, action: 1, price: 1, feesCents: 1, note: 1, reinvestment: 1 }).lean(),
         cashFlowModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date },
             $or: [{ amountCents: { $lte: 0 } }, { postedDate: { $lte: nowInNewYork().date } }, { postedDate: { $exists: false } }],
         }, { account: 1, symbol: 1, postedDate: 1, effectiveDate: 1, type: 1, amountCents: 1, action: 1 }).lean(),
     ]);
     return [
-        ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, action: f.action, price: f.price, note: f.note, reinvestment: f.reinvestment })),
+        ...fills.map((f) => ({ account: f.account as LedgerAccount, kind: 'fill' as const, date: f.effectiveDate, amountCents: f.amountCents, symbol: f.symbol.toUpperCase(), qty: f.qty, action: f.action, price: f.price, feesCents: f.feesCents, note: f.note, reinvestment: f.reinvestment })),
         ...flows.map((c) => ({ account: c.account as LedgerAccount, kind: 'cash_flow' as const, date: ledgerDay({ ...c, kind: 'cash_flow' }), amountCents: c.amountCents, symbol: (c.symbol ?? '').toUpperCase(), type: c.type, action: c.action })),
     ];
 });
@@ -174,24 +176,36 @@ export function closeLookup(bars: Readonly<Record<string, readonly CycleBar[]>>)
 }
 
 /** /performance → "Each year" (R37). */
-export async function getAnnualReview(): Promise<AnnualReview> {
+export async function getReturnReview(account?: string) {
     const userId = await requireUserIdForRead();
     const [all, schedule, portfolios, names] = await Promise.all([readAnnualEntries(userId), readPlanSchedule(userId), getPortfolios(userId), portfolioNames(userId)]);
     // R60: archived Portfolios are left out of the review and its totals (their records stay)
-    const ids = portfolios.map((p) => p.id);
+    const ids = portfolios.map((p) => p.id).filter(id => !account || id === account);
+    const db = await connectToDatabase();
+    const incomplete = !!await ledgerImportModel(db).exists({ userId, account: { $in: ids }, state: { $in: ['pending', 'failed'] } });
     const entries = all.filter((e) => ids.includes(e.account));
     const first = entries.reduce((m, e) => (e.date < m ? e.date : m), '9999-12-31');
     const symbols = [...new Set(entries.filter((e) => e.kind === 'fill' && e.symbol).map((e) => e.symbol!))];
     const bars = await readStoredBars(symbols, addDays(first, -10));
-    return {
-        ...annualReview({ entries, close: closeLookup(bars), today: nowInNewYork().date, closed: schedule.closed, accounts: ids.filter((id) => entries.some((e) => e.account === id)) }),
+    const close = closeLookup(bars);
+    const review: AnnualReview = {
+        ...annualReview({ entries, close, today: nowInNewYork().date, closed: schedule.closed, accounts: ids.filter((id) => entries.some((e) => e.account === id)) }),
         names,
     };
+    return { review, incomplete, periods: returnPeriods(entries, review, close, schedule.closed) };
+}
+
+export async function getAnnualReview(): Promise<AnnualReview> {
+    return (await getReturnReview()).review;
 }
 
 // ---- R56: fill quality ----
 
 export type FillQualityView = {
+    planAccount?: string | null;
+    plannedDates?: string[];
+    /** A manual no-fill statement. Never creates, edits, or suppresses a ledger fill. */
+    checked?: string[];
     rows: QualityRow[];
     missed: MissedBuy[];
     cycles: CycleQuality[];
@@ -255,15 +269,17 @@ async function iexAverages(userId: string, fills: readonly QualityFill[], power:
 export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<FillQualityView> => {
     const userId = await requireUserIdForRead();
     const db = await connectToDatabase();
-    const [raw, schedule, settings, versions, creds] = await Promise.all([
+    const [raw, schedule, settings, versions, creds, portfolios] = await Promise.all([
         fillModel(db).find({ userId, ...await visibleEntries(userId), effectiveDate: { $lte: nowInNewYork().date }, qty: { $gt: 0 }, amountCents: { $lt: 0 }, reinvestment: { $ne: true } }, { account: 1, symbol: 1, effectiveDate: 1, qty: 1, price: 1 }).lean(),
         readPlanSchedule(userId),
         readOrderSettings(userId),
         readPolicyVersions(userId).catch(() => []),
         getTiingoCredentials().catch(() => ({ key: null, plan: 'starter' as const })),
+        getPortfolios(userId),
     ]);
     const today = nowInNewYork().date;
-    const fills: QualityFill[] = raw.map((f) => ({ id: String(f._id), account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, price: f.price }));
+    const active = new Set(portfolios.map(p => p.id));
+    const fills: QualityFill[] = raw.filter(f => active.has(f.account)).map((f) => ({ id: String(f._id), account: f.account as LedgerAccount, symbol: f.symbol.toUpperCase(), date: f.effectiveDate, qty: f.qty, price: f.price }));
     // R60: the plan's buys are the ETF Portfolio's (Schwab before)
     const etfId = (await portfolioByRole(userId, 'etf'))?.id ?? null;
     const schwab = fills.filter((f) => f.account === etfId);
@@ -279,10 +295,10 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const fromCycle = firstBuy < '9999' ? cycleOf(firstBuy, schedule).d1 : '9999-12-31';
     const choices = await readBoundaryChoices(userId);
     const weekEnd = (d: string) => lastTradingDayOfWeek(d, schedule.closed);
-    const plannedDates = planBuyDates(today, schedule).filter(d => d >= fromCycle && weekEnd(d) <= done &&
+    const scheduled = planBuyDates(today, schedule).filter(d => d >= fromCycle && weekEnd(d) <= done &&
         !(choices[d] === 'merge' && boundaryOf(d, schedule.closed, schedule.funding)?.last === d));
 
-    const symbols = [...new Set([...fills.map((f) => f.symbol), ...plannedDates.map(plannedSymbol)])];
+    const symbols = [...new Set([...fills.map((f) => f.symbol), ...scheduled.map(plannedSymbol)])];
     const earliest = [firstBuy, ...fills.map((f) => f.date)].reduce((m, d) => (d < m ? d : m), today);
     const bars = await readQualityBars(symbols, addDays(earliest, -MARKUP_HISTORY_DAYS));
     const iex = await iexAverages(userId, fills, fetchIex && creds.plan === 'power' && !!creds.key, today);
@@ -292,15 +308,20 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         return inPlanBasket(f, etfId, targets, plannedSymbol(f.date));
     };
     const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), plannedFill);
+    const unallocated = new Set<string>();
     const plannedAmount = (date: string, limitCents: number) => {
         const c = cycleOf(date, schedule);
         const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
         if (!(M > 0)) return null;
         const projected = withMerges((key, dates) => monthlyPlan(Math.round(Number(settings.month[key] || 0) * 100), dates, limitCents),
             schedule.closed, schedule.funding, choices);
-        return projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
+        const amount = projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
+        if (!amount) unallocated.add(date);
+        return amount;
     };
-    const missed = missedBuys({ dates: plannedDates, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount });
+    const missed = missedBuys({ dates: scheduled, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount });
+    // A whole-share week deliberately allocated zero is neither a fill nor a missed order.
+    const plannedDates = scheduled.filter(d => !unallocated.has(d));
     const keyOf = new Map<string, string>();
     const cycleKey = (d: string) => {
         let k = keyOf.get(d);
@@ -308,5 +329,9 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         return k;
     };
     const { cycles, total } = qualityByCycle(rows, missed, plannedDates, cycleKey);
-    return { rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
+    const refs = etfId ? missed.map(m => receiptKey(etfId, m.date, m.symbol)) : [];
+    const checked = refs.length ? await behaviorEventModel(db)
+        .find({ userId, type: 'receipt_check', ref: { $in: refs } }, { _id: 0, date: 1 }).lean() : [];
+    return { planAccount: etfId, plannedDates, checked: checked.flatMap(r => r.date ? [r.date] : []),
+        rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
 });

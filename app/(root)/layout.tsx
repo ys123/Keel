@@ -1,3 +1,4 @@
+import '@/components/finance/workspace.css';
 import { getSession } from "@/lib/better-auth/auth";
 import { redirect } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
