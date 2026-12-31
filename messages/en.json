@@ -1,7 +1,5 @@
 {
   "Finance": {
-    "manualEntry": "Add record",
-    "brokerSync": "Broker import",
     "assets": "Assets",
     "positions": "Holdings",
     "records": "Transactions",
@@ -22,7 +20,6 @@
     "seeLedger": "Open ledger",
     "checkLedger": "Check transactions",
     "seePlan": "Weekly orders",
-    "seeReview": "Review returns",
     "noData": "No records yet",
     "unavailable": "Data unavailable. Refresh to retry.",
     "estimate": "Provisional",

@@ -44,13 +44,12 @@ type Props = {
     page: Page;
     initial?: string;
     children: ReactNode;
-    action?: ReactNode;
     selection?: ReactNode;
     accounts?: { id: string; name: string }[];
     account?: string;
 };
 
-export default function Workspace({ page, initial, selection, accounts, account, action, children }: Props) {
+export default function Workspace({ page, initial, selection, accounts, account, children }: Props) {
     const t = useTranslations('Finance');
     const [tab, setTab] = useState<Tab>(() => selected(page, initial));
     const nav = useRef<HTMLElement>(null);
@@ -116,7 +115,7 @@ export default function Workspace({ page, initial, selection, accounts, account,
 
     return <TabContext.Provider value={{ tab, open }}>
         <div className="finance-page">
-            <header className="finance-header"><h1>{t(page)}</h1><div className="finance-inline">{action}</div></header>
+            <header className="finance-header"><h1>{t(page)}</h1></header>
             <nav className="finance-tabs" role="tablist" aria-label={t(page)} ref={nav}>
                 {keys.map((key, i) => <button key={key} type="button" role="tab" id={`${page}-tab-${key}`}
                     tabIndex={tab === key ? 0 : -1} aria-selected={tab === key} aria-controls={`${page}-content`}
