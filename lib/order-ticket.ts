@@ -1,4 +1,5 @@
 import type { Order } from './order-calc';
+import { productCents } from './ledger/money';
 
 export type OrderLeg = {
     limit: number;
@@ -37,7 +38,8 @@ export function validateTicket(value: OrderLeg[], ladder: boolean) {
 
 export function eligibleFill(ticket: Ticket, leg: StoredLeg, fill: Execution) {
     return ticket.symbol === fill.symbol && fill.date >= ticket.date && (leg.duration !== 'Day' || fill.date === ticket.date) &&
-        fill.price > 0 && fill.price * 100 <= leg.limit + 1e-6 && fill.qty > 0 && fill.spent > 0;
+        fill.price > 0 && fill.price * 100 <= leg.limit + 1e-6 && Number.isFinite(fill.qty) && fill.qty > 0 &&
+        Number.isSafeInteger(fill.spent) && fill.spent > 0;
 }
 
 /** Never assume a matching weekly trade filled every GTC leg. Only linked ledger fills reduce a reservation.
@@ -46,8 +48,12 @@ export function legBalance(ticket: Ticket, leg: StoredLeg, executions: Execution
     const fills = executions.filter(e => leg.fills.includes(e.id) && eligibleFill(ticket, leg, e));
     const spent = fills.reduce((s, e) => s + e.spent, 0);
     const qty = fills.reduce((s, e) => s + e.qty, 0);
-    const remaining = leg.hundredths === null ? leg.reserved - spent : Math.ceil((leg.hundredths / 100 - qty) * leg.limit - 1e-6);
-    const invalid = fills.length !== leg.fills.length || (leg.hundredths !== null && qty > leg.hundredths / 100 + 1e-7);
+    // The broker's debit includes fees and possibly taxes. Only executed principal
+    // counts towards a dollar order. Keep the full debit for cash reporting.
+    const principal = leg.hundredths === null ? fills.reduce((s, e) => s + productCents(e.qty, e.price), 0) : 0;
+    const remaining = leg.hundredths === null ? leg.reserved - principal : Math.ceil((leg.hundredths / 100 - qty) * leg.limit - 1e-6);
+    const invalid = fills.length !== leg.fills.length || !Number.isSafeInteger(spent) ||
+        (leg.hundredths === null ? !Number.isSafeInteger(principal) || principal > leg.reserved : qty > leg.hundredths / 100 + 1e-7);
     const held = invalid ? leg.reserved : leg.state === 'open' ? Math.max(0, remaining) : 0;
     return { held, spent, qty, invalid, filled: !invalid && remaining <= 0 };
 }

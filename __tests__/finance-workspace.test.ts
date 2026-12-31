@@ -74,6 +74,19 @@ describe('saved order terms and partial receipts', () => {
         for (const changed of [{ symbol: 'DEF' }, { price: 51 }, { date: '2026-12-15' }, { qty: 3 }])
             expect(legBalance(ticket, ticket.legs[0], [{ ...fill, ...changed }]).invalid).toBe(true);
     });
+    it('caps dollar orders by cumulative trade value and keeps fees out of the filled principal', () => {
+        const leg = { ...ticket.legs[0], hundredths: null };
+        const first = { ...fill, price: 10, qty: 6, spent: 6010 };
+        const second = { ...first, id: 'b', qty: 4, spent: 4010 };
+        const both = { ...leg, fills: ['a', 'b'] };
+        expect(legBalance(ticket, leg, [{ ...first, qty: 50, spent: 50000 }])).toMatchObject({ invalid: true, held: 10000, filled: false });
+        expect(legBalance(ticket, leg, [first])).toMatchObject({ invalid: false, spent: 6010, held: 4000, filled: false });
+        expect(legBalance(ticket, both, [first, second])).toMatchObject({ invalid: false, spent: 10020, held: 0, filled: true });
+        const over = [first, { ...second, qty: 4.001, spent: 4011 }];
+        for (const state of ['open', 'cancelled', 'expired'] as const) {
+            expect(legBalance(ticket, { ...both, state }, over)).toMatchObject({ invalid: true, held: 10000, filled: false });
+        }
+    });
     it('checks integer reservations for every mode and strips caller-supplied release flags', () => {
         for (const mode of ['whole', 'frac', 'amt'] as const) {
             const order = orderFor(42222, 5034, mode, .005);

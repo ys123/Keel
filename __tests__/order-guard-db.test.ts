@@ -195,6 +195,32 @@ describe('order terms remain pinned through reconciliation', () => {
         { duration: 'Day' as const, hundredths: 200, limit: 5100, reserved: 10200 },
         { duration: 'GTC' as const, hundredths: 100, limit: 5000, reserved: 5000 },
     ];
+    it('rejects overfilled dollar orders on the server without releasing funds or rewriting debits', async () => {
+        vi.setSystemTime(new Date('2026-12-14T12:30:00Z'));
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,
+            postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
+        const before = await getOrderGuide('QQQI');
+        const terms = [{ ...ticket[0], hundredths: null, reserved: 10000 }];
+        expect(await markOrderPlaced(date, 'QQQI', { account, ticket: terms, version: before.version!, carry: 0, ladder: false })).toEqual({ ok: true });
+        const rows = await col('ledger_fills').insertMany([
+            fill(date, { qty: 1.5, feesCents: 10, amountCents: -7510, sourceRef: 'a' }),
+            fill(date, { qty: 1, amountCents: -5000, sourceRef: 'b' }),
+            fill(date, { qty: 0.5, feesCents: 5, amountCents: -2505, sourceRef: 'c' }),
+        ]);
+        const [a, b, c] = Object.values(rows.insertedIds).map(String);
+        const fresh = await getOrderGuide('QQQI');
+        const edit = { account, date, index: 0, version: fresh.version!, state: 'open' as const, fills: [a, b] };
+        expect(await reconcileOrderLeg(edit)).toBe(false);
+        expect((await getOrderGuide('QQQI')).reservations?.[date]).toBe(10000);
+        expect(await reconcileOrderLeg({ ...edit, fills: [a] })).toBe(true);
+        const partial = await getOrderGuide('QQQI');
+        expect(partial.reservations?.[date]).toBe(2500);
+        expect(await reconcileOrderLeg({ ...edit, version: partial.version!, fills: [a, c] })).toBe(true);
+        const done = await getOrderGuide('QQQI');
+        expect(done.reservations?.[date]).toBe(0);
+        expect(done.cashCents).toBe(24985);
+        expect(done.cashCents).toBe(fresh.cashCents);
+    });
     it('enforces owner, ledger version, original limit and unique links on partial fills and cancellations', async () => {
         vi.setSystemTime(new Date('2026-12-14T12:30:00Z'));
         await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,

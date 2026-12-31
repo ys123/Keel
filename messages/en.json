@@ -167,7 +167,7 @@
     "expired": "Expired",
     "legHelp": "Check the broker first. Cancelled or expired releases the unfilled reservation in Keel without sending a cancellation.",
     "apply": "Confirm review",
-    "invalidLinks": "A linked trade changed. Reconcile it again.",
+    "invalidLinks": "Check the fills again. A trade changed or the total shares or trade value exceed the original order.",
     "heldHelp": "Marked terms stay fixed. Post each fill and match it to the correct leg.",
     "pastOrders": "Prior orders",
     "verifyOrder": "I checked the broker order and fills",
