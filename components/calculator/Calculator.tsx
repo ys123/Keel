@@ -1,5 +1,10 @@
 'use client';
 
+import { FinanceLink } from '@/components/finance/Workspace';
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import OrderTickets from '@/components/calculator/OrderTickets';
+import { snapshot } from '@/lib/order-ticket';
+import { buyWeekEnd } from '@/lib/calendar/month';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
@@ -104,6 +109,11 @@ function useOrderLivePrice(symbol: string): { price: number; source: LiveSource 
 
 export default function Calculator({ compact = false }: { compact?: boolean }) {
     const t = useTranslations('Calculator');
+    const f = useTranslations('Finance');
+    const [recordEarlier, setRecordEarlier] = useState(false);
+    const [savingMark, setSavingMark] = useState(false);
+    const [confirming, setConfirming] = useState('');
+    const submitting = useRef(false);
     const locale = useLocale();
     const timeZone = useTimeZone() ?? 'UTC';
     const [st, setSt] = useState<Settings>(DEFAULTS);
@@ -145,7 +155,13 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         }, SAVE_DELAY_MS);
         return () => clearTimeout(timer);
     }, [st, ready, settingsFailed]);
-    const update = (patch: Partial<Settings>) => { dirty.current = true; setSt((s) => ({ ...s, ...patch })); };
+    const update = (patch: Partial<Settings>) => {
+        dirty.current = true;
+        setChecked('');
+        setConfirming('');
+        setRecordEarlier(false);
+        setSt(s => ({ ...s, ...(patch.sym && patch.sym !== s.sym ? { manual: {}, manualDate: undefined } : {}), ...patch }));
+    };
 
     // The investment policy in force (T11) decides the order type and share mode, and the ETF basket (R7). A change
     // saved in Profile waits out its cooling-off period; until then the old version keeps applying here.
@@ -213,6 +229,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         const id = ++request.current;
         setChecked('');
         setGuide(null);
+        setRecordEarlier(false);
+        setConfirming('');
         setGuideFailed(false);
         getOrderGuide(sym).then(g => {
             if (id !== request.current) return;
@@ -269,7 +287,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const awaitingQuote = !live && isRegularHours(session.minutes, isTradingDay(session.date), session.date);
     const r = ref[sym];
     const fetched = r && r !== 'loading' ? r : null;
-    const manual = st.manual[sym];
+    const manual = st.manualDate && st.manualDate !== cyc?.next ? undefined : st.manual[sym];
     // Bars more than one session old: no limit and no quantity, unless the close was typed in by hand (A3)
     const priceConflict = !manual && !!live && !!fetched?.closeCents && Math.abs(live.price * 100 / fetched.closeCents - 1) > 0.15;
     const stale = !manual && (!!fetched?.freshness.stale || priceConflict);
@@ -286,7 +304,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const next = cyc?.next ?? null;
     const M = cyc ? cents(st.month[cyc.key]) : 0;
     const over = next && st.over[next] ? cents(st.over[next]) : null;
-    const checkKey = [next, sym, M, over, cap, planType, shareMode].join('|');
+    const checkKey = [next, sym, M, over, cap, planType, shareMode, guide?.account, guide?.version, guide?.cashCents, guide?.lastImportAt].join('|');
     const verified = checkKey === checked;
     const mismatch = !!guide && !guide.noPortfolio && !!cyc && (guide.next !== next || guide.activity?.asOf !== today);
     const usable = !guideFailed && !needsPick && (basket.length < 2 || allocation !== undefined || picked) && !!guide && !!cyc && !guide.noPortfolio && !mismatch && !choosing;
@@ -318,13 +336,19 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const reserved = okOrders.reduce((s, o) => s + o.reserved, 0);
     const lines = okOrders.map((o) => orderLine(sym, o, isLadder && o.leg !== 1 ? 'GTC' : 'Day'));
     // R39: the card's two guards (ledger more than 35 days old; more frozen than the ledger's Schwab cash)
-    const gate: CardGate = guide ? cardGate({ importState: guide.importState, reservedCents: reserved, cashCents: guide.cashCents }) : null;
+    const freeCash = guide?.cashCents == null ? null : Math.max(0, guide.cashCents - (budget?.reservedOrders ?? 0));
+    const gate: CardGate = guide ? cardGate({ importState: guide.importState, reservedCents: reserved, cashCents: freeCash }) : null;
+    const preview = !!guide && guide.buyDate !== next;
+    const actionable = !!guide?.buyDate && !preview && !guide.placed && !guide.filled && usable && policyReady &&
+        !gate && reserved > 0 && !savingMark && !budget?.done;
+    const marker = [checkKey, reserved, lines.join('|')].join('|');
+    const ledgerHref = '/ledger?' + new URLSearchParams({ tab: 'records', ...(guide?.account && { account: guide.account }), ...(guide?.buyDate && { from: guide.buyDate }) });
     const nextBuy = cyc?.dates.find((d) => d > (next ?? '') && plan[d]);
     // Against the highest limit on the card (leg 1 of a ladder): would the order fill at today's price?
     const topLimit = okOrders.reduce((m, o) => Math.max(m, o.L), 0);
     const liveCmp = live && topLimit ? compareLive(Math.round(live.price * 100), topLimit) : null;
     // R28: the decision chart on the stock page draws these limits as they are; it never works them out itself
-    const limitsKey = next && today && okOrders.length && !gate ? `${sym}|${next}|${today}|${okOrders.map((o) => o.L).join(',')}` : '';
+    const limitsKey = next && today && okOrders.length && actionable ? `${sym}|${next}|${today}|${okOrders.map((o) => o.L).join(',')}` : '';
     // Test report BUG-13: once the card has no order for this symbol (amount or close cleared, a typed close not yet
     // confirmed, policy unread), the stored limits go too, so the stock page stops drawing an old "this week's limit".
     const cardSettled = ready && r !== 'loading' && policy !== undefined;
@@ -367,10 +391,25 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     ) : null;
 
     const placeOrder = async () => {
-        if (!guide?.buyDate || !usable) return;
-        const carry = guide.buyDate === next ? Math.min(budget?.carry ?? 0, reserved) : 0;
-        const res = await markOrderPlaced(guide.buyDate, sym, { carry, ladder: isLadder }).catch(() => ({ ok: false }));
-        if (res.ok) { toast.success(t('stepPlacedSaved')); loadGuide(); } else toast.error(t('saveFailed'));
+        if (!guide?.buyDate || !actionable || submitting.current || confirming !== marker) return;
+        submitting.current = true;
+        setSavingMark(true);
+        const carry = Math.min(budget?.carry ?? 0, reserved);
+        try {
+            await saves.current;
+            if (revision.current < 0) return;
+            const result = await markOrderPlaced(guide.buyDate, sym, {
+                carry, ladder: isLadder, ticket: snapshot(okOrders), version: guide.version, account: guide.account,
+            });
+            if (result.ok) toast.success(t('stepPlacedSaved'));
+            else toast.error(f('error'));
+        } catch { toast.error(t('saveFailed')); }
+        finally {
+            submitting.current = false;
+            setSavingMark(false);
+            setConfirming('');
+            loadGuide();
+        }
     };
     const choose = async (c: Choice) => {
         if (!boundary) return;
@@ -406,19 +445,19 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
 
     // One order as the card shows it. `copy` false (R39, cash short): the numbers stay readable, with no copy buttons.
     const orderBox = (o: Shown, i: number, opts: { ladder: boolean; gate: CardGate; amountC: number }) => {
-        const copy = !opts.gate;
+        const copy = actionable && !opts.gate;
         if (!o.ok) return <div key={i} className="card p-4 text-[14px] text-down">{t('underOne', { symbol: sym, amount: usd(opts.amountC) })}</div>;
         const tif = opts.ladder && o.leg !== 1 ? 'GTC' : 'Day';
         const qty = o.mode === 'amt' ? (o.amount / 100).toFixed(2) : o.mode === 'frac' ? (o.qh / 100).toFixed(2) : String(o.n);
         const pct = ((o.L / P - 1) * 100).toFixed(2);
         const field = (label: string, value: string, big = false) => copy
             ? <CopyField label={label} value={value} big={big} />
-            : <div className="flex flex-col gap-0.5 rounded-md border border-down/40 px-2.5 py-1.5"><span className="text-[11px] text-faint">{label}</span><span className={cn('num', big ? 'text-[18px]' : 'text-[15px]')}>{value}</span></div>;
+            : <div className="flex flex-col gap-0.5 rounded-md border border-line px-2.5 py-1.5"><span className="text-[11px] text-faint">{label}</span><span className={cn('num', big ? 'text-[18px]' : 'text-[15px]')}>{value}</span></div>;
         return (
-            <div key={i} className={cn('card flex flex-col gap-2.5 p-3.5', !copy && 'border-down/60')}>
+            <div key={i} className={cn('card flex flex-col gap-2.5 p-3.5', !!opts.gate && 'border-down/60')}>
                 {i === 0 && cashShortLine(opts.gate)}
                 <div className="flex items-center justify-between text-[13px]">
-                    <b>{opts.ladder ? (o.merged?.length ? t('legMerged', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1, merged: o.merged }), from: o.merged.join(t('legJoin')) }) : t('leg', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1 }) })) : copy ? t('tapToCopy') : t('noCopy')}</b>
+                    <b>{opts.ladder ? (o.merged?.length ? t('legMerged', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1, merged: o.merged }), from: o.merged.join(t('legJoin')) }) : t('leg', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1 }) })) : copy ? t('tapToCopy') : opts.gate ? t('noCopy') : f('preview')}</b>
                     <span className="num text-faint">{t('reserve', { amount: usd(o.reserved) })}</span>
                 </div>
                 <div className="grid grid-cols-[1fr_1fr_1.2fr] gap-2">
@@ -482,19 +521,97 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         } : null,
     ].filter((x): x is NoteLine => x !== null);
 
+
+    const explanation = (
+        <>
+                {usable && budget && M > 0 && me && !budget.unavailable && !budget.done && gate?.kind !== 'import_stale' && (
+                    <div className="flex flex-col gap-1 text-[13px] text-faint" data-budget>
+                        {C > 0 && <strong className="num text-ink">{t('budgetThisBuy', { amount: usd(C) })}</strong>}
+                        {budget.rolling ? <>
+                            <p>{t('budgetFlow', { spent: usd(budget.spent), available: usd(budget.available), n: budget.remaining })}</p>
+                            {guide?.cashCents != null && <div className="space-y-1" data-rollover={guide.rolloverMode ?? 'off'}>
+                                <p>{t('cashAndRollover', { cash: usd(guide.cashCents), amount: usd(budget.rollover) })} · {rolloverLink}</p>
+                                {guide.opening && guide.rolloverMode !== 'off' && <details>
+                                    <summary className="cursor-pointer">{t('openingBreakdown')}</summary>
+                                    <p>{t('openingCash', { principal: usd(guide.opening.principal), dividends: usd(guide.opening.dividends), other: usd(guide.opening.other) })}</p>
+                                    {budget.mergedFromOpening > 0 && <p>{t('openingMerged', { amount: usd(budget.mergedFromOpening) })}</p>}
+                                </details>}
+                                {budget.reserve > 0 && <p>{t('cashReserve', { amount: usd(budget.reserve) })}</p>}
+                                {budget.priorDrip > 0 && <p>{t('priorDrip', { amount: usd(budget.priorDrip) })}</p>}
+                            </div>}
+                            {guide?.reinvestmentMode === 'dca' && <p data-dividend-credit>{t('dividendCredit', { amount: usd(budget.dividendCredit) })}</p>}
+                            {budget.dividendReserve > 0 && <p data-dividend-reserve>{t('dividendReserve', { amount: usd(budget.dividendReserve) })}</p>}
+                            {budget.held > 0 && <p>{t('budgetHeld', { amount: usd(budget.held) })}</p>}
+                            {guide?.cashCents != null && guide.cashCents - budget.carry - budget.dividendReserve - budget.reserve - budget.priorDrip < M + budget.dividendCredit + budget.rollover - budget.spent &&
+                                <p>{t('budgetCashCap', { amount: usd(guide.cashCents) })}</p>}
+                        </> : <p>{t('budgetFixed')}</p>}
+                        {budget.carry > 0 && <p>{t('budgetCarry', { amount: usd(budget.carry) })}</p>}
+                        {((budget.missing && budget.rolling) || budget.pending) && (
+                            <div className="space-y-2">
+                                <p>{t('lastImportAt', { date: guide?.lastImportAt ? new Date(guide.lastImportAt).toLocaleString(locale, { timeZone }) : guide?.lastImport ?? '—' })}</p>
+                                <div className="flex flex-wrap gap-3">
+                                    <Link className="underline" href={`/ledger${guide?.account ? '?account=' + encodeURIComponent(guide.account) : ''}#records`}>{t('checkFills')}</Link>
+                                    <Link className="underline" href={brokerImportHref(guide?.account, guide?.source)}>{t('updateBroker')}</Link>
+                                </div>
+                                <label className="flex items-start gap-2 text-ink">
+                                    <input type="checkbox" className="mt-1" checked={verified} onChange={e => setChecked(e.target.checked ? checkKey : '')} />
+                                    {t('budgetVerified')}
+                                </label>
+                            </div>
+                        )}
+                    </div>
+                )}
+        </>
+    );
+    const currentTicket = guide?.tickets?.find(order => order.date === guide.buyDate);
+    const posted = !!guide?.filled;
+    const earlier = !!(guide?.buyDate && next && guide.buyDate < next && !guide.placed && !posted && usable && M > 0);
+    const saveEarlier = async () => {
+        if (!earlier || !recordEarlier || submitting.current || !guide?.buyDate) return;
+        submitting.current = true;
+        setSavingMark(true);
+        try {
+            const result = await markOrderPlaced(guide.buyDate, sym, { carry: 0, ladder: isLadder, account: guide.account, version: guide.version });
+            if (result.ok) toast.success(t('stepPlacedSaved'));
+            else toast.error(f('error'));
+        } catch { toast.error(t('saveFailed')); }
+        finally { submitting.current = false; setSavingMark(false); loadGuide(); }
+    };
+    const priceDate = fetched?.freshness.lastDate;
+    const budgetPanel = !compact && (
+        <aside className="finance-card plan-budget">
+            <div className="finance-line"><h2>{f('cashBridge')}</h2><FinanceLink href={ledgerHref}>{f('checkLedger')}</FinanceLink></div>
+            {usable && budget && !budget.unavailable && gate?.kind !== 'import_stale' ? <>
+                <p className="finance-note">{budget.rolling ? f('netAvailable') : f('cycleAmount')}</p>
+                <strong className="finance-figure">{M > 0 ? usd(budget.rolling ? budget.available : M) : '—'}</strong>
+                {guide?.importState.state === 'never' && <p className="finance-note">{f('noHistory')}</p>}
+                <dl className="finance-facts">
+                    <div><dt>{f('ledgerCash')}</dt><dd>{guide?.cashCents == null ? '—' : usd(guide.cashCents)}</dd></div>
+                    {!!budget.reservedOrders && <div><dt>{f('orderHold')}</dt><dd>−{usd(budget.reservedOrders)}</dd></div>}
+                    {!!budget.reserve && <div><dt>{f('afterReserve')}</dt><dd>{freeCash == null ? '—' : usd(freeCash - budget.reserve)}</dd></div>}
+                    <div><dt>{f('cycleAmount')}</dt><dd>{usd(M)}</dd></div>
+                    {!!budget.rollover && <div><dt>{f('rollover')}</dt><dd>+{usd(budget.rollover)}</dd></div>}
+                    {!!budget.dividendCredit && <div><dt>{f('addCredit')}</dt><dd>+{usd(budget.dividendCredit)}</dd></div>}
+                    <div><dt>{f('cycleSpent')}</dt><dd>{usd(budget.spent)}</dd></div>
+                    {!!budget.held && <div><dt>{f('held')}</dt><dd>{usd(budget.held)}</dd></div>}
+                    {!budget.done && C > 0 && <div><dt>{f('directBudget')}</dt><dd>{usd(C)}</dd></div>}
+                </dl>
+                {budget.pending || budget.missing ? explanation : <details className="finance-fold">
+                    <summary>{f('scope')}</summary>{explanation}{(!me || !M || budget.done) && rolloverLink}
+                </details>}
+            </> : <p className="finance-note" aria-busy={!guide && !guideFailed}>{guideFailed || guide ? f('unknown') : '—'}</p>}
+        </aside>
+    );
     return (
-        <div className="flex flex-col gap-3">
+        <div className={compact ? 'flex flex-col gap-3' : 'finance-stack plan-body'}>
             {steps.length > 0 && (
-                <ol className="card flex flex-col gap-1.5 p-3.5 text-[13px]" aria-label={t('stepsLabel')}>
+                <ol className="finance-card plan-steps" aria-label={t('stepsLabel')}>
                     {steps.map((step, i) => (
                         <li key={step.key} className={cn('flex flex-wrap items-center gap-2', step.done ? 'text-up' : '')}>
                             <span aria-hidden className="num w-5">{step.done ? '✓' : `${i + 1}.`}</span>
                             <span>{step.text}</span>
-                            {step.key === 'placed' && !step.done && M > 0 && usable && guide?.buyDate && (guide.buyDate !== next || (reserved > 0 && !gate)) && (
-                                <button type="button" className="btn btn-ghost h-7" onClick={placeOrder}>{t('stepPlacedButton')}</button>
-                            )}
                             {step.key === 'filled' && !step.done && guide?.placed && (
-                                <Link href="/ledger" className="underline">{t('stepFilledLink')}</Link>
+                                <Link href={brokerImportHref(guide.account, guide.source)} className="underline">{t('stepFilledLink')}</Link>
                             )}
                         </li>
                     ))}
@@ -515,121 +632,150 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
             )}
             {/* R52: on /plan the boundary-week choice sits next to step 1, since it decides how much this week buys */}
             {!compact && boundaryRow}
-            {/* 1. This week's order: first screen, no scrolling (R22: steps, the order; on Overview then the boundary choice) */}
-            <section className="hatch">
-                <div className="section-head">
-                    <div className="min-w-0">
-                        <h1 className="section-title">{t('title')}</h1>
-                        <p className="section-sub">
-                            {!next ? '' : me || over != null ? t('when', { date: fmt(next), index: me?.index ?? '?', count: me?.count ?? cyc!.dates.length }) : t('whenSkip', { date: fmt(next) })}
-                        </p>
-                        {next && (me || over != null) && (() => {
-                            const localOpen = marketOpenAt(next, timeZone);
-                            return <p className="section-sub num">{t('placeBy', { date: fmt(localOpen.date), time: localOpen.time, zone: timeZoneLabel(locale, timeZone), season: localOpen.summer ? 'summer' : 'winter' })}</p>;
-                        })()}
+            {!compact && guide && !!guide.tickets?.length && <OrderTickets guide={guide} refresh={loadGuide} />}
+            {!compact && earlier && <div className="finance-notice">
+                <div><strong>{guide?.buyDate} · {sym} · {f('missing')}</strong><p className="finance-note">{f('historyHelp')}</p></div>
+                <div className="finance-inline"><FinanceLink href={ledgerHref}>{f('checkLedger')}</FinanceLink>
+                    <button className="btn" onClick={() => setRecordEarlier(true)}>{f('oldMark')}</button></div>
+                <Dialog open={recordEarlier} onOpenChange={v => { if (!savingMark) setRecordEarlier(v); }}>
+                    <DialogContent>
+                        <DialogTitle>{f('oldMark')} · {guide?.buyDate} · {sym}</DialogTitle>
+                        <DialogDescription>{f('historyHelp')} {f('markHelp')}</DialogDescription>
+                        <DialogFooter>
+                            <button className="btn" disabled={savingMark} onClick={() => setRecordEarlier(false)}>{f('cancel')}</button>
+                            <button className="btn btn-primary" disabled={savingMark} onClick={saveEarlier}>{f('confirmMark')}</button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
+            </div>}
+            {!compact && guide && !currentTicket && (guide.placed || posted) && (
+                <div className="finance-card finance-line" data-prior-order>
+                    <div><h2>{guide.buyDate} · {posted ? f('filledWeek') : f('currentMark')}</h2>
+                        {!posted && <p className="finance-note">{f('legacy')}</p>}</div>
+                    <FinanceLink href={ledgerHref}>{f('viewHistory')}</FinanceLink>
+                </div>
+            )}
+            <div className={compact ? 'contents' : 'plan-layout'}>
+                {/* 1. This week's order: first screen, no scrolling (R22: steps, the order; on Overview then the boundary choice) */}
+                <section className="hatch">
+                    <div className="section-head">
+                        <div className="min-w-0">
+                            {compact ? <h1 className="section-title">{t('title')}</h1> :
+                                <h2 className="section-title">{sym} · {preview ? f('next') : f('weekOrder')}</h2>}
+                            <p className="section-sub">
+                                {!next ? '' : me || over != null ? t('when', { date: fmt(next), index: me?.index ?? '?', count: me?.count ?? cyc!.dates.length }) : t('whenSkip', { date: fmt(next) })}
+                            </p>
+                            {next && (me || over != null) && (() => {
+                                const localOpen = marketOpenAt(next, timeZone);
+                                return <p className="section-sub num">{preview || guide?.placed || !actionable ?
+                                    f('openTime', { date: fmt(localOpen.date), time: localOpen.time, zone: timeZoneLabel(locale, timeZone) }) :
+                                    t('placeBy', { date: fmt(localOpen.date), time: localOpen.time, zone: timeZoneLabel(locale, timeZone), season: localOpen.summer ? 'summer' : 'winter' })}</p>;
+                            })()}
+                        </div>
                     </div>
-                </div>
-                {incomplete && <p className="text-sm text-down" role="status" data-guard="allocation_missing">
-                    {missing.length ? t('missingQuotes', { symbols: missing.join(', ') }) : t('allocationUnknown')}
-                </p>}
-                <div className="flex flex-col gap-2.5" aria-live="polite">
-                    {policyFailed ? (
-                        <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="policy_failed">
-                            <p>{t('policyFailed')}</p>
-                            <button type="button" className="btn btn-ghost h-7 self-start" onClick={loadPolicy}><RefreshCw className="size-3.5" /> {t('refresh')}</button>
+                    {!compact && usable && <div className="plan-intro">
+                        {preview && <p className="text-warn mb-2">{guide?.buyDate ? f('newPreview') : f('noWeek')}</p>}
+                        <div className="finance-line">
+                            <div>
+                                <p className="finance-note">{f('reserved')}</p>
+                                <p className="finance-figure">{reserved > 0 && !gate ? usd(reserved) : '—'}</p>
+                            </div>
+                            <div className="text-end"><p className="finance-note">{f('basisPrice')} · {manual ? f('manualSource') : priceDate ?? '—'}</p>
+                                <b className="text-[18px]">{P ? usd(P) : '—'}</b></div>
                         </div>
-                    ) : guideFailed || mismatch ? (
-                        <div className="card flex flex-col gap-2 p-4 text-sm text-down" role="alert" data-guard="budget_failed">
-                            {guide?.reconciliationConflict
-                                ? <Link className="underline" href="/ledger">{t('reconciliationConflict')}</Link>
-                                : guide?.reinvestmentConflict ? t('reinvestmentConflict') : t('budgetFailed')}
-                            <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
-                        </div>
-                    ) : !guide || !cyc || choosing || (basket.length > 1 && allocation === undefined && !picked) || (policy === undefined && M > 0 && P > 0) ? (
-                        <div className="card h-24 animate-pulse" aria-busy="true" />
-                    ) : guide?.noPortfolio ? (
-                        <div className="card flex flex-col gap-1.5 p-4 text-[14px]" data-guard="no_portfolio">
-                            <p>{t('noEtfPortfolio')}</p>
-                            <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
-                        </div>
-                    ) : needsPick ? (
-                        <p className="card p-4 text-sm" data-guard="pick_symbol">{t('pickManually')}</p>
-                    ) : gate?.kind === 'import_stale' ? staleImport : budget?.unavailable ? (
-                        <div className="card space-y-2 p-4 text-sm" role="alert" data-guard="rollover_unavailable">
-                            <p>{t('rolloverUnavailable')}</p>
-                            <Link className="me-3 underline" href={brokerImportHref(guide.account, guide.source)}>{t('updateBroker')}</Link>
-                            {rolloverLink}
-                        </div>
-                    ) : budget?.done ? (
-                        <p className="card p-4 text-sm" data-guard="buy_recorded">{t('budgetDone', { date: fmt(cyc.next) })}</p>
-                    ) : budget?.invalid && M > 0 ? (
-                        <p className="card p-4 text-sm text-down" role="alert" data-guard="over_budget">{t('budgetInvalid', { amount: usd(budget.available + budget.carry) })}</p>
-                    ) : me && budget?.pending && !verified ? (
-                        <p className="card p-4 text-sm" data-guard="budget_pending">{t('budgetPending')}</p>
-                    ) : manualSuspect ? (
-                        <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="manual_far">
-                            <p>{t('manualFar', { price: usd(cents(manual)), ref: usd(manualRefCents), pct: (manualOff * 100).toFixed(1) })}</p>
-                            <button type="button" className="btn btn-ghost h-7 self-start" onClick={() => setConfirmedManual((m) => ({ ...m, [sym]: manual! }))}>{t('manualFarConfirm')}</button>
-                        </div>
-                    ) : priceConflict ? (
-                        <div className="card p-4 text-down">{t('priceConflict')}</div>
-                    ) : stale ? (
-                        <div className="card p-4 text-[14px] text-down">{t('stale', { date: fetched?.freshness.lastDate ? fmt(fetched.freshness.lastDate) : '—' })}</div>
-                    ) : M > 0 && P > 0 && !me && over == null ? (
-                        <div className="card p-4 text-[14px]">{t('skipWeek', { amount: usd(M), k, date: next ? fmt(next) : '' })}{nextBuy ? ` ${t('nextBuy', { date: fmt(nextBuy), amount: usd(plan[nextBuy].amount) })}` : ''}</div>
-                    ) : M > 0 && me && budget?.rolling && !C ? (
-                        <p className="card p-4 text-sm" data-guard="budget_empty">{t('budgetEmpty')}</p>
-                    ) : !(C > 0 && P > 0) ? (
-                        <div className="card p-4 text-[14px] text-faint">{t('empty', { symbol: sym })}</div>
-                    ) : (
-                        <>
-                            {orders.map((o, i) => orderBox(o, i, { ladder: isLadder, gate, amountC: C }))}
-                            {lines.length > 1 && !gate && (
-                                <button type="button" className="btn btn-ghost self-start" onClick={() => navigator.clipboard.writeText(lines.join('\n')).then(() => toast.success(t('copiedAll')))}>
-                                    {t('copyAll', { count: lines.length })}
-                                </button>
-                            )}
-                        </>
-                    )}
-                    {usable && budget && M > 0 && me && !budget.unavailable && !budget.done && gate?.kind !== 'import_stale' && (
-                        <div className="flex flex-col gap-1 text-[13px] text-faint" data-budget>
-                            {C > 0 && <strong className="num text-ink">{t('budgetThisBuy', { amount: usd(C) })}</strong>}
-                            {budget.rolling ? <>
-                                <p>{t('budgetFlow', { spent: usd(budget.spent), available: usd(budget.available), n: budget.remaining })}</p>
-                                {guide?.cashCents != null && <div className="space-y-1" data-rollover={guide.rolloverMode ?? 'off'}>
-                                    <p>{t('cashAndRollover', { cash: usd(guide.cashCents), amount: usd(budget.rollover) })} · {rolloverLink}</p>
-                                    {guide.opening && guide.rolloverMode !== 'off' && <details>
-                                        <summary className="cursor-pointer">{t('openingBreakdown')}</summary>
-                                        <p>{t('openingCash', { principal: usd(guide.opening.principal), dividends: usd(guide.opening.dividends), other: usd(guide.opening.other) })}</p>
-                                        {budget.mergedFromOpening > 0 && <p>{t('openingMerged', { amount: usd(budget.mergedFromOpening) })}</p>}
-                                    </details>}
-                                    {budget.reserve > 0 && <p>{t('cashReserve', { amount: usd(budget.reserve) })}</p>}
-                                    {budget.priorDrip > 0 && <p>{t('priorDrip', { amount: usd(budget.priorDrip) })}</p>}
-                                </div>}
-                                {guide?.reinvestmentMode === 'dca' && <p data-dividend-credit>{t('dividendCredit', { amount: usd(budget.dividendCredit) })}</p>}
-                                {budget.dividendReserve > 0 && <p data-dividend-reserve>{t('dividendReserve', { amount: usd(budget.dividendReserve) })}</p>}
-                                {budget.held > 0 && <p>{t('budgetHeld', { amount: usd(budget.held) })}</p>}
-                                {guide?.cashCents != null && guide.cashCents - budget.carry - budget.dividendReserve - budget.reserve - budget.priorDrip < M + budget.dividendCredit + budget.rollover - budget.spent &&
-                                    <p>{t('budgetCashCap', { amount: usd(guide.cashCents) })}</p>}
-                            </> : <p>{t('budgetFixed')}</p>}
-                            {budget.carry > 0 && <p>{t('budgetCarry', { amount: usd(budget.carry) })}</p>}
-                            {((budget.missing && budget.rolling) || budget.pending) && (
-                                <div className="space-y-2">
-                                    <p>{t('lastImportAt', { date: guide?.lastImportAt ? new Date(guide.lastImportAt).toLocaleString(locale, { timeZone }) : guide?.lastImport ?? '—' })}</p>
-                                    <div className="flex flex-wrap gap-3">
-                                        <Link className="underline" href={`/ledger${guide?.account ? '?account=' + encodeURIComponent(guide.account) : ''}#records`}>{t('checkFills')}</Link>
-                                        <Link className="underline" href={brokerImportHref(guide?.account, guide?.source)}>{t('updateBroker')}</Link>
+                    </div>}
+                    {incomplete && <p className="text-sm text-down" role="status" data-guard="allocation_missing">
+                        {missing.length ? t('missingQuotes', { symbols: missing.join(', ') }) : t('allocationUnknown')}
+                    </p>}
+                    <div className="flex flex-col gap-2.5" aria-live="polite">
+                        {policyFailed ? (
+                            <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="policy_failed">
+                                <p>{t('policyFailed')}</p>
+                                <button type="button" className="btn btn-ghost h-7 self-start" onClick={loadPolicy}><RefreshCw className="size-3.5" /> {t('refresh')}</button>
+                            </div>
+                        ) : guideFailed || mismatch ? (
+                            <div className="card flex flex-col gap-2 p-4 text-sm text-down" role="alert" data-guard="budget_failed">
+                                {guide?.reconciliationConflict
+                                    ? <Link className="underline" href={`/ledger?tab=reconcile${guide.account ? '&account=' + encodeURIComponent(guide.account) : ''}`}>{t('reconciliationConflict')}</Link>
+                                    : guide?.reinvestmentConflict ? <Link className="underline" href="/ledger?tab=reconcile">{t('reinvestmentConflict')}</Link> : t('budgetFailed')}
+                                <button type="button" className="btn btn-ghost h-7 self-start" onClick={mismatch ? () => window.location.reload() : loadGuide}>{t('refresh')}</button>
+                            </div>
+                        ) : !guide || !cyc || choosing || (basket.length > 1 && allocation === undefined && !picked) || (policy === undefined && M > 0 && P > 0) ? (
+                            <div className="card h-24 animate-pulse" aria-busy="true" />
+                        ) : guide?.noPortfolio ? (
+                            <div className="card flex flex-col gap-1.5 p-4 text-[14px]" data-guard="no_portfolio">
+                                <p>{t('noEtfPortfolio')}</p>
+                                <Link href="/profile?tab=portfolio" className="self-start underline">{t('noEtfPortfolioLink')}</Link>
+                            </div>
+                        ) : needsPick ? (
+                            <p className="card p-4 text-sm" data-guard="pick_symbol">{t('pickManually')}</p>
+                        ) : guide.placed && !preview ? (
+                            <div className="card p-4 text-sm" data-guard="buy_recorded">
+                                <p>{guide.filled ? f('filledWeek') : f('currentMark')}</p>
+                                <FinanceLink href={ledgerHref}>{f('checkLedger')}</FinanceLink>
+                            </div>
+                        ) : gate?.kind === 'import_stale' ? staleImport : budget?.unavailable ? (
+                            <div className="card space-y-2 p-4 text-sm" role="alert" data-guard="rollover_unavailable">
+                                <p>{t('rolloverUnavailable')}</p>
+                                <Link className="me-3 underline" href={brokerImportHref(guide.account, guide.source)}>{t('updateBroker')}</Link>
+                                {rolloverLink}
+                            </div>
+                        ) : budget?.done ? (
+                            <p className="card p-4 text-sm" data-guard="buy_recorded">{t('budgetDone', { date: fmt(cyc.next) })}</p>
+                        ) : budget?.invalid && M > 0 ? (
+                            <p className="card p-4 text-sm text-down" role="alert" data-guard="over_budget">{t('budgetInvalid', { amount: usd(budget.available + budget.carry) })}</p>
+                        ) : me && budget?.pending && !verified ? (
+                            <p className="card p-4 text-sm" data-guard="budget_pending">{t('budgetPending')}</p>
+                        ) : manualSuspect ? (
+                            <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" role="alert" data-guard="manual_far">
+                                <p>{t('manualFar', { price: usd(cents(manual)), ref: usd(manualRefCents), pct: (manualOff * 100).toFixed(1) })}</p>
+                                <button type="button" className="btn btn-ghost h-7 self-start" onClick={() => setConfirmedManual((m) => ({ ...m, [sym]: manual! }))}>{t('manualFarConfirm')}</button>
+                            </div>
+                        ) : priceConflict ? (
+                            <div className="card p-4 text-down">{t('priceConflict')}</div>
+                        ) : stale ? (
+                            <div className="card p-4 text-[14px] text-down">{t('stale', { date: fetched?.freshness.lastDate ? fmt(fetched.freshness.lastDate) : '—' })}</div>
+                        ) : M > 0 && P > 0 && !me && over == null ? (
+                            <div className="card p-4 text-[14px]">{t('skipWeek', { amount: usd(M), k, date: next ? fmt(next) : '' })}{nextBuy ? ` ${t('nextBuy', { date: fmt(nextBuy), amount: usd(plan[nextBuy].amount) })}` : ''}</div>
+                        ) : M > 0 && me && budget?.rolling && !C ? (
+                            <p className="card p-4 text-sm" data-guard="budget_empty">{budget.held || budget.reservedOrders ? f('checkHold') : t('budgetEmpty')}</p>
+                        ) : !(C > 0 && P > 0) ? (
+                            <div className="card p-4 text-[14px] text-faint">{t('empty', { symbol: sym })}</div>
+                        ) : (
+                            <>
+                                {orders.map((o, i) => orderBox(o, i, { ladder: isLadder, gate, amountC: C }))}
+                                {actionable && (
+                                    <div className="plan-cta">
+                                        <div className="finance-inline">
+                                            <button type="button" className="btn btn-primary" onClick={async () => {
+                                                try { await navigator.clipboard.writeText(lines.join('\n')); toast.success(t('copiedAll')); }
+                                                catch { toast.error(t('copyFailed')); }
+                                            }}>{lines.length > 1 ? t('copyAll', { count: lines.length }) : f('copyOrder')}</button>
+                                            {!compact && <button type="button" className="btn" onClick={() => setConfirming(marker)}>{f('mark')}</button>}
+                                        </div>
+                                        {!compact && <p className="finance-note mt-2">{f('markHelp')}</p>}
                                     </div>
-                                    <label className="flex items-start gap-2 text-ink">
-                                        <input type="checkbox" className="mt-1" checked={verified} onChange={e => setChecked(e.target.checked ? checkKey : '')} />
-                                        {t('budgetVerified')}
-                                    </label>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </div>
-            </section>
+                                )}
+                            </>
+                        )}
+                        {compact && explanation}
+                        {!compact && <a className="finance-link mx-4 mb-4 self-start" href="#order-inputs">{f('viewInputs')}</a>}
+                    </div>
+                </section>
+                {budgetPanel}
+            </div>
+            <Dialog open={!!confirming && confirming === marker && (actionable || savingMark)} onOpenChange={open => { if (!open && !savingMark) setConfirming(''); }}>
+                <DialogContent>
+                    <DialogTitle>{f('mark')} · {guide?.buyDate}</DialogTitle>
+                    <DialogDescription>{f('markHelp')}</DialogDescription>
+                    {lines.map(line => <p key={line} className="font-mono text-sm">{line}</p>)}
+                    <strong>{f('reserved')} · {usd(reserved)}</strong>
+                    <DialogFooter>
+                        <button className="btn" disabled={savingMark} onClick={() => setConfirming('')}>{f('cancel')}</button>
+                        <button className="btn btn-primary" disabled={!actionable} onClick={placeOrder}>{f('confirmMark')}</button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             {compact && boundaryRow}
             {policyReady && !stale && !guide?.noPortfolio && gate?.kind !== 'import_stale' && C > 0 && P > 0 && <OrderNotes lines={notes} label={t('notesTitle')} />}
 
@@ -641,7 +787,30 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 {calendar && <div className="card p-4">{calendar}</div>}
             </>) : <>
             {/* 2. The one input */}
-            <div className="card flex flex-col gap-3 p-4 text-[13px]">
+            {cyc && usable && <section className="finance-card">
+                <div className="finance-line"><h2>{f('progress')} · {cyc.key}</h2><FinanceLink href={ledgerHref}>{f('records')}</FinanceLink></div>
+                <div className="plan-week">
+                    {cyc.dates.map((date, i) => {
+                        const until = buyWeekEnd(date);
+                        const end = cyc.dates[i + 1] && cyc.dates[i + 1] < until ? cyc.dates[i + 1] : until;
+                        const fills = guide?.activity?.buys.filter(b => b.date >= date && b.date < end) ?? [];
+                        const placed = guide?.activity?.placed.some(m => m.date === date);
+                        const state = fills.length ? 'posted' : placed ? 'currentMark' : !plan[date] ? 'skip' : date === next ? 'thisSlot' : date < (today ?? '') ? 'unknown' : 'scheduled';
+                        return <Link key={date} prefetch={false} className="plan-slot" data-slot={state}
+                            href={{ pathname: '/ledger', query: { tab: 'records', account: guide?.account, from: date, to: new Date(Date.parse(end) - 86400000).toISOString().slice(0, 10) } }}>
+                            <span>{fmt(date)}</span>
+                            <b>{fills.length ? usd(fills.reduce((sum, b) => sum + b.spent, 0)) :
+                                guide?.reservations?.[date] != null ? usd(guide.reservations[date]) :
+                                    !placed && date >= (today ?? '') && plan[date] && !budget?.unavailable && !gate && !budget?.invalid && !(budget?.pending && !verified) ? usd(plan[date].amount) : '—'}</b>
+                            <small>{f(state)}</small>
+                        </Link>;
+                    })}
+                </div>
+            </section>}
+            <div className="finance-duo">
+            <div id="order-inputs" className="finance-card finance-stack">
+                <h2>{f('parameters')}</h2>
+                {!!manual && <p className="finance-note">{f('manualNote')}</p>}
                 {guide?.reinvestmentModeMismatch && <p role="status" className="text-amber-400">{t('modeMismatch')}</p>}
                 {guide?.reinvestmentMode === 'dca' && <p className="text-faint">{t('creditTiming')}</p>}
                 <div className="grid grid-cols-2 gap-3">
@@ -659,7 +828,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         <input className="num h-10 rounded-md border border-input bg-transparent px-3 text-[16px]" type="number" inputMode="decimal" min={0} step="0.01"
                             value={manual ?? (fetched && !stale ? (fetched.closeCents / 100).toFixed(2) : '')}
                             aria-invalid={!!moneyProblem(manual)}
-                            onChange={(e) => { const m = { ...st.manual }; if (e.target.value === '') delete m[sym]; else m[sym] = e.target.value; update({ manual: m }); }} />
+                            onChange={(e) => { const m: Record<string, string> = {}; setConfirmedManual({}); if (e.target.value === '') delete m[sym]; else m[sym] = e.target.value; update({ manual: m, manualDate: next ?? undefined }); }} />
                         {fieldError(manual)}
                     </label>
                 </div>
@@ -690,7 +859,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             <TipText>{t('markupInfo', { window: fetched.window ?? MARKUP_WINDOW, gaps: fetched.gaps, since: MARKUP_WINDOW_SINCE, before: MARKUP_WINDOW_BEFORE })}</TipText>
                         </InfoTip>
                     ) : null}
-                    <button type="button" className="btn btn-ghost h-7" onClick={() => { const m = { ...st.manual }; delete m[sym]; update({ manual: m }); load1(sym); loadGuide(); }}>
+                    <button type="button" className="btn btn-ghost h-7" onClick={() => { const m = { ...st.manual }; delete m[sym]; update({ manual: m, manualDate: next ?? undefined }); load1(sym); loadGuide(); }}>
                         <RefreshCw className="size-3.5" /> {t('refresh')}
                     </button>
                 </p>
@@ -708,6 +877,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                 </p>
             </div>
 
+            <div className="finance-stack">
             {/* 3. Collapsed by default: calendar, settings, rules */}
             <details className="card p-4 text-[13px]">
                 <summary className="cursor-pointer font-semibold">{t('calendar')}</summary>
@@ -738,6 +908,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                     {(['rule1', 'rule2', 'rule3', 'rule4', 'rule5'] as const).map((k) => <p key={k}>{k === 'rule4' ? t(k, { day: fundingDayFor(cyc?.key ?? (today ?? '').slice(0, 7), funding ?? []) }) : t(k)}</p>)}
                 </div>
             </details>
+            </div>
+            </div>
             </>}
         </div>
     );

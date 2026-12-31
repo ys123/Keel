@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Trash2 } from 'lucide-react';
 import { deleteManualEntry, type LedgerEntry } from '@/lib/actions/ledger.actions';
+import { recordKind } from '@/lib/ledger/record-filters';
 import { formatCents } from '@/lib/ledger/money';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 
@@ -15,8 +16,10 @@ export type FillMark = { vsOpenPct: number | null; vsTypicalPct: number | null; 
 
 const pct = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(2)}%`);
 
-export default function EntryList({ entries, marks = {}, portfolioName = "" }: { entries: LedgerEntry[]; marks?: Record<string, FillMark>; portfolioName?: string }) {
+export default function EntryList({ entries, marks = {}, portfolioName = "", inspect, names }: {
+    inspect?: (row: LedgerEntry) => void; names?: Record<string, string>; entries: LedgerEntry[]; marks?: Record<string, FillMark>; portfolioName?: string }) {
     const t = useTranslations('LedgerPage');
+    const finance = useTranslations('Finance');
     const router = useRouter();
     const [selected, setSelected] = useState<LedgerEntry | null>(null);
     const [busy, setBusy] = useState(false);
@@ -55,13 +58,14 @@ export default function EntryList({ entries, marks = {}, portfolioName = "" }: {
                 </thead>
                 <tbody>
                     {entries.map((e) => (
-                        <tr key={`${e.kind}-${e.id}`} className="border-t border-line">
+                        <tr key={`${e.kind}-${e.id}`} id={inspect ? `entry-${e.id}` : undefined} className="border-t border-line">
                             <td className="px-3.5 py-2 whitespace-nowrap">
-                                {e.postedDate}
+                                {inspect ? <button type="button" className="finance-link" onClick={() => inspect(e)}>{e.postedDate}</button> : e.postedDate}
+                                {names?.[e.id] && <span className="block text-[11px] text-faint">{names[e.id]}</span>}
                                 {e.effectiveDate !== e.postedDate && <span className="block text-[11px] text-faint">{t('asOfDate', { date: e.effectiveDate })}</span>}
                             </td>
                             <td className="px-2 py-2">
-                                {e.kind === 'fill' ? (e.reinvestment ? t('reinvestment') : e.qty > 0 ? t('buy') : t('sell')) : t(`types.${e.type}`)}
+                                {inspect ? finance(recordKind(e)) : e.kind === 'fill' ? (e.reinvestment ? t('reinvestment') : e.qty > 0 ? t('buy') : t('sell')) : t(`types.${e.type}`)}
                                 {e.source === 'manual' && <span className="pill ms-1.5">{t('manual')}</span>}
                             </td>
                             <td className="px-2 py-2 font-semibold">{e.symbol}</td>
@@ -69,7 +73,7 @@ export default function EntryList({ entries, marks = {}, portfolioName = "" }: {
                             <td className="px-2 py-2 text-end">
                                 {e.kind === 'fill' ? (
                                     <span className="inline-flex items-center justify-end gap-1">
-                                        {e.price}
+                                        {inspect && <span className="unit-count">{e.qty} × </span>}{e.price}
                                         {marks[e.id] && (
                                             <InfoTip label={t('qualityLabel')} guide="fill-quality" align="end">
                                                 <TipText>{t('qualityMark', {
@@ -99,7 +103,7 @@ export default function EntryList({ entries, marks = {}, portfolioName = "" }: {
                     onInteractOutside={event => event.preventDefault()}>
                     <DialogTitle>{t('deleteConfirmTitle')}</DialogTitle>
                     <DialogDescription>{t('deleteConfirmHelp')}</DialogDescription>
-                    {selected && <p className="rounded-lg border border-line p-3 text-sm tabular-nums">{portfolioName} · {selected.postedDate} · {label(selected)} · {selected.symbol || '—'} · {formatCents(selected.amountCents)}</p>}
+                    {selected && <p className="rounded-lg border border-line p-3 text-sm tabular-nums">{names?.[selected.id] ?? portfolioName} · {selected.postedDate} · {label(selected)} · {selected.symbol || '—'} · {formatCents(selected.amountCents)}</p>}
                     <DialogFooter>
                         <button ref={cancel} type="button" className="btn" disabled={busy} onClick={() => setSelected(null)}>{t('deleteCancel')}</button>
                         <button type="button" className="btn text-down border border-down" disabled={busy} onClick={remove}>{t('deleteConfirm')}</button>

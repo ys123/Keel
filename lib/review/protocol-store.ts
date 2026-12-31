@@ -1,4 +1,5 @@
 import 'server-only';
+import { pendingWeeks, unresolvedCost } from './overview';
 import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
@@ -59,7 +60,8 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
     const [versions, setting] = await Promise.all([syncProtocolSnapshot(userId), readWithholding(userId)]);
 
     // Questions 1 and 2 are about the plan's weekly buys, in the ETF Portfolio; other accounts' series are not the plan's cycles
-    const done = (input.cycles?.rows ?? []).filter((r) => r.onPlan && r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0);
+    const unverified = new Set(pendingWeeks(input.quality ?? null).map(m => input.quality?.cycleOf[m.date]));
+    const done = (input.cycles?.rows ?? []).filter((r) => !unverified.has(r.key) && r.onPlan && r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0);
     const years = input.annual?.years ?? [];
     const gross = years.reduce((s, y) => s + y.distributionsGrossCents, 0);
     const withheld = years.reduce((s, y) => s + y.withheldCents, 0);
@@ -80,7 +82,7 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
         withholding: { actual: gross > 0 ? withheld / gross : null, setting },
         idle: { waitDays: input.cycles?.idleTotals.waitDays ?? null },
         // Only cycles with something counted (a plan buy within its limit, or a settled missed buy) are the sample (BUG-05)
-        limitNet: input.quality && input.quality.total.counted > 0 ? {
+        limitNet: input.quality && !unresolvedCost(input.quality) && input.quality.total.counted > 0 ? {
             netCents: input.quality.total.netCents, savingsCents: input.quality.total.savingsCents, missedCents: input.quality.total.missedCents,
             pending: input.quality.total.pending, cycles: input.quality.cycles.filter((c) => c.counted > 0).length,
         } : null,

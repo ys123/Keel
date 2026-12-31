@@ -16,6 +16,8 @@ import mongoose from 'mongoose';
 import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db';
 import { fillModel } from '@/database/models/ledger.model';
 import { marketDailyBarModel } from '@/database/models/market-daily-bar.model';
+import { saveReceiptCheck } from '@/lib/actions/receipt.actions';
+vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 import { getFillQuality } from '@/lib/review/store';
 import { lastCompleteSession } from '@/lib/market/freshness';
 import { addDays } from '@/lib/nyse-calendar';
@@ -106,5 +108,29 @@ describe('IEX average storage (B198)', () => {
         expect(view.iex).toBe(false);
         expect(view.rows[0].vsIexPct).toBeNull();
         expect(await mongoose.connection.db!.collection('review_fill_quality').countDocuments()).toBe(0);
+    });
+});
+
+describe('receipt annotations', () => {
+    it('only verifies a missing week in the active plan and preserves the ledger on verification and undo', async () => {
+        const first = addDays(day, -60);
+        await fillModel(mongoose).create({
+            userId: 'user-a', account: 'schwab', postedDate: first, effectiveDate: first, amountCents: -5000, sourceRef: 'receipt1',
+            source: 'manual', symbol: 'QQQI', qty: 1, price: 50,
+        });
+        const before = await getFillQuality(false);
+        const missing = before.missed[0];
+        expect(missing).toBeDefined();
+        const save = (checked: boolean) => saveReceiptCheck('schwab', missing.date, missing.symbol, checked);
+        expect(await saveReceiptCheck('ibkr', missing.date, missing.symbol, true)).toBe(false);
+        expect(await saveReceiptCheck('schwab', missing.date, 'WRONG', true)).toBe(false);
+        expect(await saveReceiptCheck('schwab', first, 'QQQI', true)).toBe(false);
+        expect(await save(true)).toBe(true);
+        expect(await save(true)).toBe(true);
+        expect((await getFillQuality(false)).checked).toEqual([missing.date]);
+        expect(await save(false)).toBe(true);
+        expect((await getFillQuality(false)).checked).toEqual([]);
+        expect(await fillModel(mongoose).countDocuments()).toBe(1);
+        expect(await mongoose.connection.db!.collection('ledger_cash_flows').countDocuments()).toBe(0);
     });
 });

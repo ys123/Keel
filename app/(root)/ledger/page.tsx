@@ -1,3 +1,6 @@
+import { getOrderGuide } from '@/lib/actions/order-settings.actions';
+import Workspace, { TabContent } from '@/components/finance/Workspace';
+import LedgerRecords from '@/components/ledger/LedgerRecords';
 import ReconcileSummary from '@/components/ledger/ReconcileSummary';
 import { brokerImportHref, entryHref } from '@/lib/profile-tabs';
 import { getLocale, getTimeZone, getTranslations } from 'next-intl/server';
@@ -13,7 +16,7 @@ import { getPendingEvents } from '@/lib/actions/events.actions';
 import { getEntryAudit } from '@/lib/market/entry-audit';
 import { getStockSymbols } from '@/lib/actions/stock-plan.actions';
 import { getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
-import { AccountCard, AccountSection, AccountSwitchProvider, AccountView } from '@/components/ledger/AccountSwitch';
+import { LedgerActions, PortfolioBar, AccountCard, AccountSection, AccountSwitchProvider, AccountView } from '@/components/ledger/AccountSwitch';
 import LedgerDashboard, { cameBad, cameText, statusOk } from '@/components/ledger/LedgerDashboard';
 import { Sparkline } from '@/components/ledger/charts';
 import { buildView, colorsOf, type CheckState, type DataCame, type PortfolioInput } from '@/lib/ledger/dashboard-model';
@@ -84,13 +87,15 @@ function ReconcileTable({ view, t, auto }: { view: LedgerView; t: Translate; aut
 // status; a click shows that view at once (every view is on the page, the switch is in the browser). Each view is a
 // dashboard of pictures (components/ledger/LedgerDashboard.tsx). Under them, per Portfolio: data status, its
 // reconciliation, the holdings table, records and entry audits; pending events last.
-export default async function LedgerPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
+export default async function LedgerPage({ searchParams }: { searchParams: Promise<{ account?: string; tab?: string }> }) {
     const t = await getTranslations('LedgerPage');
     const locale = await getLocale();
     const timeZone = await getTimeZone();
-    const { account } = await searchParams;
+    const { account, tab } = await searchParams;
+    const f = await getTranslations('Finance');
     // R56: the fill quality marker on each buy (the same numbers as /performance; stored IEX averages only, no fetch)
-    const [ledgers, ibkrStatus, pendingEvents, stockSymbols, quality] = await Promise.all([getLedgers(), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null)]);
+    const [ledgers, ibkrStatus, pendingEvents, stockSymbols, quality, guide] = await Promise.all([getLedgers(), getIbkrStatus(), getPendingEvents(), getStockSymbols().catch(() => [] as string[]), getFillQuality(false).catch(() => null), getOrderGuide('').catch(() => null)]);
+    const reserved = guide?.failed || !guide ? null : Object.values(guide.reservations ?? {}).reduce((a, b) => a + b, 0);
     const selected = ledgers.find((v) => v.account === account) ?? null;
     const shown = ledgers;
     const marks: Record<string, FillMark> = Object.fromEntries((quality?.rows ?? []).map((r) => [r.id, { vsOpenPct: r.vsOpenPct, vsTypicalPct: r.vsTypicalPct, vsIexPct: r.vsIexPct, limit: r.limit, withinLimit: r.withinLimit, savingsCents: r.savingsCents }]));
@@ -164,7 +169,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     const single = ledgers.length === 1;
 
     const holdingsPanel = (v: LedgerView) => (
-        <details className="hatch" data-holdings-table={v.account}>
+        <details open className="hatch" data-holdings-table={v.account}>
             <summary className="section-head cursor-pointer"><span className="section-title">{t('dash.holdingsTable')}</span></summary>
             <ValueTable value={values.get(v.account)!} prices={prices} nextEx={Object.fromEntries(heldOf(v).map((s) => [s, nextEx[s] ?? null]))} />
         </details>
@@ -174,16 +179,8 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
             <ReconcileTable view={v} t={t} auto={auto} />
         </Panel>
     );
-    const recordPanels = (v: LedgerView, audit: Awaited<ReturnType<typeof getEntryAudit>>, stockAudit: Awaited<ReturnType<typeof getEntryAudit>> | null) => (
+    const recordPanels = (audit: Awaited<ReturnType<typeof getEntryAudit>>, stockAudit: Awaited<ReturnType<typeof getEntryAudit>> | null) => (
         <>
-            {v.pendingEntries?.length ? (
-                <Panel title={t('pendingEntries')} sub={t('pendingEntriesHelp')}>
-                    <EntryList entries={v.pendingEntries} marks={marks} portfolioName={v.portfolio.name} />
-                </Panel>
-            ) : null}
-            <Panel title={t('entriesTitle')} sub={t('entriesSub', { count: v.entries.length })}>
-                <EntryList entries={v.entries} marks={marks} portfolioName={v.portfolio.name} />
-            </Panel>
             <div className="grid items-start gap-3 xl:grid-cols-2">
                 <Panel title={t('audit.title')} info={<><TipText>{t('audit.sub')}</TipText><TipText>{t('audit.note')}</TipText></>} guide="entry-audit">
                     <EntryAuditCard audit={audit} />
@@ -209,13 +206,18 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     );
     const sections = shown.map((v, i) => (
         <AccountSection key={v.account} id={v.account}>
-            <h2 id={`portfolio-${v.account}`} className="section-title mt-2 flex items-baseline gap-2 px-1">
+            <TabContent name="reconcile">
+                <h2 id={`portfolio-${v.account}`} className="section-title mt-2 flex items-baseline gap-2 px-1">
                 {v.portfolio.name}<span className="text-[12px] font-normal text-faint">{t(`sources.${v.portfolio.source}`)}</span>
-            </h2>
-            {dataStatus(inputs[i])}
-            {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
-            {holdingsPanel(v)}
-            {recordPanels(v, audits[i], stockAudits[i])}
+                </h2>
+                {dataStatus(inputs[i])}
+                {reconcilePanel(v, v.portfolio.source === 'ibkr_flex')}
+            </TabContent>
+            <TabContent name="positions">
+                <h2 className="section-title px-1">{v.portfolio.name}</h2>
+                {holdingsPanel(v)}
+                {recordPanels(audits[i], stockAudits[i])}
+            </TabContent>
         </AccountSection>
     ));
 
@@ -244,47 +246,68 @@ export default async function LedgerPage({ searchParams }: { searchParams: Promi
     );
     const pendingChecks = inputs.filter((p) => !statusOk(p.came, p.check)).length;
 
+    const rows = inputs.map((p, i) => ({ id: p.id, name: p.name, source: p.source,
+        check: !statusOk(p.came, p.check) || !!ledgers[i].incompleteImport || !!ledgers[i].reviewItems?.length }));
+    const entries = ledgers.flatMap(v => v.entries.map(e => ({ ...e, account: v.account, portfolioName: v.portfolio.name })))
+        .sort((a, b) => b.postedDate.localeCompare(a.postedDate));
     return (
         <AccountSwitchProvider initial={selected?.account ?? null} ids={ledgers.map((v) => v.account)}>
-        <div className="flex flex-col gap-3">
+            <Workspace page="ledger" initial={tab} selection={<PortfolioBar rows={rows} />} action={<LedgerActions rows={rows} />}>
             {ledgers.length === 0 && <p className="card p-4 text-[13px] text-faint">{t('noPortfolios')}</p>}
-            {ledgers.map(v => (
-                <div key={v.account} className="empty:hidden text-sm">
-                    {v.incompleteImport && <p role="alert" className="text-warn">{t('incompleteBatch', { name: v.portfolio.name })}</p>}
-                    {v.reviewItems?.length && <ImportReview account={v.account} name={v.portfolio.name} items={v.reviewItems} />}
-                    {v.estimatedCost?.length && <p role="alert" className="text-warn">{t('estimatedCost', { name: v.portfolio.name, symbols: v.estimatedCost.join(', ') })}</p>}
-                    {v.missingBasis?.length && <p role="alert" className="text-warn">{t('missingBasis', { name: v.portfolio.name, symbols: v.missingBasis.join(', ') })}</p>}
-                    {!!v.receivableCents && <p>{t('receivable', { name: v.portfolio.name, amount: (v.receivableCents / 100).toFixed(2) })}</p>}
-                </div>
-            ))}
-            {pendingChecks > 0 && <p className="text-sm text-warn" data-pending-checks>{t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks })}</p>}
-            {!single && ledgers.length > 0 && (
-                <nav className="flex items-stretch gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">
-                    {card('/ledger', null, allView, t('dash.allSub'), { text: pendingChecks ? t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks }) : t('dash.allStatusOk', { count: ledgers.length }), ok: pendingChecks === 0 }, null)}
-                    {inputs.map((p, i) => (
-                        <span key={p.id} className="contents">
-                            <span className="self-center px-0.5 text-[22px] font-light text-faint" aria-hidden="true">{i === 0 ? '=' : '+'}</span>
-                            {card(`/ledger?account=${encodeURIComponent(p.id)}`, p.id, views[i], t(`sources.${p.source}`), { text: `${cameText(t, p.came, when)} · ${t(`dataStatus.${p.check}`)}`, ok: statusOk(p.came, p.check) }, p.index)}
-                        </span>
-                    ))}
-                </nav>
-            )}
-
-            {!single && <AccountView id={null}><LedgerDashboard view={allView} profileHref="/profile?tab=broker" /></AccountView>}
-            {views.map((view, i) => (
+                {ledgers.map(v => (
+                    <AccountSection key={v.account} id={v.account}>
+                        <div className="finance-alerts">
+                            {v.incompleteImport && <p role="alert" className="text-warn">{t('incompleteBatch', { name: v.portfolio.name })}</p>}
+                            {v.estimatedCost?.length && <p role="alert" className="text-warn">{t('estimatedCost', { name: v.portfolio.name, symbols: v.estimatedCost.join(', ') })}</p>}
+                            {v.missingBasis?.length && <p role="alert" className="text-warn">{t('missingBasis', { name: v.portfolio.name, symbols: v.missingBasis.join(', ') })}</p>}
+                            {!!v.receivableCents && <p>{t('receivable', { name: v.portfolio.name, amount: (v.receivableCents / 100).toFixed(2) })}</p>}
+                        </div>
+                        {!!v.reviewItems?.length && <TabContent name="reconcile">
+                            <ImportReview account={v.account} name={v.portfolio.name} items={v.reviewItems} />
+                        </TabContent>}
+                    </AccountSection>
+                ))}
+                {!single && <AccountView id={null}>
+                    <LedgerDashboard view={allView} reserved={reserved} profileHref="/profile?tab=broker"
+                        receivable={ledgers.reduce((sum, v) => sum + (v.receivableCents ?? 0), 0)} plan={inputs.some(p => p.role === 'etf')} />
+                </AccountView>}
+                {views.map((view, i) => (
                 <AccountView key={view.key} id={view.key} also={single}>
-                    <LedgerDashboard view={view} profileHref={profileOf(inputs[i])} />
+                    <LedgerDashboard view={view} reserved={inputs[i].role === 'etf' ? reserved : 0} profileHref={profileOf(inputs[i])} receivable={ledgers[i].receivableCents} plan={inputs[i].role === 'etf'} />
                 </AccountView>
             ))}
-
-            <h2 id="records" className="section-title mt-4 px-1">{t('dash.detailsTitle')}</h2>
-            {sections}
-
-            {/* Events waiting for a yes stay here (the Overview status bar says when); everything else is entered on Profile */}
-            <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
-                <PendingEventsCard events={pendingEvents} />
-            </Panel>
-        </div>
+                <TabContent name="assets">
+                    {!single && ledgers.length > 0 && <h2 className="section-title px-1">{f('comparison')}</h2>}
+                {!single && ledgers.length > 0 && (
+                    <nav className="flex items-stretch gap-2 overflow-x-auto p-0.5 pb-1" aria-label={t('totals.all')} data-testid="account-cards">
+                        {card('/ledger', null, allView, t('dash.allSub'), { text: pendingChecks ? t('dash.allStatusPending', { count: ledgers.length, pending: pendingChecks }) : t('dash.allStatusOk', { count: ledgers.length }), ok: pendingChecks === 0 }, null)}
+                        {inputs.map((p, i) => (
+                            <span key={p.id} className="contents">
+                                <span className="self-center px-0.5 text-[22px] font-light text-faint" aria-hidden="true">{i === 0 ? '=' : '+'}</span>
+                                {card(`/ledger?account=${encodeURIComponent(p.id)}`, p.id, views[i], t(`sources.${p.source}`), { text: `${cameText(t, p.came, when)} · ${t(`dataStatus.${p.check}`)}`, ok: statusOk(p.came, p.check) }, p.index)}
+                            </span>
+                        ))}
+                    </nav>
+                )}
+                </TabContent>
+                <TabContent name="records">
+                    <LedgerRecords entries={entries} marks={marks} />
+                    {ledgers.map(v => v.pendingEntries?.length ? (
+                        <AccountSection key={v.account} id={v.account}>
+                            <Panel title={v.portfolio.name + ' · ' + t('pendingEntries')} sub={t('pendingEntriesHelp')}>
+                                <EntryList entries={v.pendingEntries} marks={marks} portfolioName={v.portfolio.name} />
+                            </Panel>
+                        </AccountSection>
+                    ) : null)}
+                </TabContent>
+                <TabContent name="reconcile">
+                    {!!pendingEvents.length && <p className="finance-note">{f('pendingGlobal')}</p>}
+                <Panel id="pending-events" title={t('pendingEventsTitle')} sub={t('pendingEventsSub', { count: pendingEvents.length })}>
+                    <PendingEventsCard events={pendingEvents} />
+                </Panel>
+                </TabContent>
+                {sections}
+            </Workspace>
         </AccountSwitchProvider>
     );
 }

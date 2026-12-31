@@ -20,6 +20,7 @@ export type AnnualEntry = {
     symbol?: string;
     qty?: number;
     price?: number;
+    feesCents?: number;
     reinvestment?: boolean;
     type?: string;         // cash_flow: deposit | distribution | other
     action?: string;

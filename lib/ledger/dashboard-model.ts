@@ -41,6 +41,7 @@ export type PortfolioInput = {
 };
 
 export type HoldingRow = {
+    account: string;
     symbol: string;
     portfolio: string;
     index: number;
@@ -123,6 +124,7 @@ export function buildView(opts: {
 
     const holdings: HoldingRow[] = list.flatMap((p) => p.value.positions.filter((x) => x.qty !== 0).map((x) => ({
         symbol: x.symbol,
+        account: p.id,
         portfolio: p.name,
         index: p.index,
         qty: x.qty,

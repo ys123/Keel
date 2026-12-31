@@ -14,12 +14,12 @@ export function countEtf(cycle: Cycle | null, settings: OrderSettings | null, po
     funding: FundingSchedule, choices: BoundaryChoices, symbol: string, ref: Reference | null, guide?: OrderGuide) {
     if (!cycle || !settings || guide?.failed || guide?.noPortfolio) return 0;
     settings = sanitizeOrderSettings(settings);
-    const manual = parseCents(settings.manual[symbol]);
+    const manual = settings.manualDate && settings.manualDate !== cycle.next ? null : parseCents(settings.manual[symbol]);
     if (manual && ref && Math.abs(manual / ref.closeCents - 1) > .1) return 0;
     const price = manual || (ref && !ref.freshness.stale ? ref.closeCents : 0);
     if (!price) return 0;
     const mk = ref?.markup ?? DEFAULT_MARKUP;
-    const { amount } = orderBudget({
+    const { amount, reservedOrders } = orderBudget({
         cycle, cap: capOf(price, mk), closed: new Set(settings.closed), funding, choices, ledger: guide,
         monthly: key => parseCents(settings.month[key]) ?? 0,
         override: date => settings.over[date] ? parseCents(settings.over[date]) ?? 0 : null,
@@ -28,6 +28,6 @@ export function countEtf(cycle: Cycle | null, settings: OrderSettings | null, po
     if (!amount) return 0;
     const orders = policy.orderType === 'ladder' ? ladderFor(amount, price, policy.shares, mk).legs : [orderFor(amount, price, policy.shares, mk)];
     const reservedCents = orders.reduce((s, o) => s + (o.ok ? o.reserved : 0), 0);
-    if (guide && cardGate({ ...guide, reservedCents })) return 0;
+    if (guide && cardGate({ ...guide, reservedCents, cashCents: guide.cashCents == null ? null : guide.cashCents - reservedOrders })) return 0;
     return orders.filter(o => o.ok).length;
 }

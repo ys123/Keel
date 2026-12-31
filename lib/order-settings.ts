@@ -9,6 +9,7 @@ export type OrderSettings = {
     month: Record<string, string>;   // cycle key -> monthly amount, dollars as typed
     over: Record<string, string>;    // buy date -> account cash typed on the last buy
     sym: string;
+    manualDate?: string;
     manual: Record<string, string>;  // symbol -> At Close typed by hand (wins until refreshed)
     plan: 'single' | 'ladder';
     mode: 'whole' | 'frac';
@@ -41,6 +42,7 @@ export function sanitizeOrderSettings(raw: unknown): OrderSettings {
         month: record(s.month, (k) => CYCLE_RE.test(k)),
         over: record(s.over, (k) => DATE_RE.test(k)),
         sym,
+        ...(typeof s.manualDate === 'string' && DATE_RE.test(s.manualDate) && { manualDate: s.manualDate }),
         manual: record(s.manual, (k) => SYMBOL_RE.test(k)),
         plan: s.plan === 'ladder' ? 'ladder' : 'single',
         mode: s.mode === 'frac' ? 'frac' : 'whole',
