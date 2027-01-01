@@ -26,6 +26,7 @@ vi.mock('@/lib/actions/behavior.actions', () => ({ getFocusMode: spies.getFocusM
 vi.mock('@/lib/actions/api-keys.actions', () => ({ getApiKeyStatus: spies.getApiKeyStatus }));
 vi.mock('@/lib/market/data-status', () => ({ getMarketDataStatus: spies.getMarketDataStatus }));
 vi.mock('@/lib/portfolio', () => ({ portfolioByRole: async (userId: string, role: string) => ({ id: role, name: userId + role, other: 'internal' }) }));
+vi.mock('@/lib/secrets/schwab', () => ({ getSchwabStatus: async () => ({ state: 'empty' }) }));
 vi.mock('@/lib/ibkr/sync', () => ({ ibkrPortfolioId: async () => 'flex2' }));
 vi.mock('@/lib/actions/ledger.actions', () => ({ getLedgers: spies.getLedgers, getLedgerSummary: spies.getLedgerSummary }));
 vi.mock('@/lib/actions/ibkr.actions', () => ({ getIbkrStatus: spies.getIbkrStatus, getSecretAudit: spies.getSecretAudit }));
@@ -178,6 +179,7 @@ describe('R59 reads only the open tab (B224)', () => {
         spies.getLedgers.mockResolvedValueOnce(['flex1', 'flex2'].map(account => ({ account, portfolio: { source: 'ibkr_flex' } })));
         const data = await loadProfileTab('broker', 'u1');
         if (data.tab !== 'broker') throw Error('expected broker');
+        expect(data.schwab).toEqual({ state: 'empty' });
         expect(data.entry.map(row => row.syncTarget)).toEqual([false, true]);
     });
     it('data reads API keys and market data only', async () => {

@@ -62,10 +62,11 @@ async function main() {
                 const res = await fetch(`${base}/profile?tab=${tab}`, { headers: { cookie, 'accept-language': 'zh-CN' }, redirect: 'manual' });
                 const html = await res.text();
                 const ms = performance.now() - start;
-                if (!res.ok || !html.includes(`id="${sections[tab]}"`) || html.includes(secret) || html.includes(DEMO_USER.password))
+                const section = tab === 'broker' && name === 'candidate' ? 'broker-list' : sections[tab];
+                if (!res.ok || !html.includes(`id="${section}"`) || html.includes(secret) || html.includes(DEMO_USER.password))
                     throw Error(`Unexpected response for ${name} ${tab} (${res.status})`);
-                if (tab === 'broker' && html.includes('id="manual-entry"') !== (name === 'baseline')) throw Error('Unexpected broker form');
-                if (tab === 'entry' && html.includes('id="broker-connection"')) throw Error('Unexpected broker section on entry');
+                if (tab === 'broker' && name === 'candidate' && html.includes('id="manual-entry"')) throw Error('Unexpected broker form');
+                if (tab === 'entry' && (html.includes('id="broker-connection"') || html.includes('id="broker-list"'))) throw Error('Unexpected broker section on entry');
                 return { ms, bytes: Buffer.byteLength(html) };
             };
             return { name, tabs, request };

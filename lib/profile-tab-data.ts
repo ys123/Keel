@@ -20,6 +20,7 @@ import type { DataEntryPortfolio } from '@/components/profile/DataEntryPanels';
 import { portfolioByRole } from '@/lib/portfolio';
 import { getPortfolioTab } from '@/lib/actions/portfolio.actions';
 import { ibkrPortfolioId } from '@/lib/ibkr/sync';
+import { getSchwabStatus } from '@/lib/secrets/schwab';
 import { getIbkrStatus, getSecretAudit } from '@/lib/actions/ibkr.actions';
 import type { ProfileTab } from '@/lib/profile-tabs';
 
@@ -45,8 +46,8 @@ export function summaryOf(ledgers: readonly Pick<LedgerView, 'account' | 'portfo
 }
 // Keep the displayed Flex destination and follow-up links in sync with the actual import target.
 export async function loadBrokerTab(userId: string) {
-    const [ibkr, audit, ledgers, flexId] = await Promise.all([
-        getIbkrStatus(), getSecretAudit(), getLedgers().catch(() => null), ibkrPortfolioId(userId).catch(() => null),
+    const [schwab, ibkr, audit, ledgers, flexId] = await Promise.all([
+        getSchwabStatus(userId), getIbkrStatus(), getSecretAudit(), getLedgers().catch(() => null), ibkrPortfolioId(userId).catch(() => null),
     ]);
     // the summary is read from the same ledgers (getLedgerSummary would read the CSV Portfolio's ledger a second time)
     const ledger = ledgers ? summaryOf(ledgers) : await getLedgerSummary();
@@ -55,7 +56,7 @@ export async function loadBrokerTab(userId: string) {
         lastImport: v.lastImport && { at: v.lastImport.at, added: v.lastImport.added, skipped: v.lastImport.skipped },
         syncTarget: v.account === flexId, rules: v.rules, asOf: v.statement?.asOf, matched: v.reconcile?.ok,
     }));
-    return { ledger, ibkr, audit, entry };
+    return { ledger, schwab, ibkr, audit, entry };
 }
 
 export async function loadEntryTab(open?: string) {

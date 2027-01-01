@@ -113,10 +113,12 @@ async function main() {
                 await shot('ledger-all-top', false);
                 await page.setViewportSize({ width, height: 4200 });
                 await all.screenshot({ path: `${OUT}/ledger-all-dashboard-${width}.png` });
+                await main.locator('#ledger-tab-records').click();
                 await main.locator('#records').screenshot({ path: `${OUT}/ledger-records-title-${width}.png` });
                 await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
                 await main.locator('#records').scrollIntoViewIfNeeded();
                 await shot('ledger-all-details', false);
+                await main.locator('#ledger-tab-assets').click();
                 // a Portfolio card switches at once, in the browser
                 const t0 = Date.now();
                 await main.locator('[data-account-card="ibkr"]').click();
@@ -138,7 +140,7 @@ async function main() {
                 const main = page.locator('main');
                 if (await main.locator('#profile-tabs [role="tab"]').count() !== 7) problems.push(`profile@${width}: expected seven tabs`);
                 if (await main.locator('#statement-schwab, #manual-entry').count()) problems.push(`profile@${width}: entry forms mounted on broker`);
-                for (const sel of ['#broker-connection', '#data-in-schwab input[type="file"]', '#data-in-schwab a[href*="tab=entry"]']) {
+                for (const sel of ['[data-method="broker-connection"]', '#data-in-schwab input[type="file"]', '#data-in-schwab a[href*="tab=entry"]']) {
                     if (!(await main.locator(sel).count())) problems.push(`profile@${width}: missing ${sel}`);
                 }
                 if (await main.locator('#data-in-ibkr').count()) problems.push(`profile@${width}: IBKR got a CSV block`);

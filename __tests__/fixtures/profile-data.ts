@@ -36,6 +36,7 @@ export const profileData: ProfileData = {
     closures: ['2026-12-24'],
     portfolios: [],
     ledger: { lastImportAt: at, reconciled: true },
+    schwab: { state: 'empty' },
     ibkr: {
         connected: true, unreadable: false, last4: 'ab12', queryId: '1234567', expiresOn: '2027-12-01',
         token: { state: 'ok', daysLeft: 361 }, lastSyncAt: at, lastSyncOk: true, lastAdded: 3, paused: [], canSave: true,

@@ -1,11 +1,11 @@
-import { Schema, model, models, type Model } from 'mongoose';
-import { modelOn, type DbHandle } from '@/database/request-connection';
+import { Schema } from 'mongoose';
+import { connectedModel, type DbHandle } from '@/database/request-connection';
 
 // Operation records for secrets (R35): saving, replacing, removing and testing an IBKR token or an API key. One row per
 // attempt, refused ones included. Never holds the token or key: only who, when, what, the outcome and the last four
 // characters the UI already shows. Kept apart from provider_events, which drives data-source health and the Tiingo
 // budget. Rows expire after a year.
-export const AUDIT_TARGETS = ['ibkr', 'tiingo', 'alphavantage', 'finnhub', 'portfolio'] as const;
+export const AUDIT_TARGETS = ['ibkr', 'schwabApp', 'tiingo', 'alphavantage', 'finnhub', 'portfolio'] as const;
 export type AuditTarget = (typeof AUDIT_TARGETS)[number];
 // R61: 'pull' = a manual "pull now" (no secret is touched). R60: target 'portfolio' with create / update / archive /
 // unarchive / delete (last4 unused).
@@ -39,9 +39,4 @@ const AuditEventSchema = new Schema<IAuditEvent>(
 AuditEventSchema.index({ userId: 1, at: -1 });
 AuditEventSchema.index({ at: 1 }, { expireAfterSeconds: AUDIT_EVENT_TTL_SECONDS });
 
-const compiled: Model<IAuditEvent> =
-    (models?.AuditEvent as Model<IAuditEvent>) || model<IAuditEvent>('AuditEvent', AuditEventSchema);
-
-export function auditEventModel(db: DbHandle): Model<IAuditEvent> {
-    return modelOn(db, 'AuditEvent', AuditEventSchema, compiled);
-}
+export const auditEventModel = (db: DbHandle) => connectedModel(db, 'AuditEvent', AuditEventSchema);
