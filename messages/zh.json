@@ -2751,6 +2751,19 @@
     "failed": "保存失败，请重试",
     "preview": "现在是 {now}（{zone}）"
   },
+  "BrokerDirectory": {
+    "choose": "选择接入方式",
+    "search": "搜索券商、方式或组合",
+    "none": "没有匹配的接入方式",
+    "target": "目标投资组合",
+    "pick": "请选择投资组合",
+    "missing": "找不到目标组合，请重新选择接入方式和组合。",
+    "csv": "CSV 导入",
+    "flex": "Flex 同步与 XML 导入",
+    "other": "其他方式",
+    "count": "{count} 个组合",
+    "noTarget": "未添加组合"
+  },
   "SchwabApp": {
     "title": "Trader API 凭据",
     "empty": "未配置",

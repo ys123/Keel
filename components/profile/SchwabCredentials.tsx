@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { ArrowUpRight, KeyRound, LockKeyhole, Trash2 } from 'lucide-react';
+import { ArrowUpRight, LockKeyhole, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { saveSchwabCredentials, deleteSchwabCredentials } from '@/lib/actions/schwab.actions';
 import type { SchwabStatus } from '@/lib/secrets/schwab';
@@ -51,11 +51,9 @@ export default function SchwabCredentials({ status, blocked, updated }: {
 
     return <div id="schwab-api" className="grid min-w-0 content-start gap-3 p-4">
         <div className="profile-row">
-            <span className="bento-ico"><KeyRound /></span>
-            <strong>{t('title')}</strong>
-            <span className={`pill ms-auto ${status.state === 'saved' ? 'is-up' : ''}`}>{t(status.state)}</span>
+            <span className={`pill ${status.state === 'saved' ? 'is-up' : ''}`}>{t(status.state)}</span>
+            {updated && <p className="text-xs text-faint">{t('updated', { time: updated })}</p>}
         </div>
-        {updated && <p className="text-xs text-faint">{t('updated', { time: updated })}</p>}
         <p className="text-faint">{t('scope')}</p>
         {restriction && restriction !== 'unavailable' && <p className="text-warn" role="alert">{t(restriction)}</p>}
         {status.state === 'unreadable' && !blocked && <p className="text-warn">{t('recover')}</p>}

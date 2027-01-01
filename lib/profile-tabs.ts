@@ -16,6 +16,8 @@ export const PROFILE_ANCHOR_TAB: Record<string, ProfileTab> = {
     'market-closures': 'plan',
     portfolio: 'portfolio',
     'broker-connection': 'broker',
+    'broker-csv': 'broker',
+    'broker-manual': 'broker',
     'schwab-api': 'broker',
     ibkr: 'broker',
     'ibkr-setup': 'broker',

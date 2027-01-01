@@ -140,7 +140,7 @@ async function main() {
                 const main = page.locator('main');
                 if (await main.locator('#profile-tabs [role="tab"]').count() !== 7) problems.push(`profile@${width}: expected seven tabs`);
                 if (await main.locator('#statement-schwab, #manual-entry').count()) problems.push(`profile@${width}: entry forms mounted on broker`);
-                for (const sel of ['#broker-connection', '#data-in-schwab input[type="file"]', '#data-in-schwab a[href*="tab=entry"]']) {
+                for (const sel of ['[data-method="broker-connection"]', '#data-in-schwab input[type="file"]', '#data-in-schwab a[href*="tab=entry"]']) {
                     if (!(await main.locator(sel).count())) problems.push(`profile@${width}: missing ${sel}`);
                 }
                 if (await main.locator('#data-in-ibkr').count()) problems.push(`profile@${width}: IBKR got a CSV block`);

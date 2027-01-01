@@ -1,3 +1,6 @@
+'use client';
+
+import BrokerDirectory from './BrokerDirectory';
 import SchwabCredentials from '@/components/profile/SchwabCredentials';
 import type { SchwabStatus } from '@/lib/secrets/schwab';
 import type { IbkrStatus } from '@/lib/actions/ibkr.actions';
@@ -6,8 +9,8 @@ import type { AuditRow } from '@/lib/audit';
 import { whenFormat } from '@/lib/display-time';
 import Link from 'next/link';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
-import { ArrowRight, FileUp, History } from 'lucide-react';
-import { TipText } from '@/components/ui/info-tip';
+import { ArrowRight, FileUp, History, KeyRound, RefreshCw, PenLine } from 'lucide-react';
+import InfoTip, { TipText } from '@/components/ui/info-tip';
 import Panel from '@/components/Panel';
 import LedgerImport from '@/components/ledger/LedgerImport';
 import { entryHref, profileHref } from '@/lib/profile-tabs';
@@ -36,14 +39,16 @@ export default function BrokerConnectionCard({ ledger, schwab, ibkr, audit = [],
     const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
     const flex = entry.find(row => row.source === 'ibkr_flex' && row.syncTarget);
     const csvs = entry.filter(row => row.source === 'schwab_csv');
-    return <>
-        <Panel title={t('schwab')} info={tl('importHelp')} guide="schwab-import">
-            <div className="profile-schwab">
-                <div className="grid min-w-0 content-start gap-3 p-4">
-                    <div className="profile-row"><span className="bento-ico"><FileUp /></span><strong>{p('sources.schwab_csv')}</strong></div>
-                    <p className="text-faint">{t('schwabHow')}</p>
-                    {!csvs.length && <Link className="profile-link" href={profileHref('portfolio')}>{t('addCsv')}<ArrowRight /></Link>}
-                    {csvs.map(row => <div key={row.id} id={`data-in-${row.id}`} className="border-t border-border pt-3">
+    const manual = entry.filter(row => row.source === 'manual');
+    const directory = useTranslations('BrokerDirectory');
+    const api = useTranslations('SchwabApp');
+    const csv = (id?: string) => {
+        const row = csvs.find(item => item.id === id);
+        return <>
+            <div className="grid min-w-0 gap-3 p-4">
+                <p className="text-faint">{t('schwabHow')}</p>
+                {!row ? <Link className="profile-link" href={profileHref('portfolio')}>{t('addCsv')}<ArrowRight /></Link> :
+                    <div key={row.id} id={`data-in-${row.id}`} className="border-t border-border pt-3">
                         <div data-data-in={row.id} className="grid min-w-0 gap-3">
                             <div className="profile-row">
                                 <div className="min-w-0 flex-1">
@@ -64,26 +69,44 @@ export default function BrokerConnectionCard({ ledger, schwab, ibkr, audit = [],
                                 <Link className="profile-link" href={entryHref(row.id, true)}>{ui('statement')}<ArrowRight /></Link>
                             </div>
                         </div>
-                    </div>)}
-                </div>
-                <SchwabCredentials key={schwab.state} status={schwab} blocked={ibkr.cannotSaveReason}
-                    updated={schwab.state === 'saved' ? when(schwab.updatedAt) : undefined} />
+                    </div>}
             </div>
-        </Panel>
-        <Panel id="broker-connection" title={t('ibkr')} info={<><TipText>{tp('brokerConnectionSub')}</TipText><TipText>{t('ibkrHow')}</TipText></>} guide="ibkr">
-            <div id="ibkr" className="p-4">
-                {!flex && <div className="profile-row justify-between text-faint">
-                    {ui('noFlex')}<Link href={profileHref('portfolio')} className="profile-link">{ui('manage')}<ArrowRight /></Link>
-                </div>}
-                {(flex || ibkr.connected || !entry.length) && <IbkrConnectionForm status={ibkr} portfolio={flex} />}
-            </div>
-        </Panel>
+        </>;
+    };
+    return <>
+        <BrokerDirectory initial={csvs.length ? 'broker-csv' : flex ? 'broker-connection' : manual.length ? 'broker-manual' : 'schwab-api'}
+            groups={[
+                { label: t('schwab'), methods: [
+                    { anchor: 'broker-csv', icon: FileUp, label: directory('csv'), targets: csvs, render: csv,
+                        help: <InfoTip label={directory('csv')} guide="schwab-import">{tl('importHelp')}</InfoTip>,
+                        status: csvs.length ? directory('count', { count: csvs.length }) : directory('noTarget') },
+                    { anchor: 'schwab-api', icon: KeyRound, label: api('title'), status: api(schwab.state),
+                        render: () => <SchwabCredentials key={schwab.state} status={schwab} blocked={ibkr.cannotSaveReason}
+                            updated={schwab.state === 'saved' ? when(schwab.updatedAt) : undefined} /> },
+                ] },
+                { label: t('ibkr'), methods: [
+                    { anchor: 'broker-connection', aliases: ['ibkr', 'ibkr-setup'], icon: RefreshCw, label: directory('flex'),
+                        targets: flex ? [flex] : [], status: ui(!ibkr.connected ? 'notSet' : ibkr.unreadable || ibkr.token?.state !== 'ok' ? 'attention' : 'connected'),
+                        render: () => (
+                            <Panel id="broker-connection" title={ui('connection')} info={<><TipText>{tp('brokerConnectionSub')}</TipText><TipText>{t('ibkrHow')}</TipText></>} guide="ibkr">
+                                <div id="ibkr" className="p-4">
+                                    {!flex && <div className="profile-row justify-between text-faint">
+                                        {ui('noFlex')}<Link href={profileHref('portfolio')} className="profile-link">{ui('manage')}<ArrowRight /></Link>
+                                    </div>}
+                                    {(flex || ibkr.connected || !entry.length) && <IbkrConnectionForm status={ibkr} portfolio={flex} />}
+                                </div>
+                            </Panel>
+                        ) },
+                ] },
+                ...(manual.length ? [{ label: directory('other'), methods: [
+                    { anchor: 'broker-manual', icon: PenLine, label: p('sources.manual'), targets: manual,
+                        render: (id?: string) => id && <div id={`data-in-${id}`} className="profile-row p-4">
+                            <b>{manual.find(row => row.id === id)?.name}</b>
+                            <Link href={entryHref(id)} className="profile-link ms-auto">{ui('record')}<ArrowRight /></Link>
+                        </div> },
+                ] }] : []),
+            ]} />
         {!entry.length && ledger.account && <Link className="profile-link" href={`/ledger?account=${encodeURIComponent(ledger.account)}`}>{ui('ledger')}</Link>}
-        {entry.filter(row => row.source === 'manual').map(row => <Panel key={row.id} id={`data-in-${row.id}`}>
-            <div className="profile-row p-4"><b>{row.name}</b><span className="text-faint">{p('sources.manual')}</span>
-                <Link href={entryHref(row.id)} className="profile-link ms-auto">{ui('record')}<ArrowRight /></Link>
-            </div>
-        </Panel>)}
         <Panel>
             <details className="profile-disclosure p-4" data-audit>
                 <summary><History className="me-2 inline size-4" />{t('auditTitle')}</summary>

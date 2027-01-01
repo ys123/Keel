@@ -2751,6 +2751,19 @@
     "failed": "Couldn't save, try again",
     "preview": "It is now {now} ({zone})"
   },
+  "BrokerDirectory": {
+    "choose": "Choose a connection",
+    "search": "Search brokers, methods or portfolios",
+    "none": "No matching connections",
+    "target": "Target portfolio",
+    "pick": "Select a portfolio",
+    "missing": "Portfolio unavailable. Select a method and portfolio again.",
+    "csv": "CSV import",
+    "flex": "Flex sync and XML import",
+    "other": "Other methods",
+    "count": "{count, plural, one {# portfolio} other {# portfolios}}",
+    "noTarget": "No portfolio"
+  },
   "SchwabApp": {
     "title": "Trader API credentials",
     "empty": "Not configured",

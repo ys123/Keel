@@ -37,7 +37,7 @@ async function run() {
     try {
         await client.connect();
         const db = client.db();
-        await seedDemo(db);
+        const { userId } = await seedDemo(db);
         for (let i = 0; ; i++) {
             if (i > 100 || server.exitCode !== null) throw Error('Could not start local Keel');
             if ((await fetch(base + '/sign-in').catch(() => null))?.ok) break;
@@ -54,6 +54,12 @@ async function run() {
         });
         assert(login.ok());
         await page.goto(base + '/profile?tab=broker', { waitUntil: 'networkidle' });
+        const method = async (id: string) => {
+            const toggle = page.locator('.broker-toggle');
+            if (await toggle.isVisible()) await toggle.click();
+            await page.locator(`[data-method="${id}"]`).click();
+        };
+        await method('schwab-api');
         const panel = page.locator('#schwab-api');
         const click = (name: string) => panel.getByRole('button', { name, exact: true }).click();
         const wait = (text: string) => panel.getByText(text, { exact: true }).waitFor();
@@ -68,6 +74,8 @@ async function run() {
             await page.screenshot({ path: out + '/' + name + '.png' });
         };
         const importAndReplay = async () => {
+            await method('broker-csv');
+            assert.equal(await panel.count(), 0);
             const csv = page.locator('[data-data-in]').first();
             const cash = db.collection('ledger_cash_flows');
             const initialCash = await cash.countDocuments();
@@ -83,6 +91,7 @@ async function run() {
             await csv.getByText('新增 0 条，6 条已存在', { exact: true }).waitFor();
             assert.equal(await db.collection('ledger_fills').countDocuments(), count);
             assert.deepEqual(await cash.find().sort({ _id: 1 }).toArray(), flows);
+            await method('schwab-api');
             return { count, flows };
         };
         if (withoutMasterKey) {
@@ -101,6 +110,12 @@ async function run() {
         await page.waitForFunction(() => (document.querySelector('.sidebar')?.getBoundingClientRect().right ?? 0) <= 1);
         await panel.locator('#schwab-app-key').click({ trial: true });
         await screenshot('mobile');
+        await panel.locator('#schwab-app-key').fill(key);
+        await method('broker-connection');
+        await page.locator('#ibkr').waitFor();
+        assert.equal(await panel.count(), 0);
+        await method('schwab-api');
+        assert.equal(await panel.locator('#schwab-app-key').inputValue(), '');
         await page.setViewportSize({ width: 1366, height: 940 });
         await page.reload({ waitUntil: 'networkidle' });
         await fill(secret, 'wrong-password');
@@ -138,6 +153,32 @@ async function run() {
         assert.equal(await db.collection('schwab_connections').countDocuments(), 0);
         assert.equal(await db.collection('ledger_fills').countDocuments(), count);
         assert.deepEqual(await db.collection('ledger_cash_flows').find().sort({ _id: 1 }).toArray(), flows);
+        // The CSV destination is explicit when names collide. A stale deep link must never import to a fallback.
+        await db.collection('portfolios').insertMany(['demo_a', 'demo_b'].map((id, index) => ({
+            userId, id, name: '同名组合', source: 'schwab_csv', role: 'record', currency: 'USD', order: 10 + index,
+            archivedAt: null, createdAt: new Date(), updatedAt: new Date(),
+        })));
+        await page.goto(base + '/profile?tab=broker', { waitUntil: 'networkidle' });
+        const picker = page.locator('.broker-detail select');
+        assert.equal(await picker.inputValue(), '');
+        assert.equal(await page.locator('.broker-detail input[type=file]').count(), 0);
+        await picker.selectOption('demo_b');
+        await page.locator('#data-in-demo_b input[type=file]').setInputFiles('__tests__/fixtures/schwab-history-synthetic.csv');
+        await page.locator('#data-in-demo_b').getByText('新增 6 条，0 条已存在', { exact: true }).waitFor();
+        assert.equal(await db.collection('ledger_fills').countDocuments({ account: 'demo_b' }), 2);
+        assert.equal(await db.collection('ledger_cash_flows').countDocuments({ account: 'demo_b' }), 4);
+        assert.equal(await db.collection('ledger_fills').countDocuments({ account: 'demo_a' }), 0);
+        assert.equal(await db.collection('ledger_cash_flows').countDocuments({ account: 'demo_a' }), 0);
+        await page.reload({ waitUntil: 'networkidle' });
+        assert.equal(await picker.inputValue(), 'demo_b');
+        await page.goto(base + '/profile?tab=broker#data-in-archived');
+        await page.locator('.broker-detail [role=alert]').waitFor();
+        assert.equal(await page.locator('.broker-detail input[type=file]').count(), 0);
+        await page.locator('#broker-list input').fill('Schwab API');
+        assert.equal(await page.locator('[data-method]').count(), 1);
+        await method('schwab-api');
+        await wait('未配置');
+        console.log('PASS: multiple CSV destinations, matching names, reload, stale links and broker search');
         // Revoke this synthetic session while the old form is still open.
         // The demo sign-up may also have created a session for the same account.
         assert((await db.collection('session').deleteMany({})).deletedCount > 0);

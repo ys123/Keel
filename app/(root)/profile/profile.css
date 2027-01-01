@@ -147,12 +147,43 @@
     .profile-credentials, .profile-page .profile-fields { grid-template-columns: minmax(0,1fr); }
 }
 
-.profile-schwab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.profile-schwab #schwab-api { border-inline-start: 1px solid var(--line); }
-.profile-schwab .bento-ico { width: 32px; height: 32px; }
-.profile-schwab .bento-ico svg { width: 16px; height: 16px; }
-.profile-schwab strong { font-size: 14px; }
-@container profile (max-width: 826px) {
-    .profile-schwab { grid-template-columns: minmax(0, 1fr); }
-    .profile-schwab #schwab-api { border-inline-start: 0; border-top: 1px solid var(--line); }
+.broker-directory {
+    display: grid; grid-template-columns: minmax(240px, 28%) minmax(0, 1fr);
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+}
+.broker-directory nav { min-width: 0; padding: 12px; border-inline-end: 1px solid var(--line); }
+.broker-search, .broker-heading, .broker-results button, .broker-toggle {
+    display: flex; align-items: center; gap: 10px;
+}
+.broker-directory svg { flex: none; }
+.broker-search {
+    padding: 0 10px; background: var(--canvas); border-radius: 9px; color: var(--faint);
+    border: 1px solid var(--line);
+}
+.broker-search input { font-size: 13px; color: var(--foreground); flex: 1; height: 36px; outline: none; }
+.broker-search input::placeholder { color: var(--faint); opacity: 1; }
+.broker-search:focus-within { border-color: var(--brand-ink); }
+.broker-results { max-height: min(53vh, 540px); overflow: auto; overscroll-behavior: contain; }
+.broker-results h3 { font-size: 12px; color: var(--faint); font-weight: 600; padding: 18px 9px 7px; }
+.broker-results button, .broker-toggle {
+    text-align: start; border-radius: 10px; cursor: pointer; width: 100%; padding: 10px;
+    font-weight: 600; min-height: 44px;
+}
+.broker-results button:hover, .broker-toggle:hover { background: var(--hover); }
+.broker-results button:focus-visible { outline-offset: -2px; }
+.broker-results button[aria-current] { background: color-mix(in srgb, var(--brand-ink) 12%, transparent); color: var(--brand-ink); }
+.broker-results button span { flex: 1; }
+.broker-results small { display: block; font-size: 12px; font-weight: 400; color: var(--faint); margin-top: 3px; }
+.broker-heading { padding: 16px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 650; }
+.broker-heading > svg { color: var(--brand-ink); }
+.broker-detail { min-width: 0; }
+.broker-toggle { display: none; }
+@container profile (max-width: 720px) {
+    .broker-directory { grid-template-columns: minmax(0, 1fr); }
+    .broker-directory nav { border-inline-end: 0; border-bottom: 1px solid var(--line); }
+    .broker-directory nav[data-expanded="false"] { display: none; }
+    .broker-toggle { display: flex; justify-content: space-between; padding: 14px 16px; color: var(--brand-ink); }
+    .broker-heading { display: none; }
+    .broker-heading:has(button) { display: flex; }
+    .broker-results { max-height: 38vh; }
 }
