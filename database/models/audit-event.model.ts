@@ -1,5 +1,5 @@
-import { Schema, model, models, type Model } from 'mongoose';
-import { modelOn, type DbHandle } from '@/database/request-connection';
+import { Schema } from 'mongoose';
+import { connectedModel, type DbHandle } from '@/database/request-connection';
 
 // Operation records for secrets (R35): saving, replacing, removing and testing an IBKR token or an API key. One row per
 // attempt, refused ones included. Never holds the token or key: only who, when, what, the outcome and the last four
@@ -39,9 +39,4 @@ const AuditEventSchema = new Schema<IAuditEvent>(
 AuditEventSchema.index({ userId: 1, at: -1 });
 AuditEventSchema.index({ at: 1 }, { expireAfterSeconds: AUDIT_EVENT_TTL_SECONDS });
 
-const compiled: Model<IAuditEvent> =
-    (models?.AuditEvent as Model<IAuditEvent>) || model<IAuditEvent>('AuditEvent', AuditEventSchema);
-
-export function auditEventModel(db: DbHandle): Model<IAuditEvent> {
-    return modelOn(db, 'AuditEvent', AuditEventSchema, compiled);
-}
+export const auditEventModel = (db: DbHandle) => connectedModel(db, 'AuditEvent', AuditEventSchema);

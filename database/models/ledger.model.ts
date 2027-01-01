@@ -1,5 +1,5 @@
-import { Schema, model, models, type Model } from 'mongoose';
-import { modelOn, type DbHandle } from '@/database/request-connection';
+import { Schema } from 'mongoose';
+import { connectedModel, type DbHandle } from '@/database/request-connection';
 import { CASH_FLOW_TYPES, type CashFlowRow, type FillRow, type LedgerAccount } from '@/lib/ledger/types';
 
 // The ledger (requirements §8.1). Holdings and cash are derived from these rows on every read, never stored.
@@ -115,15 +115,8 @@ const ActionRuleSchema = new Schema<ILedgerActionRule>({
 }, { timestamps: true, collection: 'ledger_action_rules' });
 ActionRuleSchema.index({ userId: 1, action: 1 }, { unique: true });
 
-const compiled = <T>(name: string, schema: Schema<T>): Model<T> => (models?.[name] as Model<T>) || model<T>(name, schema);
-const Fill = compiled('LedgerFill', FillSchema);
-const CashFlow = compiled('LedgerCashFlow', CashFlowSchema);
-const Import = compiled('LedgerImport', ImportSchema);
-const Statement = compiled('LedgerStatement', StatementSchema);
-const ActionRule = compiled('LedgerActionRule', ActionRuleSchema);
-
-export const fillModel = (db: DbHandle) => modelOn(db, 'LedgerFill', FillSchema, Fill);
-export const cashFlowModel = (db: DbHandle) => modelOn(db, 'LedgerCashFlow', CashFlowSchema, CashFlow);
-export const ledgerImportModel = (db: DbHandle) => modelOn(db, 'LedgerImport', ImportSchema, Import);
-export const ledgerStatementModel = (db: DbHandle) => modelOn(db, 'LedgerStatement', StatementSchema, Statement);
-export const actionRuleModel = (db: DbHandle) => modelOn(db, 'LedgerActionRule', ActionRuleSchema, ActionRule);
+export const fillModel = (db: DbHandle) => connectedModel(db, 'LedgerFill', FillSchema);
+export const cashFlowModel = (db: DbHandle) => connectedModel(db, 'LedgerCashFlow', CashFlowSchema);
+export const ledgerImportModel = (db: DbHandle) => connectedModel(db, 'LedgerImport', ImportSchema);
+export const ledgerStatementModel = (db: DbHandle) => connectedModel(db, 'LedgerStatement', StatementSchema);
+export const actionRuleModel = (db: DbHandle) => connectedModel(db, 'LedgerActionRule', ActionRuleSchema);

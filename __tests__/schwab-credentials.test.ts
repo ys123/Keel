@@ -4,7 +4,10 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { startMemoryDb, stopMemoryDb, clearMemoryDb } from './helpers/memory-db';
 import { deleteSchwabCredentials, saveSchwabCredentials } from '@/lib/actions/schwab.actions';
 import { getSchwabStatus } from '@/lib/secrets/schwab';
-import { decryptSecret, secretAad, type EncryptedSecret } from '@/lib/secrets/crypto';
+import { getSecretAudit, saveIbkrConnection } from '@/lib/actions/ibkr.actions';
+import { readIbkrCredentials } from '@/lib/ibkr/sync';
+import { readStoredKey } from '@/lib/secrets/api-keys';
+import { decryptSecret, encryptSecret, secretAad, type EncryptedSecret } from '@/lib/secrets/crypto';
 
 let user = 'user-a';
 let origin = 'https://keel.example';
@@ -13,6 +16,7 @@ vi.mock('@/database/mongoose', async () => (await import('./helpers/memory-db'))
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ origin }) }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 vi.mock('@/lib/better-auth/auth', () => ({
+    requireUserIdForRead: async () => user,
     requireUserId: async () => { if (!user) throw Error(); return user; },
     auth: { api: { verifyPassword: () => verify() } },
 }));
@@ -140,4 +144,32 @@ it('preserves the previous pair if storage rejects an update and reports only a 
     }
     expect(await rows().findOne({})).toEqual(before);
     expect(JSON.stringify(await audits().find().toArray())).not.toContain(pair.appSecret);
+});
+
+it('preserves IBKR and market data credentials and keeps shared audit history scoped to the user', async () => {
+    const token = '123456789012345678901234';
+    const marketKey = 'market-test-value';
+    const db = mongoose.connection.db!;
+    await db.collection('user_secrets').insertOne({
+        userId: user, provider: 'tiingo', keyVersion: 1,
+        ...encryptSecret(marketKey, secretAad(user, 'tiingo')),
+    });
+    expect(await saveIbkrConnection({ token, queryId: '123456', expiresOn: '2030-01-01', currentPassword: password })).toEqual({ ok: true });
+    const snapshot = async () => Promise.all(['ibkr_connections', 'user_secrets', 'portfolios'].map(
+        name => db.collection(name).find({}).toArray(),
+    ));
+    const before = await snapshot();
+    expect(await save()).toEqual({ ok: true });
+    expect(await save({ appKey: 'next-key', appSecret: 'next-secret' })).toEqual({ ok: true });
+    expect(await deleteSchwabCredentials(password)).toEqual({ ok: true });
+    expect(await snapshot()).toEqual(before);
+    expect(await readIbkrCredentials(user)).toMatchObject({ state: 'ok', token });
+    expect(await readStoredKey(user, 'tiingo')).toMatchObject({ state: 'ok', key: marketKey });
+    const recent = await getSecretAudit();
+    expect(recent.filter(row => row.target === 'schwabApp').map(row => row.op).sort()).toEqual(['delete', 'replace', 'save']);
+    for (const value of [pair.appKey, pair.appSecret, token, marketKey, 'next-secret']) {
+        expect(JSON.stringify(recent)).not.toContain(value);
+    }
+    user = 'user-b';
+    expect(await getSecretAudit()).toEqual([]);
 });

@@ -8,12 +8,18 @@ export type DbHandle = { connection: Connection };
 function bind(conn: Connection, name: string, schema: Schema): object {
     const models = conn.models as Record<string, object | undefined>;
     const compile = conn.model as (name: string, schema: Schema) => object;
-    return models[name] ?? compile(name, schema);
+    return models[name] ?? compile.call(conn, name, schema);
 }
 
 // On Workers, queries must use the connection opened for this request.
 // On Node/Vercel, `fallback` is the model already compiled on the shared connection.
 export function modelOn<T>(db: DbHandle, name: string, schema: Schema, fallback: Model<T>): Model<T> {
     if (!isWorkersRuntime()) return fallback;
+    return bind(db.connection, name, schema) as Model<T>;
+}
+
+// Compile only when the caller supplies a connected handle. Models loaded during
+// mongoose.connect({ bufferCommands: false }) can cache a rejected Model.init().
+export function connectedModel<T>(db: DbHandle, name: string, schema: Schema<T>): Model<T> {
     return bind(db.connection, name, schema) as Model<T>;
 }
