@@ -69,10 +69,13 @@ export default function BrokerDirectory({ groups, initial }: { groups: Group[]; 
     }
 
     return <div className="broker-directory">
-        <button ref={toggle} type="button" className="broker-toggle" aria-expanded={expanded} aria-controls="broker-list"
-            onClick={() => setExpanded(!expanded)}>
-            <span>{group ? group.label + ' · ' + current?.label : t('choose')}</span><ChevronDown size={16} />
-        </button>
+        <div className="broker-mobile">
+            <button ref={toggle} type="button" className="broker-toggle" aria-expanded={expanded} aria-controls="broker-list"
+                onClick={() => setExpanded(!expanded)}>
+                <span>{group ? group.label + ' · ' + current?.label : t('choose')}</span><ChevronDown size={16} />
+            </button>
+            {current?.help}
+        </div>
         <nav id="broker-list" aria-label={t('choose')} data-expanded={expanded}>
             <label className="broker-search"><Search size={16} />
                 <input type="search" value={query} placeholder={t('search')} aria-label={t('search')}

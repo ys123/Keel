@@ -177,13 +177,14 @@
 .broker-heading { padding: 16px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 650; }
 .broker-heading > svg { color: var(--brand-ink); }
 .broker-detail { min-width: 0; }
-.broker-toggle { display: none; }
+.broker-mobile { display: none; }
 @container profile (max-width: 720px) {
     .broker-directory { grid-template-columns: minmax(0, 1fr); }
     .broker-directory nav { border-inline-end: 0; border-bottom: 1px solid var(--line); }
     .broker-directory nav[data-expanded="false"] { display: none; }
-    .broker-toggle { display: flex; justify-content: space-between; padding: 14px 16px; color: var(--brand-ink); }
+    .broker-mobile { display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); }
+    .broker-toggle { flex: 1; min-width: 0; justify-content: space-between; padding: 14px 4px; color: var(--brand-ink); }
+    .broker-mobile [data-infotip] { width: 34px; height: 40px; }
     .broker-heading { display: none; }
-    .broker-heading:has(button) { display: flex; }
     .broker-results { max-height: 38vh; }
 }
