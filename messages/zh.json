@@ -797,8 +797,8 @@
     "updateBroker": "导入／同步券商数据"
   },
   "BrokerConnectionCard": {
-    "schwab": "Schwab",
-    "schwabHow": "从 History 导入 CSV（Schwab 没有可用的 API）",
+    "schwab": "嘉信理财（Schwab）",
+    "schwabHow": "从 Schwab 的 Accounts → History 导出 CSV，选择下方对应的投资组合导入。",
     "schwabTraits": "仅 ETF · 可碎股",
     "neverImported": "还没有导入",
     "marketDataHow": "最近完整交易日 {date}",
@@ -839,7 +839,8 @@
       "tiingo": "Tiingo key",
       "alphavantage": "Alpha Vantage key",
       "finnhub": "Finnhub key",
-      "portfolio": "Portfolio"
+      "portfolio": "Portfolio",
+      "schwabApp": "Schwab 应用凭据"
     },
     "auditOp": {
       "save": "保存",
@@ -906,7 +907,8 @@
     "healthDown": "异常",
     "healthNever": "还没响应过",
     "storageUsage": "存储占用：日线 {docs} 行 · 数据 {size} · 索引 {index}",
-    "storageUsageWarn": "检查主机磁盘剩余空间"
+    "storageUsageWarn": "检查主机磁盘剩余空间",
+    "addCsv": "添加使用 Schwab CSV 的投资组合"
   },
   "ProfileForm": {
     "nameLabel": "姓名",
@@ -2748,5 +2750,35 @@
     "invalid": "不认识这个时区",
     "failed": "保存失败，请重试",
     "preview": "现在是 {now}（{zone}）"
+  },
+  "SchwabApp": {
+    "title": "Trader API 凭据",
+    "empty": "未配置",
+    "saved": "已加密保存",
+    "unreadable": "无法解密",
+    "unavailable": "暂时无法读取凭据",
+    "scope": "仅保存应用凭据。账户尚未授权，交易记录仍需通过 CSV 导入。",
+    "updated": "上次更新于 {time}",
+    "password": "Keel 登录密码",
+    "save": "加密保存",
+    "replace": "更换凭据",
+    "remove": "删除凭据",
+    "removed": "已删除 Schwab 凭据",
+    "confirm": "仅删除 Keel 保存的凭据。已导入的交易记录将保留。",
+    "confirmDelete": "确认删除",
+    "cancel": "取消",
+    "working": "处理中…",
+    "replaceHint": "请重新填写两项凭据，保存后将同时替换原值。",
+    "privacy": "两项凭据均使用 AES-256-GCM 加密保存，保存后无法在页面查看。",
+    "portal": "前往 Schwab 开发者后台",
+    "recover": "请检查服务器主密钥，或重新填写两项凭据。",
+    "insecure": "请使用 HTTPS 或在服务器本机通过 localhost 打开 Keel，再填写凭据。",
+    "no-master-key": "请先在服务器配置有效的 SECRETS_ENCRYPTION_KEY。",
+    "no-password": "请先为 Keel 账户设置登录密码。",
+    "wrong-password": "Keel 登录密码不正确，请重试。",
+    "rate-limited": "尝试次数过多，请稍等一分钟。",
+    "unauthorized": "请重新登录 Keel。",
+    "invalid": "请填写完整的 App Key 和 App Secret，并检查是否含空格。",
+    "failed": "操作失败，请刷新页面后重试。"
   }
 }

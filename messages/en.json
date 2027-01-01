@@ -797,8 +797,8 @@
     "updateBroker": "Import / sync broker data"
   },
   "BrokerConnectionCard": {
-    "schwab": "Schwab",
-    "schwabHow": "CSV import from History (Schwab has no usable API)",
+    "schwab": "Charles Schwab",
+    "schwabHow": "Export a CSV from Schwab under Accounts → History, then import it into the matching portfolio.",
     "schwabTraits": "ETFs only · fractional shares",
     "neverImported": "Not imported yet",
     "marketDataHow": "Last complete session {date}",
@@ -839,7 +839,8 @@
       "tiingo": "Tiingo key",
       "alphavantage": "Alpha Vantage key",
       "finnhub": "Finnhub key",
-      "portfolio": "Portfolio"
+      "portfolio": "Portfolio",
+      "schwabApp": "Schwab app credentials"
     },
     "auditOp": {
       "save": "Saved",
@@ -906,7 +907,8 @@
     "healthDown": "Failing",
     "healthNever": "No answer yet",
     "storageUsage": "Storage: {docs} daily bars · data {size} · indexes {index}",
-    "storageUsageWarn": "check the host’s free disk space"
+    "storageUsageWarn": "check the host’s free disk space",
+    "addCsv": "Add a Schwab CSV portfolio"
   },
   "ProfileForm": {
     "nameLabel": "Name",
@@ -2748,5 +2750,35 @@
     "invalid": "Unknown time zone",
     "failed": "Couldn't save, try again",
     "preview": "It is now {now} ({zone})"
+  },
+  "SchwabApp": {
+    "title": "Trader API credentials",
+    "empty": "Not configured",
+    "saved": "Saved securely",
+    "unreadable": "Cannot decrypt",
+    "unavailable": "Credentials unavailable",
+    "scope": "Saving credentials does not authorize account access. Continue importing transactions by CSV.",
+    "updated": "Updated {time}",
+    "password": "Keel password",
+    "save": "Encrypt and save",
+    "replace": "Replace credentials",
+    "remove": "Delete credentials",
+    "removed": "Schwab credentials deleted",
+    "confirm": "This deletes the credentials saved in Keel. Imported transactions are kept.",
+    "confirmDelete": "Confirm deletion",
+    "cancel": "Cancel",
+    "working": "Working…",
+    "replaceHint": "Enter both values to replace the saved pair.",
+    "privacy": "Both values are encrypted with AES-256-GCM and cannot be viewed here after saving.",
+    "portal": "Open Schwab developer dashboard",
+    "recover": "Check the server encryption key or replace both credentials.",
+    "insecure": "Open Keel over HTTPS or on localhost before entering credentials.",
+    "no-master-key": "Configure a valid SECRETS_ENCRYPTION_KEY on the server first.",
+    "no-password": "Set a Keel password first.",
+    "wrong-password": "Incorrect Keel password. Try again.",
+    "rate-limited": "Too many attempts. Try again in a minute.",
+    "unauthorized": "Sign in to Keel again.",
+    "invalid": "Enter both values without embedded spaces.",
+    "failed": "Could not complete the request. Refresh and retry."
   }
 }

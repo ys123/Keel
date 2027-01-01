@@ -70,7 +70,13 @@ docker compose up -d --build
 | [Finnhub](https://finnhub.io) | 代码搜索、公司资料、备用报价 | 建议，免费 key 即可 |
 | [Alpha Vantage](https://www.alphavantage.co) | ETF 持仓权重、个股财报 | 可选 |
 
-key 可以写在 `.env`，也可以登录后在 Profile → API keys 里填（加密保存，页面上只显示后四位）。
+以上行情数据源的 key 可以写在 `.env`，也可以登录后在 Profile → API keys 里填（加密保存，页面上只显示后四位）。
+
+### 嘉信 Trader API 凭据（可选）
+
+在「个人资料 → 券商接入 → 嘉信理财」填写同一个应用的 App Key 和 App Secret，输入 **Keel 登录密码** 确认。保存、更换或删除均需验证密码。请使用 HTTPS 或同机的 localhost / 127.0.0.1。通过内网 IP 访问时也要用 HTTPS，可由反向代理提供，并将 `BETTER_AUTH_URL` 配成实际访问地址。
+
+每个 Keel 用户保存一对凭据。服务器用现有的 `SECRETS_ENCRYPTION_KEY` 加密后写入 MongoDB 的 `schwab_connections`，页面只显示状态和更新时间。请单独保管主密钥，已有部署请勿重新生成。此版本只管理凭据，尚未实现 Schwab OAuth、自动同步或交易。CSV 导入不依赖凭据，删除凭据会保留账本记录。
 
 ### 定时任务和备份
 

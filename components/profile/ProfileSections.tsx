@@ -22,6 +22,7 @@ import type { PortfolioRow } from '@/lib/actions/portfolio.actions';
 import type { StockPanel } from '@/lib/actions/stock-plan.actions';
 import type { ComponentProps } from 'react';
 import type { MarketDataStatus } from '@/lib/market/data-status';
+import type { SchwabStatus } from '@/lib/secrets/schwab';
 import type { IbkrStatus } from '@/lib/actions/ibkr.actions';
 import type { PolicyState } from '@/lib/actions/policy.actions';
 import type { FundingState } from '@/lib/actions/funding.actions';
@@ -37,6 +38,7 @@ export type ProfileData = {
     closures: string[];
     portfolios: PortfolioRow[];
     ledger: LedgerSummary;
+    schwab: SchwabStatus;
     ibkr: IbkrStatus;
     apiKeys: ComponentProps<typeof ApiKeysCard>['status'];
     marketData: MarketDataStatus;
@@ -111,8 +113,8 @@ export function PortfolioTab({ data }: { data: { portfolios: PortfolioRow[]; ope
     );
 }
 
-export function BrokerTab({ data }: { data: { ledger: LedgerSummary; ibkr: IbkrStatus; audit: AuditRow[]; entry?: BrokerPortfolio[] } }) {
-    return <BrokerConnectionCard ledger={data.ledger} ibkr={data.ibkr} audit={data.audit} entry={data.entry} />;
+export function BrokerTab({ data }: { data: { ledger: LedgerSummary; schwab: SchwabStatus; ibkr: IbkrStatus; audit: AuditRow[]; entry?: BrokerPortfolio[] } }) {
+    return <BrokerConnectionCard ledger={data.ledger} schwab={data.schwab} ibkr={data.ibkr} audit={data.audit} entry={data.entry} />;
 }
 
 export function EntryTab({ data }: { data: { portfolios: DataEntryPortfolio[]; open?: string } }) {

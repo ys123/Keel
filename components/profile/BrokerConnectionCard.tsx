@@ -1,3 +1,5 @@
+import SchwabCredentials from '@/components/profile/SchwabCredentials';
+import type { SchwabStatus } from '@/lib/secrets/schwab';
 import type { IbkrStatus } from '@/lib/actions/ibkr.actions';
 import IbkrConnectionForm from '@/components/ibkr/IbkrConnectionForm';
 import type { AuditRow } from '@/lib/audit';
@@ -21,8 +23,8 @@ export type BrokerPortfolio = {
     asOf?: string; matched?: boolean; syncTarget?: boolean;
 };
 
-export default function BrokerConnectionCard({ ledger, ibkr, audit = [], entry = [] }: {
-    ledger: LedgerSummary; ibkr: IbkrStatus; audit?: AuditRow[]; entry?: BrokerPortfolio[];
+export default function BrokerConnectionCard({ ledger, schwab, ibkr, audit = [], entry = [] }: {
+    ledger: LedgerSummary; schwab: SchwabStatus; ibkr: IbkrStatus; audit?: AuditRow[]; entry?: BrokerPortfolio[];
 }) {
     const t = useTranslations('BrokerConnectionCard');
     const tp = useTranslations('ProfilePage');
@@ -35,6 +37,39 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [], entry =
     const flex = entry.find(row => row.source === 'ibkr_flex' && row.syncTarget);
     const csvs = entry.filter(row => row.source === 'schwab_csv');
     return <>
+        <Panel title={t('schwab')} info={tl('importHelp')} guide="schwab-import">
+            <div className="profile-schwab">
+                <div className="grid min-w-0 content-start gap-3 p-4">
+                    <div className="profile-row"><span className="bento-ico"><FileUp /></span><strong>{p('sources.schwab_csv')}</strong></div>
+                    <p className="text-faint">{t('schwabHow')}</p>
+                    {!csvs.length && <Link className="profile-link" href={profileHref('portfolio')}>{t('addCsv')}<ArrowRight /></Link>}
+                    {csvs.map(row => <div key={row.id} id={`data-in-${row.id}`} className="border-t border-border pt-3">
+                        <div data-data-in={row.id} className="grid min-w-0 gap-3">
+                            <div className="profile-row">
+                                <div className="min-w-0 flex-1">
+                                    <b>{row.name}</b> <span className="pill">{p(`roles.${row.role}`)}</span>
+                                    <p className="section-sub mt-1 text-xs text-faint">{row.lastImport ? tl('lastImport', { time: when(row.lastImport.at), added: row.lastImport.added, skipped: row.lastImport.skipped }) : t('neverImported')}</p>
+                                </div>
+                                <LedgerImport portfolioId={row.id} />
+                            </div>
+                            {row.rules.length > 0 && <details className="profile-disclosure">
+                                <summary>{tl('rulesTitle')} ({row.rules.length})</summary>
+                                <ul className="row-list">{row.rules.map(rule => <li key={rule.action} className="profile-row justify-between py-2"><span>{rule.action}</span><span>{tl(`types.${rule.type}`)}</span></li>)}</ul>
+                            </details>}
+                            <div className="profile-row justify-between border-t border-border pt-3" data-last-reconciled>
+                                <Link className="text-xs text-faint hover:underline" href={`/ledger?account=${encodeURIComponent(row.id)}#reconcile-${row.id}`}>
+                                    {row.asOf ? t('lastReconciled', { date: row.asOf }) : t('neverReconciled')}
+                                    {row.matched !== undefined && <span className={row.matched ? 'text-up' : 'text-down'}> · {t(row.matched ? 'reconciledOk' : 'reconciledBad')}</span>}
+                                </Link>
+                                <Link className="profile-link" href={entryHref(row.id, true)}>{ui('statement')}<ArrowRight /></Link>
+                            </div>
+                        </div>
+                    </div>)}
+                </div>
+                <SchwabCredentials key={schwab.state} status={schwab} blocked={ibkr.cannotSaveReason}
+                    updated={schwab.state === 'saved' ? when(schwab.updatedAt) : undefined} />
+            </div>
+        </Panel>
         <Panel id="broker-connection" title={t('ibkr')} info={<><TipText>{tp('brokerConnectionSub')}</TipText><TipText>{t('ibkrHow')}</TipText></>} guide="ibkr">
             <div id="ibkr" className="p-4">
                 {!flex && <div className="profile-row justify-between text-faint">
@@ -43,31 +78,6 @@ export default function BrokerConnectionCard({ ledger, ibkr, audit = [], entry =
                 {(flex || ibkr.connected || !entry.length) && <IbkrConnectionForm status={ibkr} portfolio={flex} />}
             </div>
         </Panel>
-        {csvs.map(row => <Panel key={row.id} id={`data-in-${row.id}`} title={row.name} info={tl('importHelp')} guide="schwab-import"
-            action={<span className="pill">{p(`roles.${row.role}`)}</span>}>
-            <div data-data-in={row.id} className="grid min-w-0 gap-3 p-4">
-                <div className="profile-row">
-                    <span className="bento-ico max-sm:hidden"><FileUp /></span>
-                    <div className="min-w-0 flex-1">
-                        <b>{p('sources.schwab_csv')}</b>
-                        <p className="text-xs text-faint">{t('schwabTraits')}</p>
-                    </div>
-                    <LedgerImport portfolioId={row.id} />
-                </div>
-                <p className="section-sub text-xs text-faint">{row.lastImport ? tl('lastImport', { time: when(row.lastImport.at), added: row.lastImport.added, skipped: row.lastImport.skipped }) : t('neverImported')}</p>
-                {row.rules.length > 0 && <details className="profile-disclosure">
-                    <summary>{tl('rulesTitle')} ({row.rules.length})</summary>
-                    <ul className="row-list">{row.rules.map(rule => <li key={rule.action} className="profile-row justify-between py-2"><span>{rule.action}</span><span>{tl(`types.${rule.type}`)}</span></li>)}</ul>
-                </details>}
-                <div className="profile-row justify-between border-t border-border pt-3" data-last-reconciled>
-                    <Link className="text-xs text-faint hover:underline" href={`/ledger?account=${encodeURIComponent(row.id)}#reconcile-${row.id}`}>
-                        {row.asOf ? t('lastReconciled', { date: row.asOf }) : t('neverReconciled')}
-                        {row.matched !== undefined && <span className={row.matched ? 'text-up' : 'text-down'}> · {t(row.matched ? 'reconciledOk' : 'reconciledBad')}</span>}
-                    </Link>
-                    <Link className="profile-link" href={entryHref(row.id, true)}>{ui('statement')}<ArrowRight /></Link>
-                </div>
-            </div>
-        </Panel>)}
         {!entry.length && ledger.account && <Link className="profile-link" href={`/ledger?account=${encodeURIComponent(ledger.account)}`}>{ui('ledger')}</Link>}
         {entry.filter(row => row.source === 'manual').map(row => <Panel key={row.id} id={`data-in-${row.id}`}>
             <div className="profile-row p-4"><b>{row.name}</b><span className="text-faint">{p('sources.manual')}</span>

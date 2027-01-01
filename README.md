@@ -70,7 +70,13 @@ For first registration on a private network, set `DISABLE_SIGNUP=false` in `.env
 | [Finnhub](https://finnhub.io) | Ticker search, company profiles, fallback quotes | Recommended; a free key works |
 | [Alpha Vantage](https://www.alphavantage.co) | ETF holdings weights, company financials | Optional |
 
-Keys can go in `.env`, or you can enter them after signing in under Profile → API keys (stored encrypted; only the last four characters are ever shown).
+These market data keys can go in `.env`, or you can enter them after signing in under Profile → API keys (stored encrypted; only the last four characters are ever shown).
+
+### Optional Schwab Trader API credentials
+
+Open Profile → Broker connection → Charles Schwab. Enter the App Key and App Secret from the same app. Your **Keel password** is required to save, replace or delete them. Use HTTPS, including on a LAN, or localhost / 127.0.0.1 on the same computer. If a reverse proxy handles HTTPS, set `BETTER_AUTH_URL` to the address you use in the browser.
+
+Keel encrypts one pair per user with the existing `SECRETS_ENCRYPTION_KEY` before writing to `schwab_connections` in MongoDB. Keep the master key separately and preserve it across deployments. The page shows only status and update time. OAuth, automatic Schwab sync and trading are not implemented. CSV import works independently and deleting the pair leaves ledger data intact.
 
 ### Scheduled jobs and backups
 
