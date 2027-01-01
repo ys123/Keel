@@ -113,10 +113,12 @@ async function main() {
                 await shot('ledger-all-top', false);
                 await page.setViewportSize({ width, height: 4200 });
                 await all.screenshot({ path: `${OUT}/ledger-all-dashboard-${width}.png` });
+                await main.locator('#ledger-tab-records').click();
                 await main.locator('#records').screenshot({ path: `${OUT}/ledger-records-title-${width}.png` });
                 await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
                 await main.locator('#records').scrollIntoViewIfNeeded();
                 await shot('ledger-all-details', false);
+                await main.locator('#ledger-tab-assets').click();
                 // a Portfolio card switches at once, in the browser
                 const t0 = Date.now();
                 await main.locator('[data-account-card="ibkr"]').click();

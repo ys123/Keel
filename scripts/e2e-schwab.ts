@@ -22,6 +22,8 @@ async function run() {
         MONGODB_URI: uri, BETTER_AUTH_URL: base, BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
         SECRETS_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
     };
+    const withoutMasterKey = process.env.E2E_NO_MASTER_KEY === '1';
+    if (withoutMasterKey) env.SECRETS_ENCRYPTION_KEY = '';
     const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', port], { env });
     let browser: Browser | undefined;
     let logs = '';
@@ -30,7 +32,7 @@ async function run() {
     const key = randomBytes(16).toString('hex');
     const secret = randomBytes(20).toString('hex');
     const check = (data: string) => {
-        for (const value of [key, secret, DEMO_USER.password, env.SECRETS_ENCRYPTION_KEY]) assert(!data.includes(value), 'Unexpected secret disclosure');
+        for (const value of [key, secret, DEMO_USER.password, env.SECRETS_ENCRYPTION_KEY]) assert(!value || !data.includes(value), 'Unexpected secret disclosure');
     };
     try {
         await client.connect();
@@ -65,6 +67,33 @@ async function run() {
             assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
             await page.screenshot({ path: out + '/' + name + '.png' });
         };
+        const importAndReplay = async () => {
+            const csv = page.locator('[data-data-in]').first();
+            const cash = db.collection('ledger_cash_flows');
+            const initialCash = await cash.countDocuments();
+            const before = await db.collection('ledger_fills').countDocuments();
+            await csv.locator('input[type=file]').setInputFiles('__tests__/fixtures/schwab-history-synthetic.csv');
+            // Match the new result, not the pre-existing "last import" subtitle.
+            await csv.getByText('新增 6 条，0 条已存在', { exact: true }).waitFor();
+            const count = await db.collection('ledger_fills').countDocuments();
+            assert.equal(count, before + 2);
+            assert.equal(await cash.countDocuments(), initialCash + 4);
+            const flows = await cash.find().sort({ _id: 1 }).toArray();
+            await csv.locator('input[type=file]').setInputFiles('__tests__/fixtures/schwab-history-synthetic.csv');
+            await csv.getByText('新增 0 条，6 条已存在', { exact: true }).waitFor();
+            assert.equal(await db.collection('ledger_fills').countDocuments(), count);
+            assert.deepEqual(await cash.find().sort({ _id: 1 }).toArray(), flows);
+            return { count, flows };
+        };
+        if (withoutMasterKey) {
+            await panel.getByText(/SECRETS_ENCRYPTION_KEY/).waitFor();
+            assert.equal(await panel.locator('input').count(), 0);
+            await importAndReplay();
+            assert.equal(await db.collection('schwab_connections').countDocuments(), 0);
+            assert.deepEqual(errors, []);
+            console.log('PASS: missing encryption key disables credential entry and preserves CSV import and replay');
+            return;
+        }
         await wait('未配置');
         assert.equal(await panel.locator('input[type=password]').count(), 3);
         await screenshot('desktop');
@@ -98,16 +127,7 @@ async function run() {
         await fill(secret + 'new', DEMO_USER.password);
         await wait('更换凭据');
         assert.notEqual((await db.collection('schwab_connections').findOne({}))?.ciphertext, first.ciphertext);
-        const csv = page.locator('[data-data-in]').first();
-        const before = await db.collection('ledger_fills').countDocuments();
-        await csv.locator('input[type=file]').setInputFiles('__tests__/fixtures/schwab-history-synthetic.csv');
-        // Match the new result, not the pre-existing "last import" subtitle.
-        await csv.getByText('新增 6 条，0 条已存在', { exact: true }).waitFor();
-        const count = await db.collection('ledger_fills').countDocuments();
-        assert.equal(count, before + 2);
-        await csv.locator('input[type=file]').setInputFiles('__tests__/fixtures/schwab-history-synthetic.csv');
-        await csv.getByText('新增 0 条，6 条已存在', { exact: true }).waitFor();
-        assert.equal(await db.collection('ledger_fills').countDocuments(), count);
+        const { count, flows } = await importAndReplay();
         await click('删除凭据');
         await click('取消');
         await wait('已加密保存');
@@ -117,10 +137,18 @@ async function run() {
         await wait('未配置');
         assert.equal(await db.collection('schwab_connections').countDocuments(), 0);
         assert.equal(await db.collection('ledger_fills').countDocuments(), count);
+        assert.deepEqual(await db.collection('ledger_cash_flows').find().sort({ _id: 1 }).toArray(), flows);
+        // Revoke this synthetic session while the old form is still open.
+        // The demo sign-up may also have created a session for the same account.
+        assert((await db.collection('session').deleteMany({})).deletedCount > 0);
+        assert.equal(await db.collection('session').countDocuments(), 0);
+        await fill(secret, DEMO_USER.password);
+        await Promise.race([panel.getByText('请重新登录 Keel。').waitFor(), page.waitForURL('**/sign-in**')]);
+        assert.equal(await db.collection('schwab_connections').countDocuments(), 0);
         check(JSON.stringify(await db.collection('audit_events').find().toArray()));
         check(logs);
         assert.deepEqual(errors, []);
-        console.log('PASS: desktop, mobile, wrong password, save, reload, replace, CSV import and replay, cancel, delete, no disclosure');
+        console.log('PASS: desktop, mobile, wrong password, save, reload, replace, CSV import and replay, cancel, delete, revoked session, no disclosure');
     } finally {
         await browser?.close();
         server.kill('SIGTERM');

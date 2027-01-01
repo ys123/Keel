@@ -173,3 +173,29 @@ it('preserves IBKR and market data credentials and keeps shared audit history sc
     user = 'user-b';
     expect(await getSecretAudit()).toEqual([]);
 });
+
+it('normalizes outer whitespace, accepts the exact storage boundary and refuses non-string fields', async () => {
+    const bounded = { appKey: 'A'.repeat(512), appSecret: 'B'.repeat(512) };
+    expect(await save({ appKey: '  ' + bounded.appKey, appSecret: bounded.appSecret + '\n' })).toEqual({ ok: true });
+    const row = (await rows().findOne({ _id: user }))!;
+    expect(JSON.parse(decryptSecret(row, secretAad(user, 'schwab-app-v1')))).toEqual(bounded);
+    for (const input of [{ ...pair, appKey: null }, { ...pair, appSecret: 42 }]) {
+        expect(await save(input as unknown as typeof pair)).toEqual({ ok: false, error: 'invalid' });
+    }
+    expect(await rows().findOne({})).toEqual(row);
+});
+
+it('distinguishes storage failure from absence, rejects unknown versions and recovers the original pair', async () => {
+    await save();
+    const read = vi.spyOn(mongoose.mongo.Collection.prototype, 'findOne').mockRejectedValueOnce(Error(pair.appKey));
+    try {
+        expect(await getSchwabStatus(user)).toEqual({ state: 'unavailable' });
+    } finally {
+        read.mockRestore();
+    }
+    const table = mongoose.connection.db!.collection<{ _id: string; keyVersion: number }>('schwab_connections');
+    await table.updateOne({ _id: user }, { $set: { keyVersion: 99 } });
+    expect(await getSchwabStatus(user)).toEqual({ state: 'unreadable' });
+    await table.updateOne({ _id: user }, { $set: { keyVersion: 1 } });
+    expect((await getSchwabStatus(user)).state).toBe('saved');
+});
