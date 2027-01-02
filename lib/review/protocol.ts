@@ -25,10 +25,37 @@
 // after the backtest in scripts/markup-window-check.mjs. It is a change of the order rule, so it is part of the
 // protocol: the cycle review (lib/review/cycle.ts) tags each cycle with the window in force and keeps the cycles
 // before and after the change apart.
+//
+// Version 3 (2027-01-02, measurement fixes C-06/C-08/C-13): the questions, thresholds and review date are unchanged;
+// what changed is how the samples are measured, effective for readings from 2027-01-02 on. (a) Questions 1-2 take
+// one sample per funding cycle, not per symbol, exclude cycles before the plan's first cycle, and keep a zero-buy
+// cycle in the denominator (lib/review/cycle.ts protocolCycleSamples). (b) Aggregation noise is removed before any
+// boundary comparison and comparisons use NOISE_PCT tolerance, so float tail residue cannot flip a verdict.
+// (c) Question 6 is the cumulative net since the start below 0 over at least MIN_N counted cycles — the caliber
+// the code and page always used; the guide's "at least three cycles each negative" wording was wrong and is fixed.
+// Readings taken under v2 keep their v2 snapshot in the version list; v3 does not silently rewrite them.
+//
+// Version 4 (2027-01-02, PR #177 fix round B): (a) the zero-buy denominator is completed — a confirmed/marked
+// zero-buy cycle before the first buy or after buying stops occupies it, and an incomplete cycle is named
+// instead of vanishing or being zero-filled (B-2; the v3 definition direction is unchanged, its
+// implementation was incomplete). (b) L3-10: a minimum economic difference, MIN_ECONOMIC_PCT. The research
+// package required such a threshold but named no value (and warned the 0.5pp precision gate is not one);
+// 0.1pp is borrowed from the shadow gate's existing MIN_EDGE = 0.1% (lib/shadow/gates.ts) as the system's
+// standing "worth acting on" difference, recorded here so Yang can change it in a later version. Question 2
+// opens only when the whole interval is below −MIN_ECONOMIC_PCT; question 1 is met when the whole interval
+// lies inside ±MIN_ECONOMIC_PCT (an effect too small to act on), not only when it contains 0.
 
 import { MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE } from '@/lib/order-calc';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 4;
+/** C-08: percent values within this of zero are float/aggregation noise, never evidence. 1e-6 of a percent
+ *  is 0.0001 bp — far below any economic difference, far above double-precision residue at these magnitudes. */
+export const NOISE_PCT = 1e-6;
+/** L3-10 (v4): smallest per-cycle difference, in percentage points, worth acting on. Borrowed from the
+ *  shadow gate's MIN_EDGE = 0.1% — the research package required a minimum economic difference but named
+ *  no value; this is the system's existing threshold, to be confirmed or changed by Yang in a new version.
+ *  A consistent −0.0001% is real but economically negligible and must not open the monthly discussion. */
+export const MIN_ECONOMIC_PCT = 0.1;
 export const REVIEW_DATE = '2027-06-07';
 export const MDE_FACTOR = 2.8;
 export const MIN_N = 3;
@@ -54,9 +81,16 @@ export const PROTOCOL = {
     idleDaysLimit: IDLE_DAYS_LIMIT,
     regretMax: REGRET_MAX,
     focusMinBlocks: FOCUS_MIN_BLOCKS,
+    measurement: {
+        since: '2027-01-02',
+        cycleSampleUnit: 'one sample per funding cycle (symbols combined by dollars); pre-plan cycles excluded; zero-buy cycles stay in the denominator at zero (before first buy / after stopping only with confirmed amount or marked order evidence); incomplete cycles named, never zero-filled',
+        noisePct: NOISE_PCT,
+        minEconomicPct: MIN_ECONOMIC_PCT,
+        limitNetCaliber: 'cumulative net since the start < 0 over >= 3 counted cycles (not three individually negative cycles)',
+    },
     questions: [
-        { id: 'timing', metric: '(A-B)/B per cycle, %', criterion: '95% interval contains 0', then: 'keep buying weekly' },
-        { id: 'splitVsLump', metric: '(p1-A)/A per cycle, %', criterion: 'interval entirely below 0 and off-plan fills = 0 and mean regret <= 2', then: 'monthly lump buy becomes an option to discuss (cooling-off applies)' },
+        { id: 'timing', metric: '(A-B)/B per cycle, %', criterion: '95% interval inside +/-0.1pp (minimum economic difference)', then: 'keep buying weekly' },
+        { id: 'splitVsLump', metric: '(p1-A)/A per cycle, %', criterion: 'interval entirely below -0.1pp (minimum economic difference) and off-plan fills = 0 and mean regret <= 2', then: 'monthly lump buy becomes an option to discuss (cooling-off applies)' },
         { id: 'focus', metric: 'off-plan fills, page views, regret per 4-week block, focus on vs off', criterion: '>= 3 finished blocks in each state', then: 'compare and decide on focus mode' },
         { id: 'withholding', metric: 'ledger withholding rate vs setting', criterion: 'gap > 2 percentage points', then: 'set the rate to the ledger value (no cooling-off)' },
         { id: 'idle', metric: 'average days cash waits before it is spent', criterion: '> 7 days', then: 'look for the cause; the rule stays' },
@@ -85,8 +119,11 @@ export const mde = (sd: number, n: number): number => (n > 0 ? (MDE_FACTOR * sd)
 
 export type Sample = { n: number; mean: number | null; sd: number | null; lo: number | null; hi: number | null; mde: number | null; enough: boolean };
 
-/** Mean, sample sd, 95% t interval and MDE of a sample (percent in, percent out). Under MIN_N: counts only. */
-export function summarizeSample(xs: readonly number[]): Sample {
+/** Mean, sample sd, 95% t interval and MDE of a sample (percent in, percent out). Under MIN_N: counts only.
+ *  C-08: values within NOISE_PCT of zero are snapped to exactly zero first, so splitting one economic trade
+ *  into several fills (or reordering them) cannot manufacture a nonzero mean or interval bound. */
+export function summarizeSample(raw: readonly number[]): Sample {
+    const xs = raw.map((x) => (Math.abs(x) <= NOISE_PCT ? 0 : x));
     const n = xs.length;
     if (n < MIN_N) return { n, mean: n ? xs.reduce((s, x) => s + x, 0) / n : null, sd: null, lo: null, hi: null, mde: null, enough: false };
     const mean = xs.reduce((s, x) => s + x, 0) / n;
@@ -143,8 +180,10 @@ function cycleQuestion(id: CycleQuestion['id'], xs: number[], input: ProtocolInp
     const precise = sample.enough && sample.lo !== null && sample.hi !== null && (sample.hi - sample.lo) / 2 <= PRECISION_PCT;
     let status: QuestionStatus = !precise ? 'insufficient' : 'running';
     let option = false;
-    if (precise && id === 'timing' && sample.lo! <= 0 && sample.hi! >= 0) status = 'met';
-    if (precise && id === 'splitVsLump' && sample.hi! < 0 && input.offPlanFills === 0 && input.regretMean !== null && input.regretMean <= REGRET_MAX) {
+    // L3-10: inside ±MIN_ECONOMIC_PCT the effect is too small to act on, whether or not it contains 0.
+    if (precise && id === 'timing' && sample.lo! >= -MIN_ECONOMIC_PCT && sample.hi! <= MIN_ECONOMIC_PCT) status = 'met';
+    // The whole interval must clear the minimum economic difference, not merely sit below zero (C-08/L3-10).
+    if (precise && id === 'splitVsLump' && sample.hi! < -MIN_ECONOMIC_PCT && input.offPlanFills === 0 && input.regretMean !== null && input.regretMean <= REGRET_MAX) {
         status = 'met';
         option = true;
     }

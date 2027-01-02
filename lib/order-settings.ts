@@ -4,9 +4,15 @@
 // Pure functions here; the actions in lib/actions/order-settings.actions.ts store them.
 import { addDays, currentCycle, cycleOfDate, dayOfWeek, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 
+/** One server-stamped change of a cycle's month amount (L6-S1). Written only by saveOrderSettings;
+ *  a browser copy can never forge it (sanitizeOrderSettings drops it). */
+export type MonthConfirmation = { at: string; cents: number };
+
 export type OrderSettings = {
     revision?: number;
     month: Record<string, string>;   // cycle key -> monthly amount, dollars as typed
+    /** cycle key -> amount changes, oldest first. Absent for amounts typed before this existed. */
+    monthHistory?: Record<string, MonthConfirmation[]>;
     over: Record<string, string>;    // buy date -> account cash typed on the last buy
     sym: string;
     manualDate?: string;
@@ -51,6 +57,66 @@ export function sanitizeOrderSettings(raw: unknown): OrderSettings {
     };
 }
 
+const monthCents = (v: string | undefined): number => {
+    if (!v || !AMOUNT_RE.test(v)) return 0;
+    const [whole, fraction = ''] = v.split('.');
+    return Number(whole || 0) * 100 + Number(fraction.padEnd(2, '0'));
+};
+
+/** Stored monthHistory, made safe (server-written, but never trust a stored shape blindly). */
+export function sanitizeMonthHistory(raw: unknown): Record<string, MonthConfirmation[]> {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, MonthConfirmation[]> = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(-MAX_ENTRIES)) {
+        if (!CYCLE_RE.test(k) || !Array.isArray(v)) continue;
+        const entries = v.filter((e): e is MonthConfirmation =>
+            !!e && typeof e === 'object' && typeof (e as MonthConfirmation).at === 'string' && DATE_RE.test((e as MonthConfirmation).at) &&
+            Number.isSafeInteger((e as MonthConfirmation).cents) && (e as MonthConfirmation).cents >= 0)
+            .map((e) => ({ at: e.at, cents: e.cents })).slice(-50);
+        if (entries.length) out[k] = entries;
+    }
+    return out;
+}
+
+/**
+ * L6-S1: stamp every month-amount change with the day it was made, so the review can tell a plan
+ * confirmed before a buy week from one typed in afterwards. A legacy amount's first edit seeds its
+ * old value at the epoch, keeping its past weeks' evidence exactly as grandfathered.
+ */
+export function nextMonthHistory(
+    prevHistory: Record<string, MonthConfirmation[]>,
+    prevMonth: Record<string, string>,
+    nextMonth: Record<string, string>,
+    today: string,
+): Record<string, MonthConfirmation[]> {
+    const out: Record<string, MonthConfirmation[]> = { ...prevHistory };
+    for (const key of new Set([...Object.keys(prevMonth), ...Object.keys(nextMonth)])) {
+        const before = monthCents(prevMonth[key]);
+        const after = monthCents(nextMonth[key]);
+        if (before === after) continue;
+        const entries = [...(out[key] ?? (before > 0 ? [{ at: '1970-01-01', cents: before }] : []))];
+        if (entries.length && entries[entries.length - 1].at === today) entries[entries.length - 1] = { at: today, cents: after };
+        else entries.push({ at: today, cents: after });
+        out[key] = entries.slice(-50);
+    }
+    return out;
+}
+
+/**
+ * The month amount that was in force at a buy week's end, cents, or null when no amount had been
+ * confirmed by then. No history = a legacy amount, grandfathered at its current value.
+ */
+export function monthEvidenceCents(
+    history: readonly MonthConfirmation[] | undefined,
+    currentCents: number,
+    weekEnd: string,
+): number | null {
+    if (!history?.length) return currentCents > 0 ? currentCents : null;
+    let cents: number | null = null;
+    for (const e of history) if (e.at <= weekEnd) cents = e.cents;
+    return cents !== null && cents > 0 ? cents : null;
+}
+
 /** True when the settings hold something a user typed (worth migrating from an old browser copy). */
 export const hasUserInput = (s: OrderSettings) =>
     Object.keys(s.month).length > 0 || Object.keys(s.over).length > 0 || Object.keys(s.manual).length > 0 || s.closed.length > 0 || s.recent.length > 0;
@@ -82,6 +148,12 @@ export function weekBuyDate(today: string, extraClosed?: ReadonlySet<string>, fu
         if (cycleOfDate(d, extraClosed, funding)) return d;
     }
     return currentCycle(today, extraClosed, funding)?.next ?? null;
+}
+
+/** Non-buy day: this week's buy date has passed unplaced and the card previews the next one. The step line must
+ *  name the preview date, not urge placing the past date (one trading-day judgement for steps and card). */
+export function isPreviewStep(buyDate: string | null, next: string | null, today: string | null, placed: boolean): boolean {
+    return !!buyDate && !!next && !!today && !placed && buyDate < today && next > today;
 }
 
 /** The instant the New York regular session opens (09:30 ET) on `date`: 13:30 UTC in summer (EDT), 14:30 UTC in winter. */

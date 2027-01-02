@@ -28,6 +28,10 @@ export function countEtf(cycle: Cycle | null, settings: OrderSettings | null, po
     if (!amount) return 0;
     const orders = policy.orderType === 'ladder' ? ladderFor(amount, price, policy.shares, mk).legs : [orderFor(amount, price, policy.shares, mk)];
     const reservedCents = orders.reduce((s, o) => s + (o.ok ? o.reserved : 0), 0);
-    if (guide && cardGate({ ...guide, reservedCents, cashCents: guide.cashCents == null ? null : guide.cashCents - reservedOrders })) return 0;
+    // A recorded manual attestation for this buy date clears the corporate-action gate here exactly as on
+    // /plan (L6-14): the overview must not say 0 orders while the plan page can copy.
+    const attested = !!guide?.tickets?.some((t) => t.date === cycle.next && t.symbol === symbol && t.actionAttested?.source);
+    if (guide && cardGate({ ...guide, reservedCents, cashCents: guide.cashCents == null ? null : guide.cashCents - reservedOrders,
+        actionUnknown: !!ref?.adjustmentUnknown && !attested })) return 0;
     return orders.filter(o => o.ok).length;
 }

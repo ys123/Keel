@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Trash2 } from 'lucide-react';
 import { deleteManualEntry, type LedgerEntry } from '@/lib/actions/ledger.actions';
 import { recordKind } from '@/lib/ledger/record-filters';

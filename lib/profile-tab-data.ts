@@ -15,7 +15,6 @@ import { getApiKeyStatus } from '@/lib/actions/api-keys.actions';
 import { getPullStatus } from '@/lib/actions/pull.actions';
 import { getMarketDataStatus } from '@/lib/market/data-status';
 import { getLedgerSummary, getLedgers, type LedgerView } from '@/lib/actions/ledger.actions';
-import { basketInForce } from '@/lib/market/is-fund';
 import type { DataEntryPortfolio } from '@/components/profile/DataEntryPanels';
 import { portfolioByRole } from '@/lib/portfolio';
 import { getPortfolioTab } from '@/lib/actions/portfolio.actions';
@@ -61,15 +60,12 @@ export async function loadBrokerTab(userId: string) {
 
 export async function loadEntryTab(open?: string) {
     const ledgers = await getLedgers();
-    const needsBasket = ledgers.some(v => v.portfolio.source !== 'ibkr_flex' && !Object.keys(v.holdings.positions).length);
-    const basket = needsBasket ? await basketInForce().catch(() => [] as string[]) : [];
-    const portfolios: DataEntryPortfolio[] = ledgers.map(v => {
-        const symbols = Object.keys(v.holdings.positions).sort();
-        return {
-            id: v.account, name: v.portfolio.name, source: v.portfolio.source, role: v.portfolio.role,
-            symbols: symbols.length ? symbols : basket, asOf: v.statement?.asOf, reconcile: v.reconcile,
-        };
-    });
+    // Statement rows prefill from holdings only. The plan basket is not a holding: prefilling it forced a new
+    // cash-only account to invent a 0-share row before it could reconcile.
+    const portfolios: DataEntryPortfolio[] = ledgers.map(v => ({
+        id: v.account, name: v.portfolio.name, source: v.portfolio.source, role: v.portfolio.role,
+        symbols: Object.keys(v.holdings.positions).sort(), asOf: v.statement?.asOf, reconcile: v.reconcile,
+    }));
     return { portfolios, open: typeof open === 'string' ? open : undefined };
 }
 // R62: `bars` opens the stored-bars table on a filter (the Overview's "stale" link opens it on problems)

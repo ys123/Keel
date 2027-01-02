@@ -64,8 +64,8 @@ describe('backtest (B192, B193)', () => {
                 const mk = handMarkup(qqq, t, w);
                 const L = Math.floor(P * (1 + mk) + 1e-6);
                 const open = Math.round(qqq[t].open * 100);
-                const filled = Math.round(qqq[t].low * 100) <= L;
-                const fill = filled ? Math.min(open, L) : null;
+                const filled = qqq[t].low * 100 <= L; // C-22: unrounded low
+                const fill = filled ? (qqq[t].open * 100 <= L ? open : L) : null;
                 expect(r).toMatchObject({ P, markup: mk, L, open, filled, fill });
                 if (fill !== null) expect(r.overpayPct).toBeCloseTo(((fill - open) / open) * 100, 10);
             }
@@ -137,10 +137,10 @@ describe('choice rule (B194)', () => {
     });
 });
 
-describe('protocol v2 (B195)', () => {
+describe('protocol v2 window, kept in v4 (B195; v3/v4 = 2027-01-02 measurement fixes)', () => {
     it('the window change is a protocol version with its effective date', () => {
-        expect(PROTOCOL_VERSION).toBe(2);
-        expect(PROTOCOL.version).toBe(2);
+        expect(PROTOCOL_VERSION).toBe(4);
+        expect(PROTOCOL.version).toBe(4);
         expect(PROTOCOL.markupWindow).toEqual({ window: MARKUP_WINDOW, before: 60, since: MARKUP_WINDOW_SINCE, reason: expect.stringContaining('backtest') });
         expect(MARKUP_WINDOW_BEFORE).toBe(60);
         expect(markupWindowOn('2026-12-11')).toBe(60);

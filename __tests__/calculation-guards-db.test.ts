@@ -56,7 +56,7 @@ async function inspect(day: string, M: number, price = 1000, verified = false) {
 it('reconciliation cash across posting dates and a pending sale', async () => {
     const c = [header, '12/01/2026,MoneyLink Transfer,,Fund,,,,100', '12/03/2026,Buy,QQQI,Stock,1,30,,-30', '12/23/2026 as of 12/22/2026,Sell,QQQI,Stock,1,40,,40'].join('\n');
     expect(await importSchwabCsv('t.csv', c, 'schwab')).toMatchObject({ ok: true, added: 3 });
-    await saveStatement({ cash: '70', positions: [], asOf: '2026-12-22', account: 'schwab' });
+    await saveStatement({ cash: '70', positions: [], cashOnly: true, asOf: '2026-12-22', account: 'schwab' });
     const a = await getLedger('schwab');
     time('2026-12-23');
     const b = await getLedger('schwab');
@@ -67,7 +67,7 @@ it('reconciliation cash across posting dates and a pending sale', async () => {
 
 it('unposted positive flow vs cash statement, guide and yearly performance', async () => {
     await importSchwabCsv('t.csv', [header, '12/23/2026 as of 12/21/2026,MoneyLink Transfer,,Transfer,,,,100'].join('\n'), 'schwab');
-    await saveStatement({ cash: '0', positions: [], asOf: '2026-12-22', account: 'schwab' });
+    await saveStatement({ cash: '0', positions: [], cashOnly: true, asOf: '2026-12-22', account: 'schwab' });
     const v = await getLedger('schwab');
     const annual = await readAnnualEntries(user);
     const g = await getOrderGuide('QQQI');
@@ -82,7 +82,7 @@ it('unposted positive flow vs cash statement, guide and yearly performance', asy
 
 it('statement difference must be distinguishable from an exact zero', async () => {
     await importSchwabCsv('t.csv', [header, '12/21/2026,MoneyLink Transfer,,Transfer,,,,100'].join('\n'), 'schwab');
-    await saveStatement({ asOf: '2026-12-22', cash: '99.99', positions: [], account: 'schwab' });
+    await saveStatement({ asOf: '2026-12-22', cash: '99.99', positions: [], cashOnly: true, account: 'schwab' });
     const v = await getLedger('schwab');
     expect(v.reconcile?.cash.diff).toBe(1);
     expect(await getOrderGuide('QQQI')).toMatchObject({ failed: true, reconciliationConflict: true });
@@ -177,7 +177,8 @@ it('previous-week buy cannot be counted simultaneously as done and unspent', asy
 });
 
 it('two ETF accounts marking the same day after changing plan owner', async () => {
-    time('2026-12-21');
+    // Recorded the day after (no-ticket marks are for earlier placements, B-8).
+    time('2026-12-22');
     const date = '2026-12-21';
     const m1 = await markOrderPlaced(date, 'QQQI');
     const a = await updatePortfolio('schwab', { name: 'Prev', source: 'schwab_csv', role: 'record' });
@@ -293,7 +294,7 @@ it('a share transfer without cost keeps the position visible and blocks orders',
 
 it('a reconciled empty statement establishes a real zero balance before the first import', async () => {
     expect((await getOrderGuide('QQQI')).cashCents).toBeNull();
-    expect(await saveStatement({ cash: '0', positions: [], asOf: '2026-12-22', account: 'schwab' })).toEqual({ ok: true });
+    expect(await saveStatement({ cash: '0', positions: [], cashOnly: true, asOf: '2026-12-22', account: 'schwab' })).toEqual({ ok: true });
     const guide = await getOrderGuide('QQQI');
     expect(guide.cashCents).toBe(0);
     expect(cardGate({ ...guide, reservedCents: 1 })?.kind).toBe('cash_short');

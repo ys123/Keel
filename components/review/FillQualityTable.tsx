@@ -4,10 +4,11 @@ import { getTranslations } from 'next-intl/server';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import type { FillQualityView } from '@/lib/review/store';
 import type { MissedBuy, QualityRow } from '@/lib/review/fill-quality';
+import { fixedText } from '@/lib/ledger/money';
 
-const pct = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(2)}%`);
-const money = (c: number | null) => (c === null ? '—' : `${c > 0 ? '+' : c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toFixed(2)}`);
-const dollars = (c: number | null) => (c === null ? '—' : (c / 100).toFixed(2));
+const pct = (x: number | null) => (x === null ? '—' : `${fixedText(Math.abs(x)) === '0.00' ? '' : x > 0 ? '+' : '−'}${fixedText(Math.abs(x))}%`);
+const money = (c: number | null) => (c === null ? '—' : `${c === 0 ? '' : c > 0 ? '+' : '−'}$${fixedText(Math.abs(c) / 100)}`);
+const dollars = (c: number | null) => (c === null ? '—' : fixedText(c / 100));
 
 type Line = { date: string; fill?: QualityRow; missed?: MissedBuy };
 
@@ -19,7 +20,7 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
     if (!view || (!view.rows.length && !view.missed.length)) return null;
     const total = view.total;
     const unresolved = unresolvedCost(view);
-    const pending = new Set(view.missed.filter(m => !view.checked?.includes(m.date) || m.costCents === null).map(m => view.cycleOf[m.date]));
+    const pending = new Set(view.missed.filter(m => !view.checked?.includes(m.date) || m.status !== 'done').map(m => view.cycleOf[m.date]));
     return (
         <div className="border-t border-line" data-fill-quality>
             <div className="flex items-center gap-1.5 px-3.5 pt-3 text-[13px] font-semibold">
@@ -51,9 +52,17 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                             ].sort((a, b) => b.date.localeCompare(a.date));
                             return [
                                 <tr key={`h-${c.key}`} className="border-t border-line bg-hover/40 text-[12px]" data-quality-cycle={c.key}>
-                                    <td className="px-3.5 py-1.5 font-semibold" colSpan={4}>{c.key}</td>
+                                    <td className="px-3.5 py-1.5 font-semibold" colSpan={4}>{c.key}
+                                        {(() => { const ws = (view.windows ?? []).filter(w => cycleOfRow(view, w.date) === c.key);
+                                            return ws.length ? <span className="ms-1.5 font-normal text-faint">{ws[0].date} – {ws[ws.length - 1].end}</span> : null; })()}
+                                    </td>
                                     <td className="px-3.5 py-1.5 text-end text-faint" colSpan={4}>
-                                        {t('qualityCycleLine', { filled: c.planned - c.missed, planned: c.planned, savings: money(c.savingsCents), missed: money(pending.has(c.key) ? null : c.missedCents), net: money(pending.has(c.key) || !c.counted ? null : c.netCents) })}
+                                        {/* Three scopes, never mixed (D2/B-13): ended windows with their own money,
+                                            every counted fill in the cycle, and the still-open week apart. */}
+                                        <div data-quality-ended>{t('qualityCycleLine', { filled: c.filledWindows, planned: c.planned, savings: money(c.endedSavingsCents), savingsFills: c.endedSavingsFills, missed: money(pending.has(c.key) ? null : c.missedCents), net: money(pending.has(c.key) || !c.counted ? null : c.endedNetCents) })}</div>
+                                        <div data-quality-all>{t('qualityCycleAllLine', { fills: c.savingsFills, savings: money(c.savingsCents) })}</div>
+                                        {c.openFills > 0 && <div data-quality-open>{t('qualityCycleOpenLine', { fills: c.openFills, savings: money(c.openSavingsCents) })}</div>}
+                                        {c.otherSavingsCents !== 0 && <div data-quality-other>{t('qualityCycleOtherLine', { savings: money(c.otherSavingsCents) })}</div>}
                                     </td>
                                 </tr>,
                                 ...lines.map((l) => l.fill ? (
@@ -78,8 +87,13 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                                         <td className="px-3.5 py-2 text-end text-faint" colSpan={4}>
                                             {l.missed!.next ? t('qualityMissedNext', { date: l.missed!.next.date, price: l.missed!.next.price.toFixed(2), shares: l.missed!.plannedShares ?? '—' }) : t('qualityMissed')}
                                         </td>
-                                        <td className="px-3.5 py-2 text-end">{dollars(l.missed!.limit)}</td>
-                                        <td className="px-3.5 py-2 text-end">{!view.checked?.includes(l.missed!.date) || l.missed!.status === 'pending' ? t('qualityPending') : money(l.missed!.costCents === null ? null : -l.missed!.costCents)}</td>
+                                        <td className="px-3.5 py-2 text-end">{dollars(l.missed!.limit)}
+                                            {l.missed!.basis !== 'unknown' && <span className="ms-1 text-[11px] text-faint">{t(l.missed!.basis === 'saved' ? 'qualitySavedBasis' : 'qualityRecomputedBasis')}</span>}</td>
+                                        <td className="px-3.5 py-2 text-end">{l.missed!.status === 'partial'
+                                            ? t('qualityPartial', { settled: l.missed!.settledShares ?? 0, remaining: l.missed!.remainingShares ?? 0 })
+                                            : l.missed!.costCents === null
+                                            ? t(l.missed!.reason === 'unknown-amount' ? 'qualityUnknownAmount' : l.missed!.reason === 'unknown-limit' ? 'qualityUnknownLimit' : 'qualityPending')
+                                            : !view.checked?.includes(l.missed!.date) ? t('qualityPending') : money(-l.missed!.costCents)}</td>
                                     </tr>
                                 )),
                             ];
@@ -88,7 +102,7 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                     <tfoot>
                         <tr className="border-t border-line font-semibold" data-quality-total>
                             <td className="px-3.5 py-2" colSpan={4}>{t('qualityTotal', { filled: total.planned - total.missed, planned: total.planned, fills: total.filled })}</td>
-                            <td className="px-3.5 py-2 text-end font-normal" colSpan={3}>{t('qualityTotalLine', { savings: money(total.savingsCents), missed: money(unresolved ? null : total.missedCents), pending: view.missed.filter(m => m.costCents == null || !view.checked?.includes(m.date)).length })}</td>
+                            <td className="px-3.5 py-2 text-end font-normal" colSpan={3}>{t('qualityTotalLine', { savings: money(total.savingsCents), missed: money(unresolved ? null : total.missedCents), pending: view.missed.filter(m => m.status !== 'done' || !view.checked?.includes(m.date)).length })}</td>
                             <td className="px-3.5 py-2 text-end" data-quality-net>{money(unresolved || !total.counted ? null : total.netCents)}</td>
                         </tr>
                     </tfoot>

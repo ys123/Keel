@@ -69,17 +69,18 @@ describe('cycle review (R36)', () => {
             expect(Math.abs(r.avgA! - e.A)).toBeLessThan(5e-7);
             expect(Math.abs(r.qty - e.Q)).toBeLessThan(5e-7);
             expect(Math.abs(r.p1! - e.p1)).toBeLessThan(5e-6);
-            expect(Math.abs(r.timingUsd! - e.timing)).toBeLessThan(0.0001);
-            expect(Math.abs(r.splitVsLumpUsd! - e.split)).toBeLessThan(0.0001);
+            // C-08: money differences are rounded to the cent, so agreement is within half a cent
+            expect(Math.abs(r.timingUsd! - e.timing)).toBeLessThan(0.0051);
+            expect(Math.abs(r.splitVsLumpUsd! - e.split)).toBeLessThan(0.0051);
         }
         for (const e of full.cycles) {
             const r = rows.find((x) => x.key === e.key)!;
-            expect(Math.abs(r.timingUsd! - e.timing)).toBeLessThan(1e-6);
-            expect(Math.abs(r.splitVsLumpUsd! - e.split)).toBeLessThan(1e-6);
+            expect(Math.abs(r.timingUsd! - e.timing)).toBeLessThan(0.0051);
+            expect(Math.abs(r.splitVsLumpUsd! - e.split)).toBeLessThan(0.0051);
         }
         const t = cycleTotals(rows);
         expect(t.cycles).toBe(11);
-        expect(t.timingUsd).toBeCloseTo(expected.reduce((s, e) => s + e.timing, 0), 3);
+        expect(t.timingUsd).toBeCloseTo(expected.reduce((s, e) => s + e.timing, 0), 1); // rows are cent-rounded (C-08)
     });
 
     it('B114: the 2026-12 cycle starts 12/9, its last trading day is 2027-01-08 and the next d1 is 2027-01-11; a boundary merge moves no boundary', () => {

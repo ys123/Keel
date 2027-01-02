@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { answerStockReview } from '@/lib/actions/stock-plan.actions';
 import type { StockReview } from '@/lib/stock-store';
 

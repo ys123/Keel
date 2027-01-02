@@ -233,14 +233,14 @@ export async function exportPortfolioCsv(id: string): Promise<Result<{ fileName:
         cashFlowModel(db).find({ userId, account: p.id }).sort({ effectiveDate: 1 }).lean(),
         ledgerStatementModel(db).find({ userId, account: p.id }).sort({ asOf: 1 }).lean(),
     ]);
-    const head = ['kind', 'postedDate', 'effectiveDate', 'symbol', 'qty', 'price', 'feesCents', 'amountCents', 'type', 'action', 'description', 'source', 'sourceRef', 'note', 'reinvestment', 'executionTime'];
+    const head = ['kind', 'postedDate', 'effectiveDate', 'symbol', 'qty', 'price', 'feesCents', 'taxesCents', 'amountCents', 'type', 'action', 'description', 'source', 'sourceRef', 'note', 'reinvestment', 'executionTime'];
     const lines = [head.join(',')];
-    for (const f of fills) lines.push(['fill', f.postedDate, f.effectiveDate, f.symbol, f.qty, f.price, f.feesCents, f.amountCents, '', f.action, f.description, f.source, f.sourceRef, f.note, f.reinvestment === true ? 'true' : '', f.executionTime].map(csvCell).join(','));
-    for (const c of flows) lines.push(['cash_flow', c.postedDate, c.effectiveDate, c.symbol, '', '', '', c.amountCents, c.type, c.action, c.description, c.source, c.sourceRef, c.note, '', ''].map(csvCell).join(','));
+    for (const f of fills) lines.push(['fill', f.postedDate, f.effectiveDate, f.symbol, f.qty, f.price, f.feesCents, f.taxesCents ?? '', f.amountCents, '', f.action, f.description, f.source, f.sourceRef, f.note, f.reinvestment === true ? 'true' : '', f.executionTime].map(csvCell).join(','));
+    for (const c of flows) lines.push(['cash_flow', c.postedDate, c.effectiveDate, c.symbol, '', '', '', '', c.amountCents, c.type, c.action, c.description, c.source, c.sourceRef, c.note, '', ''].map(csvCell).join(','));
     for (const s of statements) {
-        if (s.cashCents != null) lines.push(['statement_cash', s.asOf, s.asOf, '', '', '', '', s.cashCents, '', '', '', s.source ?? 'manual', '', '', '', ''].map(csvCell).join(','));
-        if (s.settledCashCents != null) lines.push(['statement_settled', s.asOf, s.asOf, '', '', '', '', s.settledCashCents, '', '', '', s.source ?? 'manual', '', '', '', ''].map(csvCell).join(','));
-        for (const pos of s.positions) lines.push(['statement_position', s.asOf, s.asOf, pos.symbol, pos.qty, pos.markPrice ?? '', '', '', '', '', '', s.source ?? 'manual', '', '', '', ''].map(csvCell).join(','));
+        if (s.cashCents != null) lines.push(['statement_cash', s.asOf, s.asOf, '', '', '', '', '', s.cashCents, '', '', '', s.source ?? 'manual', '', '', '', ''].map(csvCell).join(','));
+        if (s.settledCashCents != null) lines.push(['statement_settled', s.asOf, s.asOf, '', '', '', '', '', s.settledCashCents, '', '', '', s.source ?? 'manual', '', '', '', ''].map(csvCell).join(','));
+        for (const pos of s.positions) lines.push(['statement_position', s.asOf, s.asOf, pos.symbol, pos.qty, pos.markPrice ?? '', '', '', '', '', '', '', s.source ?? 'manual', '', '', '', ''].map(csvCell).join(','));
     }
     const safeName = p.name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 40) || p.id;
     return { ok: true, fileName: `portfolio-${safeName}.csv`, csv: lines.join('\r\n') + '\r\n' };

@@ -6,6 +6,7 @@
 
 import { isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { sessionClose } from '@/lib/chart/intraday';
+import { productCents } from '@/lib/ledger/money';
 
 export const STREAM_SILENCE_MS = 2 * 60_000;
 export const FINNHUB_POLL_MS = 60_000;
@@ -15,11 +16,24 @@ export type LiveCompare =
     | { kind: 'fills'; priceCents: number; limitCents: number }               // at or under the limit
     | { kind: 'above'; priceCents: number; limitCents: number; pct: number }; // pct over the limit, e.g. 0.0042
 
-/** Live price against the (highest) limit, both in cents. */
-export function compareLive(priceCents: number, limitCents: number): LiveCompare | null {
-    if (!(priceCents > 0) || !(limitCents > 0)) return null;
-    if (priceCents <= limitCents) return { kind: 'fills', priceCents, limitCents };
-    return { kind: 'above', priceCents, limitCents, pct: priceCents / limitCents - 1 };
+/** Live price (unrounded, in dollars) against the (highest) limit in cents.
+ * Compare before rounding to cents: 50.4011 is above a 50.40 limit, even
+ * though it displays as 50.40 (C-24). priceCents in the result is the
+ * rounded display value only. The comparison is exact decimal, so a quote
+ * of exactly 50.40 still fills a 5040-cent limit. */
+export function compareLive(price: number, limitCents: number): LiveCompare | null {
+    if (!(price > 0) || !Number.isFinite(price) || !Number.isSafeInteger(limitCents) || limitCents <= 0) return null;
+    const [mantissa, power] = price.toString().split('e');
+    const [whole, fraction = ''] = mantissa.split('.');
+    const digits = BigInt(whole + fraction);
+    const exponent = Number(power ?? 0) - fraction.length;
+    // price × 100 <= limitCents, without binary multiplication
+    const fills = exponent >= -2
+        ? digits * BigInt('1' + '0'.repeat(exponent + 2)) <= BigInt(limitCents)
+        : digits * BigInt(100) <= BigInt(limitCents) * BigInt('1' + '0'.repeat(-exponent));
+    const priceCents = productCents(1, price);
+    if (fills) return { kind: 'fills', priceCents, limitCents };
+    return { kind: 'above', priceCents, limitCents, pct: price * 100 / limitCents - 1 };
 }
 
 /** Whether the card should fall back to Finnhub: in regular hours and no streamed price for two minutes. */

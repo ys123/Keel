@@ -4,7 +4,7 @@ import { isShareTransfer, isWithholding, ledgerDay } from './value';
 export const kinds = ['buy', 'sell', 'income', 'distribution', 'tax', 'reinvestment', 'deposit', 'withdrawal', 'transfer', 'fees', 'unsettled', 'other'] as const;
 export const sources = ['manual', 'schwab_csv', 'ibkr_flex'] as const;
 export type ListedEntry = LedgerEntry & { account: string; portfolioName: string };
-export const fields = ['symbol', 'kind', 'source', 'from', 'to', 'entry'] as const;
+export const fields = ['symbol', 'kind', 'source', 'from', 'to', 'entry', 'exact'] as const;
 export type Filters = Partial<Record<typeof fields[number], string>>;
 
 export function ledgerFilters(params: Pick<URLSearchParams, 'get'>): Filters {
@@ -15,6 +15,9 @@ export function ledgerFilters(params: Pick<URLSearchParams, 'get'>): Filters {
         if (key === 'kind' && !kinds.some(k => k === v)) continue;
         if (key === 'source' && !sources.some(k => k === v)) continue;
         if ((key === 'from' || key === 'to') && !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
+        // G6 C-17: links that mean one symbol (contribution trace, holdings) carry exact=1; the search box the
+        // user types in stays fuzzy.
+        if (key === 'exact' && v !== '1') continue;
         result[key] = v;
     }
     return result;
@@ -40,5 +43,7 @@ export function recordMatches(row: ListedEntry, account: string | null, f: Filte
         if (row.kind !== 'fill' || !row.unsettled) return false;
     } else if (f.kind && recordKind(row) !== f.kind) return false;
     const text = f.symbol?.trim().toUpperCase();
-    return !text || [row.symbol, row.action, row.description, row.id, row.portfolioName].some(v => v?.toUpperCase().includes(text));
+    if (!text) return true;
+    if (f.exact === '1') return row.symbol?.toUpperCase() === text;
+    return [row.symbol, row.action, row.description, row.id, row.portfolioName].some(v => v?.toUpperCase().includes(text));
 }

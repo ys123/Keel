@@ -71,8 +71,13 @@ export type DashboardView = {
     monthCents: number | null;
     dividendsNetCents: number;
     holdingsCount: number;
-    investedSharePct: number | null;    // holdings ÷ account value
-    composition: { label: string; kind: 'holdings' | 'cash'; role: string; cents: number; color: string }[];
+    investedSharePct: number | null;    // holdings ÷ account value; null when any held symbol has no price
+    /** cents is null for holdings with no price (G6 D1): unknown, never $0 next to cash at 100% */
+    composition: { label: string; kind: 'holdings' | 'cash'; role: string; cents: number | null; color: string }[];
+    /** Held symbols with no valuation price; the composition share is unreliable while this is non-empty */
+    missingSymbols: string[];
+    /** Latest ledger day in the view — the records cutoff, shown next to the valuation cutoff (asOf) */
+    recordsThrough: string | null;
     history: { d: string; v: number; i: number }[];
     spark: number[];                    // last ~30 days of account value
     holdings: HoldingRow[];
@@ -161,10 +166,13 @@ export function buildView(opts: {
         composition: list.flatMap((p) => {
             const [c1, c2] = colorsOf(p.index);
             return [
-                { label: p.name, kind: 'holdings' as const, role: p.role, cents: Math.max(0, p.value.totals.marketValueCents ?? 0), color: c1 },
+                { label: p.name, kind: 'holdings' as const, role: p.role,
+                    cents: p.value.totals.marketValueCents === null ? null : Math.max(0, p.value.totals.marketValueCents), color: c1 },
                 { label: p.name, kind: 'cash' as const, role: p.role, cents: Math.max(0, p.value.cashCents), color: c2 },
             ];
         }),
+        missingSymbols: [...new Set(list.flatMap((p) => p.value.missingPrices))].sort(),
+        recordsThrough: all.length ? all.map((e) => ledgerDay(e)).sort().at(-1)! : null,
         history: thin(history, 400).map((p) => ({ d: p.date, v: p.valueCents, i: p.investedCents })),
         spark: thin(lastDays(history, today, 31), 40).map((p) => p.valueCents),
         holdings,

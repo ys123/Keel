@@ -24,6 +24,7 @@ import { holdRejectedImport } from '@/lib/ledger/import-review';
 import { ClassificationConflict, ReinvestmentImportConflict, writeImport } from '@/lib/ledger/store';
 import { getAllPortfolios, getPortfolios } from '@/lib/portfolio';
 import { legacyImportFilter, type Portfolio } from '@/lib/portfolio-rules';
+import { parseStatementPositions } from '@/lib/ledger/statement-input';
 
 // Errors are codes; the page shows them in the viewer's language (LedgerPage.errors.*).
 export type LedgerError =
@@ -127,7 +128,7 @@ async function readLedgerSnapshot(userId: string, portfolio: Portfolio): Promise
     const entries: LedgerEntry[] = [
         ...fills.map((f) => ({
             id: String(f._id), kind: 'fill' as const, postedDate: f.postedDate, effectiveDate: f.effectiveDate, symbol: f.symbol,
-            qty: f.qty, price: f.price, executionTime: f.executionTime, feesCents: f.feesCents, amountCents: f.amountCents, action: f.action,
+            qty: f.qty, price: f.price, executionTime: f.executionTime, feesCents: f.feesCents, taxesCents: f.taxesCents, amountCents: f.amountCents, action: f.action,
             description: f.description, sourceRef: f.sourceRef, source: f.source, reinvestment: f.reinvestment,
         })),
         ...flows.map((c) => ({
@@ -394,17 +395,17 @@ export async function deleteManualEntry(kind: 'fill' | 'cash_flow', id: string):
     return { ok: true };
 }
 
-export type StatementInput = { asOf: string; cash: string; positions: { symbol: string; qty: string }[]; account?: string };
+export type StatementInput = { asOf: string; cash: string; positions: { symbol: string; qty: string }[]; cashOnly?: boolean; account?: string };
 
 // What the broker shows (Schwab's Positions page or a monthly statement): the ledger is checked against the latest one.
 export async function saveStatement(input: StatementInput): Promise<{ ok: true } | { ok: false; error: LedgerError }> {
     const userId = await requireUserId();
     const cashCents = parseCents(input?.cash);
-    const positions = (Array.isArray(input?.positions) ? input.positions : [])
-        .map((p) => ({ symbol: String(p?.symbol ?? '').trim().toUpperCase(), qty: Number(String(p?.qty ?? '').trim()) }))
-        .filter((p) => p.symbol || String(p.qty) !== '0');
-    if (!validManualDate(input?.asOf) || new Set(positions.map(p => p.symbol)).size !== positions.length || cashCents === null || positions.length > 50
-        || positions.some((p) => !SYMBOL.test(p.symbol) || !Number.isFinite(p.qty) || p.qty < 0)) {
+    // Raw strings first: an empty quantity beside a symbol is unfinished input, not 0 shares (Number('') === 0).
+    // Empty positions are accepted only as the cash-only confirmation (or the long-standing empty list).
+    const positions = parseStatementPositions(input?.positions, input?.cashOnly === true);
+    if (!positions || !validManualDate(input?.asOf) || new Set(positions.map(p => p.symbol)).size !== positions.length || cashCents === null
+        || positions.some((p) => !SYMBOL.test(p.symbol))) {
         return { ok: false, error: 'invalid' };
     }
     // R60: a typed statement is for a Portfolio whose data is not pulled (an IBKR Flex one gets its statement from IBKR)

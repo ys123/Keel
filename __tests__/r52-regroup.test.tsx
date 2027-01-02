@@ -140,11 +140,12 @@ describe('Overview status bar (B180)', () => {
     });
 
     it('one line each, linking to where it is handled', () => {
-        const lines = overviewStatus({ ibkr: { connected: false }, staleSymbols: ['QQQI'], pendingEvents: 2 });
+        const lines = overviewStatus({ ibkr: { connected: false }, ibkrNeeded: true, staleSymbols: ['QQQI'], pendingEvents: 2 });
+        // G5 priority: events waiting on the user outrank connection and market-data lines
         expect(lines.map((l) => [l.key, l.href])).toEqual([
+            ['events', '/ledger#pending-events'],
             ['brokerNotConnected', '/profile?tab=broker#broker-connection'],
             ['stale', '/profile?tab=data&bars=problems#daily-bars'],
-            ['events', '/ledger#pending-events'],
         ]);
         const html = render(lines);
         expect(html).toContain('IBKR 没有连接');
@@ -154,7 +155,7 @@ describe('Overview status bar (B180)', () => {
     });
 
     it('an expiring IBKR token is the broker line', () => {
-        const [line] = overviewStatus({ ...ok, ibkr: { connected: true, token: { state: 'expiring', daysLeft: 9 } } });
+        const [line] = overviewStatus({ ...ok, ibkrNeeded: true, ibkr: { connected: true, token: { state: 'expiring', daysLeft: 9 } } });
         expect(line).toMatchObject({ key: 'tokenExpiring', days: 9 });
         expect(render([line])).toContain('9 天');
     });

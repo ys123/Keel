@@ -12,7 +12,7 @@ import type { ImportState } from '@/lib/order-guard';
 export type BudgetActivity = {
     asOf: string;
     from: string;
-    buys: { date: string; symbol: string; spent: number }[];
+    buys: { date: string; symbol: string; spent: number; linkedDate?: string }[];
     reinvestments?: { date: string; spent: number }[];
     dividendCredits?: { date: string; amount: number }[];
     placed: { date: string; symbol: string; carry: number; ladder: boolean }[];
@@ -29,6 +29,8 @@ export type BudgetLedger = {
     opening?: OpeningCash;
     /** Remaining amounts of explicitly saved order tickets, keyed by buy day, including still-open GTC legs. */
     reservations?: Record<string, number>;
+    /** Posted-but-unlinked candidate amounts per buy day, capped at that day's hold (L3-6 interval). */
+    unlinkedCents?: Record<string, number>;
 };
 
 type Inputs = {
@@ -66,13 +68,31 @@ function allocate(key: string, dates: string[], target: string, input: Inputs, i
     const monthly = input.monthly(key);
     const plan = monthlyPlan(monthly, dates, cap);
     const slots = Object.values(plan);
-    const remaining = slots.filter(b => b.date >= target);
     const activity = ledger?.activity;
-    const empty = { plan, rollover: 0, mergedFromOpening: 0, spent: 0, dividendCredit: 0, dividendReserve: 0, held: 0, available: monthly, remaining: remaining.length,
-        rolling: false, pending: false, done: false, missing: false };
-    if (!activity || !monthly || !remaining.length || dates[0] < activity.from) return empty;
+    // Today's slot is settled or occupied once an order is placed or a fill has
+    // posted today: it counts as spent and leaves the future split, exactly as
+    // it will tomorrow. Before that, today keeps its share (never just widen
+    // the spent window to <= target while still splitting over today). A buy
+    // anywhere in the target week (an old GTC leg filling on Wednesday) also
+    // spends this slot and blocks a second order, without claiming the user
+    // placed a new one this week (the guide separates the two, C-04).
+    // A merged boundary order filling later this week belongs to the next
+    // cycle's first slot (its placed mark carries the merge), not to this
+    // slot: it must not settle the previous cycle's last slot or its carry.
+    // The merged order's fill may land days after d1 (a GTC leg filling
+    // Wednesday): it still belongs to the next cycle, not to this slot, as
+    // long as it is the marked symbol on/after the mark (B-9). A different
+    // symbol filling that week is not the merged order and spends the week.
+    const mergedFill = (b: { date: string; symbol: string }) => b.date > target &&
+        !!activity?.placed.some(p => p.carry > 0 && p.date > target && b.date >= p.date && p.symbol === b.symbol);
+    const done = !!activity && (activity.placed.some(p => p.date === target) ||
+        activity.buys.some(b => b.date >= target && b.date < buyWeekEnd(target) && b.date <= activity.asOf && !mergedFill(b)));
+    const remaining = slots.filter(b => done ? b.date > target : b.date >= target);
+    const empty = { plan, rollover: 0, mergedFromOpening: 0, spent: 0, dividendCredit: 0, dividendReserve: 0, held: 0, available: monthly, availableMax: monthly, unlinked: 0, remaining: remaining.length,
+        rolling: false, pending: false, done, missing: false };
+    if (!activity || !monthly || dates[0] < activity.from || (!remaining.length && !done)) return empty;
 
-    const buys = activity.buys.filter(b => b.date >= dates[0] && b.date < target && b.date <= activity.asOf);
+    const buys = activity.buys.filter(b => b.date >= dates[0] && b.date < buyWeekEnd(target) && b.date <= activity.asOf && !mergedFill(b));
     const marks = activity.placed.filter(p => p.date >= dates[0] && p.date < target);
     let spent = buys.reduce((s, b) => s + b.spent, 0);
     let mergedFromOpening = incoming;
@@ -103,37 +123,92 @@ function allocate(key: string, dates: string[], target: string, input: Inputs, i
     }
     // An edited closure or a change of symbol can remove an earlier slot from today's plan.
     if (marks.some(p => !covered.has(p.date)) || (input.ladder && buys.length > 0)) pending = true;
-    const done = activity.placed.some(p => p.date === target) ||
-        activity.buys.some(b => b.date === target && b.date <= activity.asOf);
+    // Mirror the earlier-slot rules for an order placed today, so the settled
+    // view does not jump when the target rolls to the next buy day: a recorded
+    // carry is credited against today's matched debit, and a mark with no
+    // ticket reservation and no fill yet holds its slot until reconciled.
+    // A ticket reservation for today is deducted below instead.
+    const todayMark = target >= dates[0] ? activity.placed.find(p => p.date === target) : undefined;
+    // The merged order's GTC leg may fill later in the buy week (B-9): the
+    // carry credits against that fill too, not only a same-day one.
+    const paidWeek = buys.filter(b => b.date >= target && b.date < buyWeekEnd(target) &&
+        (!todayMark || b.symbol === todayMark.symbol)).reduce((s, b) => s + b.spent, 0);
+    if (dates[0] === target && todayMark?.carry) {
+        const applied = Math.min(todayMark.carry, paidWeek);
+        spent -= applied;
+        mergedFromOpening += applied;
+    }
+    // N5: pending/held release only on evidence this mark filled — a
+    // same-day fill, or a later fill the user linked to this ticket. An
+    // unlinked same-week buy (an extra purchase, an old GTC leg) spends the
+    // week but does not prove the marked order is done.
+    const paidToday = buys.filter(b => (b.date === target || b.linkedDate === target) &&
+        (!todayMark || b.symbol === todayMark.symbol)).reduce((s, b) => s + b.spent, 0);
+    if (todayMark && ledger.reservations?.[target] === undefined) {
+        if (!paidToday || todayMark.ladder) pending = true;
+        if (!paidToday && plan[target]) held += plan[target].amount;
+    }
     const rolling = ledger.cashCents !== null && ledger.importState.state === 'ok';
     const missing = held > 0;
     if (verified || !rolling) held = 0;
-    const netDividends = rolling ? dividendCredit(activity, dates[0], target) : 0;
+    const rawDividends = rolling ? dividendBalance(activity, dates[0], target) : 0;
+    const netDividends = Math.max(0, rawDividends);
     const credit = ledger.reinvestmentMode === 'dca' ? netDividends : 0;
     // A boundary merge and a general rollover can draw on the same opening
     // dollars. Deduct the planned (later, matched) merge exactly once.
+    // Opening dividends already spent this cycle (a DRIP debit or late
+    // withholding landing after the boundary, C-01) must not roll over as
+    // well: net the in-cycle shortfall against them, once.
     const mode = rolloverMode(ledger.rolloverMode);
     const opening = rolling && mode !== 'off' && ledger.opening?.start === dates[0] ? ledger.opening : null;
-    const extra = opening && mode === 'all' ? opening.other + (ledger.reinvestmentMode === 'drip' ? 0 : opening.dividends) : 0;
+    const extra = opening && mode === 'all' ? opening.other + (ledger.reinvestmentMode === 'drip' ? 0
+        : Math.max(0, opening.dividends + Math.min(0, rawDividends))) : 0;
     const rollover = opening ? Math.max(0, opening.principal + extra - mergedFromOpening) : 0;
     const dividendReserve = ledger.reinvestmentMode === 'drip'
         ? Math.max(0, netDividends - Math.max(0, spent - monthly - rollover)) : 0;
+    // Today's own reservation only leaves the future pool once today is
+    // settled/occupied; before that it is this order's money, not a deduction.
     const heldInCycle = Object.entries(ledger.reservations ?? {}).reduce((n, [date, hold]) =>
-        date >= dates[0] && date < target ? n + hold : n, 0);
+        date >= dates[0] && (date < target || (done && date === target)) ? n + hold : n, 0);
+    // L3-6: a posted-but-unlinked fill is already in spent while its hold
+    // still stands (importing never releases a reservation; linking does).
+    // The amount stays conservative, but the releasable part is reported so
+    // the card can show the interval instead of a false-precision figure.
+    const unlinked = Object.entries(ledger.reservations ?? {}).reduce((n, [date, hold]) =>
+        date >= dates[0] && (date < target || (done && date === target))
+            ? n + Math.min(hold, Math.max(0, ledger.unlinkedCents?.[date] ?? 0)) : n, 0);
     const principal = monthly + credit + rollover - spent - heldInCycle;
     // A missing debit can affect both the cycle and the account. Reserve it once against
     // the smaller pool. Otherwise an incomplete ledger could use the same cash twice.
-    const available = Math.max(0, (rolling ? Math.min(principal, ledger.cashCents! - dividendReserve) : principal) - held);
+    const availableFor = (release: number) => Math.max(0,
+        (rolling ? Math.min(principal + release, ledger.cashCents! + release - dividendReserve) : principal + release) - held);
+    const available = availableFor(0);
+    const availableMax = availableFor(unlinked);
     // Unknown cash keeps the old, fixed schedule. Never increase the plan from an absent import.
     if (rolling) {
         const share = amountFromCash(available, remaining.length);
         for (const [i, buy] of remaining.entries()) {
             buy.amount = i === remaining.length - 1 ? available - i * share : share;
         }
-    } else if (plan[target]) {
+    } else if (!done && plan[target]) {
         plan[target].amount = Math.min(plan[target].amount, available);
     }
-    return { plan, rollover, mergedFromOpening, spent, dividendCredit: credit, dividendReserve, held, available, remaining: remaining.length, rolling, pending, done, missing };
+    return { plan, rollover, mergedFromOpening, spent, dividendCredit: credit, dividendReserve, held, available, availableMax, unlinked, remaining: remaining.length, rolling, pending, done, missing };
+}
+
+/**
+ * What a cycle slot cell shows (L2-F3): a future slot's allocation is information, not an actionable order, so
+ * the copy/mark gate and an unverified pending state do not blank it — on the settled buy day the remaining
+ * slots still read e.g. $213.25. Today's slot keeps the gate suppression; past slots show their fill instead.
+ */
+export function slotDisplayCents(input: {
+    date: string; today: string; placed: boolean; planAmount: number | null;
+    unavailable: boolean; invalid: boolean; pending: boolean; verified: boolean; gateBlocked: boolean;
+}): number | null {
+    if (input.planAmount === null || input.unavailable || input.date < input.today) return null;
+    if (input.date > input.today) return input.planAmount;
+    return !input.placed && !input.gateBlocked && !input.invalid && !(input.pending && !input.verified)
+        ? input.planAmount : null;
 }
 
 /** Same projection for /plan, its calendar and the dashboard. The last buy of a merged cycle

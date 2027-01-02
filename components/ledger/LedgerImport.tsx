@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Upload } from 'lucide-react';
 import { importSchwabCsv, setActionRule, type ImportResult } from '@/lib/actions/ledger.actions';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';

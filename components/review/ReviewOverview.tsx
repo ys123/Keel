@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { AlertCircle, ClipboardCheck } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { FinanceLink, TabLink } from '@/components/finance/Workspace';
 import { brokerImportHref } from '@/lib/profile-tabs';
@@ -12,12 +12,15 @@ import { saveReceiptCheck } from '@/lib/actions/receipt.actions';
 import type { CycleReview, FillQualityView } from '@/lib/review/store';
 import type { MissedBuy } from '@/lib/review/fill-quality';
 import { pendingWeeks, unresolvedCost, type ReturnPeriod } from '@/lib/review/overview';
+import { hasValuationNotes, type ValuationNotes } from '@/lib/valuation-check';
+import { fixedText } from '@/lib/ledger/money';
 
 const dollars = (n: number | null, sign = false) => n == null ? '—' : (n < 0 ? '−' : sign && n > 0 ? '+' : '') + '$' +
     (Math.abs(n) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const color = (n: number | null) => n ? (n > 0 ? 'text-up' : 'text-down') : '';
+// G6 C-17: a symbol link means that symbol exactly (QQQ must not trace into QQQI rows)
 const records = (account?: string | null, symbol?: string, from?: string, to?: string) => '/ledger?' +
-    new URLSearchParams({ tab: 'records', ...(account && { account }), ...(symbol && { symbol }), ...(from && { from }), ...(to && { to }) });
+    new URLSearchParams({ tab: 'records', ...(account && { account }), ...(symbol && { symbol, exact: '1' }), ...(from && { from }), ...(to && { to }) });
 
 type ReviewProps = {
     account?: string;
@@ -27,7 +30,22 @@ type ReviewProps = {
     cycles: CycleReview | null;
     blocked: boolean;
     reviewDate?: string;
+    /** G6 C-26: stale/missing valuation prices and unverified splits, labelled next to the conclusions */
+    valuation?: ValuationNotes | null;
 };
+
+export function ValuationNote({ valuation }: { valuation?: ValuationNotes | null }) {
+    const t = useTranslations('Finance');
+    if (!hasValuationNotes(valuation)) return null;
+    return <div className="finance-notice" data-valuation-note><AlertCircle /><div>
+        {valuation.checkFailed && <p>{t('valuationCheckFailed')}</p>}
+        {valuation.stale.length > 0 && <p>{t('valuationStaleLine', { items: valuation.stale.map((s) => `${s.symbol} · ${s.priceDate}`).join('；') })}</p>}
+        {valuation.missing.length > 0 && <p>{t('valuationMissingLine', { symbols: valuation.missing.join(', ') })}</p>}
+        {valuation.unverifiedSplits.length > 0 && <p>{t('valuationSplitLine', {
+            items: valuation.unverifiedSplits.map((s) => t('valuationSplitItem', { symbol: s.symbol, date: s.date, factor: s.factor })).join('；'),
+        })}</p>}
+    </div></div>;
+}
 
 function Receipt({ row, account, source, checked }: { row: MissedBuy; account: string; source: string; checked: boolean }) {
     const [open, setOpen] = useState(false);
@@ -121,8 +139,16 @@ function Returns({ periods, account, blocked }: Pick<ReviewProps, 'periods' | 'a
                 <dl className="finance-facts">
                     {(['start', 'end', 'funding', 'income', 'reinvested', 'fees'] as const).map(key =>
                         <div key={key}><dt>{t(key === 'start' ? 'from' : key === 'end' ? 'to' : key)}</dt><dd>{dollars(p[key])}</dd></div>)}
-                    <div><dt>XIRR</dt><dd>{p.xirr == null ? '—' : (p.xirr * 100).toFixed(2) + '%'}</dd></div>
+                    <div><dt>XIRR</dt><dd>{p.xirr == null ? '—' : fixedText(p.xirr * 100) + '%'}</dd></div>
                 </dl>
+                {/* G6 D4: amounts first, denominator expanded — the caliber itself is unchanged */}
+                {profit !== null && p.funding !== null && p.funding > 0 &&
+                    <p className="finance-note" data-profit-denominator>{t('profitDenominator', {
+                        funding: dollars(p.funding), pct: `${profit < 0 ? '−' : '+'}${Math.abs(profit / p.funding * 100).toFixed(2)}%`,
+                    })}</p>}
+                {p.xirr != null && <p className="finance-note" data-xirr-denominator>{t('xirrDenominator', {
+                    days: Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000), from: p.from, to: p.to,
+                })}</p>}
                 <p className="finance-note">{t('cashRule')}</p>
                 {p.flow.map((flow, i) => <div className="finance-line py-1" key={i}><span>{flow.date}</span><b>{dollars(flow.cents, true)}</b></div>)}
                 <FinanceLink href={records(account, undefined, p.from, p.to)}>{t('checkLedger')}</FinanceLink>
@@ -141,7 +167,7 @@ function Returns({ periods, account, blocked }: Pick<ReviewProps, 'periods' | 'a
 }
 
 export default function ReviewOverview(props: ReviewProps) {
-    const { plan, cycles, quality, blocked, reviewDate, account } = props;
+    const { plan, cycles, quality, blocked, reviewDate, account, valuation } = props;
     const t = useTranslations('Finance');
     const pending = pendingWeeks(quality);
     const last = pending.at(-1);
@@ -150,15 +176,22 @@ export default function ReviewOverview(props: ReviewProps) {
     const valid = quality && cycles ? cycles.rows.filter(r => r.onPlan && r.status === 'done' && r.timingUsd !== null &&
         r.splitVsLumpUsd !== null && !excluded.has(r.key)) : [];
     const wait = cycles?.idleTotals.waitDays;
-    const avg = (k: 'splitVsLumpUsd' | 'timingUsd') => valid.length ? dollars(Math.round(100 * valid.reduce((s, r) => s + r[k]!, 0) / valid.length), true) : '—';
+    // C-06: per-cycle averages divide by distinct funding cycles, not symbol rows
+    const validCycles = new Set(valid.map(r => r.key)).size;
+    const avg = (k: 'splitVsLumpUsd' | 'timingUsd') => validCycles ? dollars(Math.round(100 * valid.reduce((s, r) => s + r[k]!, 0) / validCycles), true) : '—';
     const missingDates = new Set(quality?.missed.map(item => item.date));
     const filled = total ? total.planned - total.missed : 0;
     const timing = valid.reduce((s, r) => s + r.timingUsd!, 0);
+    // G6 D4: the wait average's numerator and denominator, from the finished cycles it averages over
+    const waitRows = (cycles?.idle ?? []).filter((r) => r.status === 'done' && r.waitDays !== null && r.waitAmountCents > 0);
+    const waitAmount = waitRows.reduce((s, r) => s + r.waitAmountCents, 0);
+    const waitNumerator = waitRows.reduce((s, r) => s + r.waitDays! * r.waitAmountCents, 0) / 100;
     return <>
         {blocked ? <div className="finance-notice"><AlertCircle /><div><strong>{t('verifyFirst')}</strong><p className="finance-note">{t('verifyHelp')}</p></div>
             <FinanceLink href={'/ledger?tab=reconcile' + (account ? '&account=' + encodeURIComponent(account) : '')}>{t('reconcile')}</FinanceLink></div> :
             last && plan && <div className="finance-notice"><ClipboardCheck /><div><strong>{t('unchecked', { count: pending.length })}</strong>
                 <p className="finance-note">{t('pendingText', { date: last.date, symbol: last.symbol })}</p></div><Receipt row={last} account={plan.id} source={plan.source} checked={false} /></div>}
+        <ValuationNote valuation={valuation} />
         <Returns {...props} />
         {plan ? <div className="finance-duo">
             <section className="finance-card">
@@ -173,6 +206,9 @@ export default function ReviewOverview(props: ReviewProps) {
                         <div><dt>{t('saving')}</dt><dd>{quality.rows.some(r => r.savingsCents !== null) ? dollars(total.savingsCents, true) : '—'}</dd></div>
                         <div><dt>{t('checkCost')}</dt><dd>{blocked || unresolvedCost(quality) ? t('unknown') : total.counted ? dollars(total.netCents, true) : '—'}</dd></div>
                     </dl>
+                    <p className="finance-note">{t('savingCoverage', {
+                        n: quality.rows.filter((r) => r.savingsCents !== null).length, counted: total.counted,
+                    })}</p>
                     <p className="finance-note">{t('excluded')}</p>
                 </> : <p className="finance-note">{quality ? t('noData') : t('unavailable')}</p>}
             </section>
@@ -187,8 +223,11 @@ export default function ReviewOverview(props: ReviewProps) {
                 {!blocked && <dl className="finance-facts mt-3">
                     <div><dt>{t('timing')}</dt><dd>{avg('timingUsd')}</dd></div>
                     <div><dt>{t('split')}</dt><dd>{avg('splitVsLumpUsd')}</dd></div>
-                    <div><dt>{t('wait')}</dt><dd>{wait == null ? '—' : t('days', { n: wait.toFixed(1) })}</dd></div>
+                    <div><dt>{t('wait')}</dt><dd>{wait == null ? '—' : t('days', { n: fixedText(wait, 1) })}</dd></div>
                 </dl>}
+                {wait != null && waitAmount > 0 && <p className="finance-note" data-wait-denominator>{t('waitDenominator', {
+                    amount: dollars(waitAmount), numerator: Math.round(waitNumerator).toLocaleString('en-US'),
+                })}</p>}
                 <p className="finance-note">{t('evidence')}</p>
             </section>
         </div> : <section className="finance-card"><div className="finance-line"><h2>{t('trades')}</h2><TabLink name="cycles">{t('perTrade')}</TabLink></div>

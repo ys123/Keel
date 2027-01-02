@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { setWatchlistNote } from '@/lib/actions/watchlist.actions';
 import { MAX_NOTE } from '@/lib/watchlist-note';
 

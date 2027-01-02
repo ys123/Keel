@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { setFundingDay, type FundingState } from '@/lib/actions/funding.actions';
 import { MAX_FUNDING_DAY, MIN_FUNDING_DAY } from '@/lib/nyse-calendar';
 

@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { whenFormat } from '@/lib/display-time';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { MarketDataStatus } from '@/lib/market/data-status';
 import { ChevronDown, Coins, LineChart, Loader2, RefreshCw, TriangleAlert, Waypoints } from 'lucide-react';
 import { Label } from '@/components/ui/label';

@@ -36,8 +36,12 @@ const fill = (account: string, ref: string, symbol: string, qty: number, price: 
     postedDate: date, effectiveDate: date, action: 'Buy', description: '', sourceRef: ref, source: 'manual',
 });
 async function seed() {
-    await col('ledger_cash_flows').insertMany([flow('schwab', 's1', 100_000), flow('ibkr', 'i1', 500_000)]);
-    await col('ledger_fills').insertMany([fill('schwab', 'sf1', 'QQQI', 10, 50), fill('ibkr', 'if1', 'NVDA', 3, 120)]);
+    // Broker-sourced rows: manual-only rows are not cash evidence without a
+    // reconciled statement (B-10), which is not what these fixtures test.
+    await col('ledger_cash_flows').insertMany([{ ...flow('schwab', 's1', 100_000), source: 'schwab_csv' },
+        { ...flow('ibkr', 'i1', 500_000), source: 'ibkr_flex' }]);
+    await col('ledger_fills').insertMany([{ ...fill('schwab', 'sf1', 'QQQI', 10, 50), source: 'schwab_csv' },
+        { ...fill('ibkr', 'if1', 'NVDA', 3, 120), source: 'ibkr_flex' }]);
 }
 const numbers = (views: Awaited<ReturnType<typeof getLedgers>>) => views.map((v) => {
     const val = valueLedger(v.entries, { QQQI: 100, NVDA: 100 });
@@ -312,7 +316,7 @@ describe('portfolio cash consistency', () => {
     it('keeps pending rows visible and exportable without changing the current snapshot or order cash', async () => {
         await ensurePortfolios(user);
         const future = '2099-01-02';
-        await col('ledger_cash_flows').insertMany([flow('schwab', 'now', 10000, '2025-01-01'),
+        await col('ledger_cash_flows').insertMany([{ ...flow('schwab', 'now', 10000, '2025-01-01'), source: 'schwab_csv' },
             flow('schwab', 'pending', 20000, future), { ...flow('schwab', 'late', 30000, '2025-01-02'), postedDate: future }]);
         await col('ledger_fills').insertOne(fill('schwab', 'later', 'AAA', 1, 20, future));
         const v = await getLedger('schwab');
@@ -334,7 +338,7 @@ describe('portfolio cash consistency', () => {
         const plans = ['AAA', 'BBB'].map(symbol => ({ symbol, lossBudgetCents: 20000, totalBuys: 4, startWeek: '2026-12-14' }));
         await col('policy_versions').insertOne({ userId: user, version: 1, createdAt: start, effectiveAt: start, settings: { ...DEFAULT_POLICY, stockPlans: plans } });
         await col('decisions').insertMany(plans.map(({ symbol }) => ({ userId: user, symbol, createdAt: start, version: 1 })));
-        await col('ledger_cash_flows').insertMany([flow('ibkr', 'i', 21000), flow('schwab', 's', 100000), { ...flow('ibkr', 'z', 90000), userId: 'user-b' }]);
+        await col('ledger_cash_flows').insertMany([{ ...flow('ibkr', 'i', 21000), source: 'ibkr_flex' }, flow('schwab', 's', 100000), { ...flow('ibkr', 'z', 90000), userId: 'user-b' }]);
         const read = () => readStockCards(user, now, false);
         expect((await read()).map(c => c.funding?.blocked)).toEqual(['unknown', 'unknown']);
         await col('ledger_imports').insertOne({ userId: user, account: 'ibkr', source: 'ibkr_flex', createdAt: start });

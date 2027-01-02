@@ -65,7 +65,9 @@ export default async function Dashboard() {
     const perAccount = views.map(v => ({ name: v.portfolio.name, ...valueLedger(v.entries, prices) }));
     const totals = perAccount.length ? sumTotals(perAccount.map((a) => a.totals)) : null;
     const fresh = Object.entries(latest).map(([symbol, row]) => ({ symbol, ...assessFreshness(row?.date ?? null) }));
-    const staleList = fresh.filter((f) => f.stale);
+    // No bars at all is "not fetched yet", not stale: assessFreshness flags both, the status line must not
+    const staleList = fresh.filter((f) => f.stale && f.lastDate !== null);
+    const noBarList = fresh.filter((f) => f.lastDate === null);
 
     const etfPositions = valueLedger(etfView?.entries ?? [], prices).positions;
     const { rows: holdingAllocation, missing } = allocationForPositions(policy.etfTargets, etfPositions);
@@ -95,6 +97,12 @@ export default async function Dashboard() {
     // Profile → data sources)
     const status = overviewStatus({
         ibkr: ibkrStatus ? { connected: ibkrStatus.connected, token: ibkrStatus.connected ? ibkrStatus.token : undefined } : null,
+        ibkrNeeded: ledgers.some((v) => v.portfolio.source === 'ibkr_flex'),
+        pendingOrder: guide.placed && !guide.filled,
+        firstImport: etfView && etfView.entries.length === 0
+            ? { account: etfView.account, source: etfView.portfolio.source }
+            : null,
+        noBarSymbols: noBarList.map((f) => f.symbol),
         staleSymbols: staleList.map((f) => f.symbol),
         pendingEvents: pendingEvents.length,
     });
@@ -103,7 +111,7 @@ export default async function Dashboard() {
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4" data-overview>
             <div className="grid gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_330px]">
                 <NextStep cycle={cycle} today={today} status={status} etf={etf} stocks={cards.filter(c => c.status.kind === 'order' && c.funding?.blocked === null).length}
-                    completed={completed} placed={guide.placed} filled={guide.filled} recorded={weekly.length} symbols={[...new Set(weekly.map(e => e.symbol))]} needsReview={weekly.length > 0 && (guide.placed || !guide.filled || guide.buyDate !== cycle?.next)} planKnown={!!cycle && guide.buyDate === cycle.next && !guide.failed && !guide.noPortfolio} />
+                    completed={completed} placed={guide.placed} filled={guide.filled} recorded={weekly.length} symbols={[...new Set(weekly.map(e => e.symbol))]} needsReview={weekly.length > 0 && (guide.placed || !guide.filled || guide.buyDate !== cycle?.next)} planKnown={!!cycle && guide.buyDate === cycle.next && !guide.failed && !guide.noPortfolio} notStarted={ledgers.every((v) => v.entries.length === 0)} />
                 <Account totals={totals} names={perAccount.map(a => a.name)} points={points} asOf={Object.entries(bars).filter(([sym]) => values.has(sym)).map(([, rows]) => rows.at(-1)?.date).filter((d): d is string => !!d).sort()[0] ?? null} />
             </div>
             {values.size || hidden ? (

@@ -4,7 +4,7 @@ import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { fillModel } from '@/database/models/ledger.model';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
-import { blocksOf, isOffPlanFill, planBuyDates, summarize, type Block, type BlockEvent, type FocusToggle } from '@/lib/behavior';
+import { blocksOf, classifyPlanFill, linkedQtyByFill, planBuyDates, summarize, trialStart, type Block, type BlockEvent, type FocusToggle } from '@/lib/behavior';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { basketAt } from '@/lib/policy';
@@ -21,7 +21,17 @@ export const MAX_NOTES_SHOWN = 50;
 const closeOf = (date: string) => Date.parse(`${date}T21:00:00Z`);
 
 /** Brings off_plan_fill events up to date with the ledger (the review page, and /market's recovery rule, R30). */
-export async function syncOffPlanFills(userId: string): Promise<void> {
+// L6-S4: the delete-then-upsert below is not atomic; two concurrent syncs for one user (review page
+// open twice) could interleave and resurrect a deleted unknown/off event. Serialize per user in
+// this process (the deployment is a single instance); a later sync self-heals any cross-process race.
+const syncChains = new Map<string, Promise<void>>();
+export function syncOffPlanFills(userId: string): Promise<void> {
+    const run = (syncChains.get(userId) ?? Promise.resolve()).then(() => syncOffPlanFillsOnce(userId));
+    syncChains.set(userId, run.catch(() => undefined));
+    return run;
+}
+
+async function syncOffPlanFillsOnce(userId: string): Promise<void> {
     const db = await connectToDatabase();
     const Events = behaviorEventModel(db);
 
@@ -30,19 +40,34 @@ export async function syncOffPlanFills(userId: string): Promise<void> {
     const fills = await fillModel(db).find({ userId, ...await visibleEntries(userId), account: await roleAccount(userId, 'etf'), effectiveDate: { $lte: nowInNewYork().date }, amountCents: { $ne: 0 } }, { effectiveDate: 1, symbol: 1, qty: 1, reinvestment: 1 }).lean();
     const dates = planBuyDates(nowInNewYork().date, await readPlanSchedule(userId));
     const versions = await readPolicyVersions(userId).catch(() => []);
-    // Correct earlier off-plan flags for fills that a later Flex report has explicitly tagged as DRIP.
-    const reinvested = fills.filter(f => f.reinvestment && f.qty > 0).map(f => String(f._id));
-    if (reinvested.length) await Events.deleteMany({ userId, type: 'off_plan_fill', ref: { $in: reinvested } });
+    // C-14: the order-link credential — planned quantity per fill from the recorded order tickets
+    // (order_placed events carry the ticket legs with their linked fill ids and hundredths).
+    const placed = await Events.find({ userId, type: 'order_placed' }, { data: 1 }).lean();
+    // B-5: data.ticket is the leg array as stored; amount legs plan reserved/limit shares.
+    const linkedQty = linkedQtyByFill(placed, fills.map((f) => ({ id: String(f._id), date: f.effectiveDate, qty: f.qty })));
     // The basket of the version in force at that day's close
-    const off = fills.filter((f) => isOffPlanFill({ id: String(f._id), date: f.effectiveDate, symbol: f.symbol, qty: f.qty, reinvestment: f.reinvestment }, dates, basketAt(versions, new Date(closeOf(f.effectiveDate)))));
-    if (off.length) {
-        await Events.bulkWrite(off.map((f) => ({
-            updateOne: {
-                filter: { userId, type: 'off_plan_fill', ref: String(f._id) },
-                update: { $setOnInsert: { at: new Date(closeOf(f.effectiveDate)), date: f.effectiveDate, data: { symbol: f.symbol, qty: f.qty } } },
-                upsert: true,
-            },
-        })), { ordered: false });
+    const classified = fills.map((f) => ({
+        fill: f,
+        cls: classifyPlanFill(
+            { id: String(f._id), date: f.effectiveDate, symbol: f.symbol, qty: f.qty, reinvestment: f.reinvestment, linkedQty: linkedQty.get(String(f._id)) ?? null },
+            dates, basketAt(versions, new Date(closeOf(f.effectiveDate))),
+        ),
+    }));
+    // Reclassification is retroactive bookkeeping, not history rewriting: linking a fill later (or a Flex
+    // report tagging it DRIP) moves it out of off/unknown, and an unlinked in-window buy leaves "on plan".
+    for (const [type, cls] of [['off_plan_fill', 'off'], ['unknown_fill', 'unknown']] as const) {
+        const keep = classified.filter((c) => c.cls === cls);
+        const stale = classified.filter((c) => c.cls !== cls).map((c) => String(c.fill._id));
+        if (stale.length) await Events.deleteMany({ userId, type, ref: { $in: stale } });
+        if (keep.length) {
+            await Events.bulkWrite(keep.map(({ fill: f }) => ({
+                updateOne: {
+                    filter: { userId, type, ref: String(f._id) },
+                    update: { $setOnInsert: { at: new Date(closeOf(f.effectiveDate)), date: f.effectiveDate, data: { symbol: f.symbol, qty: f.qty } } },
+                    upsert: true,
+                },
+            })), { ordered: false });
+        }
     }
 }
 
@@ -59,11 +84,14 @@ export async function getBehaviorReview(): Promise<BehaviorReview> {
         .filter((r) => r.type === 'rule_change' && (r.data as { setting?: string })?.setting === 'focusMode')
         .map((r) => ({ at: new Date(r.at).getTime(), on: !!(r.data as { value?: boolean }).value }));
     const events: BlockEvent[] = rows
-        .filter((r) => r.type === 'page_view' || r.type === 'off_plan_fill' || r.type === 'regret_score')
+        .filter((r) => r.type === 'page_view' || r.type === 'off_plan_fill' || r.type === 'unknown_fill' || r.type === 'regret_score')
         .map((r) => ({ at: new Date(r.at).getTime(), type: r.type as BlockEvent['type'], score: r.score ?? null }));
-    // The trial starts with the first page view or focus switch; older off-plan fills are history, not the trial
-    const starts = [...rows.filter((r) => r.type === 'page_view' || r.type === 'rule_change').map((r) => new Date(r.at).getTime())];
-    const since = starts.length ? Math.min(...starts) : null;
+    // C-15: the trial starts with the first page view or focus switch only; any other rule change (display
+    // timezone, funding day, protocol snapshot) must not move the start. Older fills are history, not the trial.
+    const since = trialStart(rows.map((r) => ({
+        type: r.type, at: new Date(r.at).getTime(),
+        setting: (r.data as { setting?: string } | undefined)?.setting,
+    })));
     const blocks = since === null ? [] : blocksOf(events, toggles, since, Date.now());
     // R30: watching per week, beside off-plan fills and policy changes
     const sessions = (await Events.find({ userId, type: 'watch_session', at: { $gte: new Date(Date.now() - 9 * 7 * 24 * 3600_000) } }, { at: 1, data: 1 }).lean())

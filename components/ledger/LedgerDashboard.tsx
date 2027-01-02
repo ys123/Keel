@@ -53,12 +53,15 @@ export default async function LedgerDashboard({ view, profileHref, receivable = 
     };
     const q = v.quality;
 
+    // G6 C-16: book cash already excludes unsettled proceeds (lib/ledger/value.ts routes them to the
+    // receivable), so usable settled cash is the book cash itself; subtracting the receivable again showed
+    // 70 + 40 pending as 30. The receivable and any ticket reserve are listed separately, not deducted twice.
     const cash = <section className="finance-card finance-cash">
         <dl className="finance-kpis">
             <div><dt>{f('cashBook')}</dt><dd>{formatCents(v.cashCents)}</dd></div>
             <div><dt>{f('cashPending')}</dt><dd>{formatCents(receivable)}</dd></div>
             {plan && <div><dt>{f('ticketReserve')}</dt><dd>{reserved === null ? f('unknown') : formatCents(reserved)}</dd></div>}
-            <div><dt>{f('cashUsable')}</dt><dd>{formatCents(v.cashCents - receivable)}</dd></div>
+            <div><dt>{f('cashUsable')}</dt><dd>{formatCents(v.cashCents)}</dd></div>
         </dl>
         <div className="finance-line mt-3">
             <span className="finance-note">{f(plan ? 'cashNote' : 'cashInfo')}</span>
@@ -75,6 +78,15 @@ export default async function LedgerDashboard({ view, profileHref, receivable = 
                             <div className="min-w-0 flex-1">
                                 <p className="text-[12px] text-faint">{v.asOf ? t('dash.assetsAsOf', { date: v.asOf }) : t('dash.assets')}</p>
                                 <p className="num finance-figure font-bold leading-tight tracking-tight" data-total-value>{v.valueCents === null ? '—' : formatCents(v.valueCents)}</p>
+                                {/* G6 D1: two cutoffs, always separate — records can be newer than the last
+                                    complete valuation, and known trades/cash stay visible while a price is missing */}
+                                <div className="mt-1 flex flex-col gap-0.5 text-[12px] text-faint" data-cutoffs>
+                                    {v.recordsThrough && <p>{t('dash.recordsThrough', { date: v.recordsThrough })} · {t('dash.knownCash', { amount: formatCents(v.cashCents) })}
+                                        {v.holdings.filter((h) => h.valueCents === null).map((h) => ` · ${t('dash.missingHolding', { symbol: h.symbol, qty: h.qty })}`).join('')}</p>}
+                                    {v.asOf && <p>{v.missingSymbols.length
+                                        ? t('dash.valuationIncomplete', { date: v.asOf, symbols: v.missingSymbols.join(', ') })
+                                        : t('dash.valuationThrough', { date: v.asOf })}</p>}
+                                </div>
                                 <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-[12px]">
                                     <div><dt className="text-faint">{t('dash.invested')}</dt><dd className="num text-[16px] font-semibold text-foreground">{formatCents(v.investedCents)}</dd></div>
                                     <div><dt className="text-faint">{t('dash.totalReturn')}</dt><dd className={`num text-[16px] font-semibold ${tone(v.totalReturnCents)}`}>{v.totalReturnCents === null ? '—' : `${signed(v.totalReturnCents)} · ${pct(v.totalReturnPct)}`}</dd><p className="text-xs text-faint">{t('dash.returnBasis', { bought: formatCents(v.boughtCents) })}</p></div>
@@ -83,16 +95,18 @@ export default async function LedgerDashboard({ view, profileHref, receivable = 
                                 </dl>
                             </div>
                             <div className="flex items-center gap-4">
-                                <Donut segments={v.composition.map((c) => ({ key: `${c.label}-${c.kind}`, cents: c.cents, color: c.color }))} center={v.investedSharePct === null ? '—' : `${Math.round(v.investedSharePct)}%`} caption={t('dash.investing')} />
+                                {/* G6 D1: with a missing price the share is unreliable — draw no segments and
+                                    no percentages rather than ETF 0% / cash 100% */}
+                                <Donut segments={v.missingSymbols.length ? [] : v.composition.map((c) => ({ key: `${c.label}-${c.kind}`, cents: c.cents ?? 0, color: c.color }))} center={v.investedSharePct === null ? '—' : `${Math.round(v.investedSharePct)}%`} caption={t('dash.investing')} />
                                 <ul className="flex flex-col gap-1.5 text-[12px]" data-legend>
                                     {v.composition.map((c) => {
-                                        const total = v.composition.reduce((s, x) => s + x.cents, 0);
+                                        const total = v.composition.reduce((s, x) => s + (x.cents ?? 0), 0);
                                         return (
                                             <li key={`${c.label}-${c.kind}`} className="grid grid-cols-[10px_auto_auto_auto] items-center gap-x-2">
                                                 <i className="size-2.5 rounded-[2px]" style={{ background: c.color }} />
                                                 <span>{c.kind === 'cash' ? t('dash.legendCash', { name: c.label }) : t(`dash.legendHoldings.${c.role === 'stock' ? 'stock' : c.role === 'etf' ? 'etf' : 'other'}`, { name: c.label })}</span>
-                                                <b className="num text-end font-semibold" data-composition={c.kind}>{c.kind === 'cash' ? formatCents(c.cents) : whole(c.cents)}</b>
-                                                <span className="num text-end text-faint">{total > 0 ? `${Math.round((c.cents / total) * 100)}%` : '—'}</span>
+                                                <b className="num text-end font-semibold" data-composition={c.kind}>{c.cents === null ? '—' : c.kind === 'cash' ? formatCents(c.cents) : whole(c.cents)}</b>
+                                                <span className="num text-end text-faint">{!v.missingSymbols.length && c.cents !== null && total > 0 ? `${Math.round((c.cents / total) * 100)}%` : '—'}</span>
                                             </li>
                                         );
                                     })}
@@ -120,9 +134,11 @@ export default async function LedgerDashboard({ view, profileHref, receivable = 
                                     <div key={`${h.account}-${h.symbol}`} id={`holding-${v.key ?? 'all'}-${h.account}-${h.symbol}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-line py-3 last:border-0 @min-[700px]:grid-cols-[110px_minmax(0,1.6fr)_minmax(0,0.8fr)_120px_80px]" data-holding={h.symbol}>
                                         <div className="order-1">
                                             <a href={`/stocks/${encodeURIComponent(h.symbol)}`} className="font-semibold hover:underline">{h.symbol}</a>
-                                            <FinanceLink className="ms-2 text-[12px]" href={`/ledger?tab=records&account=${encodeURIComponent(h.account)}&symbol=${encodeURIComponent(h.symbol)}`}>{f('linked')}</FinanceLink>
+                                            <FinanceLink className="ms-2 text-[12px]" href={`/ledger?tab=records&account=${encodeURIComponent(h.account)}&symbol=${encodeURIComponent(h.symbol)}&exact=1`}>{f('linked')}</FinanceLink>
                                             {v.key === null && <span className="ms-1.5 rounded bg-hover px-1 text-[10.5px] text-faint">{h.portfolio}</span>}
-                                            <p className="num text-[12px] text-faint">{t('dash.sharesShare', { qty: h.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }), share: h.sharePct === null ? '—' : Math.round(h.sharePct) })}</p>
+                                            <p className="num text-[12px] text-faint">{h.sharePct === null
+                                                ? t('dash.missingHolding', { symbol: h.symbol, qty: h.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }) })
+                                                : t('dash.sharesShare', { qty: h.qty.toLocaleString('en-US', { maximumFractionDigits: 4 }), share: Math.round(h.sharePct) })}</p>
                                         </div>
                                         <div className="order-3 col-span-2 min-w-0 @min-[700px]:order-2 @min-[700px]:col-span-1">
                                             <p className="num mb-1 text-[12px] text-faint">{t('dash.costToValue', { cost: whole(h.costCents) })} <b className="text-foreground">{h.valueCents === null ? '—' : formatCents(h.valueCents)}</b></p>

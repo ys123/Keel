@@ -6,7 +6,7 @@ import { formatCents } from '@/lib/ledger/money';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations, useTimeZone } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { proposePolicy, type PolicyState } from '@/lib/actions/policy.actions';
 import { DEFAULT_POLICY, FULL_WEIGHT, MAX_COOLING_DAYS, MAX_ETFS, MAX_SINGLE_STOCK_LIMIT, MIN_SINGLE_STOCK_LIMIT, basketOf, basketOnly, isLegacyPlaceholder, policyDiff, samePolicy, type PolicySettings } from '@/lib/policy';
 import { cn } from '@/lib/utils';

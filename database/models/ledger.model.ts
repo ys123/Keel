@@ -33,10 +33,12 @@ const FillSchema = new Schema<IFill>({
     brokerOrderId: String,
     executionTime: { type: String, match: /^\d{12}$/ },
     feesCents: { type: Number, default: 0, validate: Number.isSafeInteger },
+    taxesCents: { type: Number, validate: Number.isSafeInteger },
     reinvestment: { type: Boolean },
 }, { timestamps: true, collection: 'ledger_fills' });
 FillSchema.index({ userId: 1, sourceRef: 1 }, { unique: true });
 FillSchema.index({ userId: 1, account: 1, effectiveDate: 1 });
+FillSchema.index({ userId: 1, account: 1, postedDate: 1 }); // S6: the guide's posted-in-window branch
 
 const CashFlowSchema = new Schema<ICashFlow>({
     ...common,

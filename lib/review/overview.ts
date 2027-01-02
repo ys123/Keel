@@ -79,12 +79,31 @@ export function returnPeriods(entries: readonly AnnualEntry[], review: AnnualRev
     });
 }
 
+/** Fees over the finished cycle rows only: the totals row is labelled with the finished-cycle count, so its fee
+ *  cell must cover the same rows as its timing/split cells, not running or incomplete cycles (B-15). */
+export const doneFeesCents = (rows: CycleReview['rows']) =>
+    rows.filter(r => r.status === 'done' && r.timingUsd !== null && r.splitVsLumpUsd !== null)
+        .reduce((s, r) => s + r.feesCents, 0);
+
 export function scopeCycles(review: CycleReview | null, account?: string): CycleReview | null {
-    if (!review || !account) return review;
-    const rows = review.rows.filter(r => r.account === account);
-    const idle = review.idle.filter(r => r.account === account);
-    return { ...review, rows, totals: cycleTotals(rows), byWindow: cycleTotalsByWindow(rows), idle, idleTotals: idleTotals(idle),
+    if (!review) return review;
+    const rows = account ? review.rows.filter(r => r.account === account) : review.rows;
+    const idle = account ? review.idle.filter(r => r.account === account) : review.idle;
+    return { ...review, rows, totals: cycleTotals(rows),
+        byWindow: cycleTotalsByWindow(rows),
+        idle, idleTotals: idleTotals(idle),
         touch21: rows.some(r => r.symbol === review.touch21?.symbol) ? review.touch21 : null };
+}
+
+/** The cycle table's totals row, one scope throughout (B-15): idle averages cover only the (cycle, account)
+ *  pairs that have a finished cycle row in the table — a no-buy cycle's idle row or another account's idle
+ *  (imported later, no finished cycle here) cannot move the totals. Protocol/overview idle totals are untouched. */
+export function cycleTableTotals(rows: CycleReview['rows'], idle: CycleReview['idle']) {
+    // Same finished-row scope as doneFeesCents (L6-14): a done row without timing/split is out of both.
+    const done = new Set(rows.filter(r => r.status === 'done' && r.timingUsd !== null && r.splitVsLumpUsd !== null)
+        .map(r => `${r.key}:${r.account}`));
+    const scoped = idle.filter(i => i.status === 'done' && done.has(`${i.key}:${i.account}`));
+    return { feesCents: doneFeesCents(rows), idle: idleTotals(scoped) };
 }
 
 export function scopeQuality(view: FillQualityView | null, account?: string): FillQualityView | null {
@@ -93,7 +112,9 @@ export function scopeQuality(view: FillQualityView | null, account?: string): Fi
     const plan = account === view.planAccount;
     const missed = plan ? view.missed : [];
     const plannedDates = plan ? view.plannedDates ?? [] : [];
-    return { ...view, rows, missed, plannedDates, ...qualityByCycle(rows, missed, plannedDates, d => view.cycleOf[d] ?? d.slice(0, 7)) };
+    const windows = plan ? view.windows ?? [] : [];
+    return { ...view, rows, missed, plannedDates, windows,
+        ...qualityByCycle(rows, missed, plannedDates, d => view.cycleOf[d] ?? d.slice(0, 7), windows) };
 }
 
 export function receiptKey(account: string, date: string, symbol: string) {
@@ -105,5 +126,18 @@ export function pendingWeeks(quality: FillQualityView | null) {
 }
 
 export function unresolvedCost(quality: FillQualityView | null) {
-    return !quality || quality.missed.some(m => m.costCents == null || !quality.checked?.includes(m.date));
+    // B-4: a partly settled missed buy is unresolved even though its settled portion has a cost.
+    return !quality || quality.missed.some(m => m.status !== 'done' || m.costCents == null || !quality.checked?.includes(m.date));
+}
+
+/** Why the limit rule's net effect is not shown yet (D3): 'no-fills' only when truly nothing has been counted;
+ *  counted fills with an unresolved missed buy are 'deferred' with their counts, never "no buy fills yet". */
+export function limitNetPendingReason(quality: FillQualityView | null):
+    { kind: 'no-fills' | 'deferred' | 'ready'; counted: number; pending: number; unchecked: number } {
+    const counted = quality?.total.counted ?? 0;
+    const pending = quality?.missed.filter(m => m.status !== 'done').length ?? 0;
+    const unchecked = quality ? pendingWeeks(quality).length : 0;
+    if (quality && counted > 0 && !unresolvedCost(quality)) return { kind: 'ready', counted, pending, unchecked };
+    if (!quality || (counted === 0 && !(quality.missed.length))) return { kind: 'no-fills', counted, pending, unchecked };
+    return { kind: 'deferred', counted, pending, unchecked };
 }

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { setSecContactEmail } from '@/lib/actions/events.actions';
 
 // SEC contact email (R6): SEC asks automated EDGAR clients to name a contact in User-Agent. Kept per user on the

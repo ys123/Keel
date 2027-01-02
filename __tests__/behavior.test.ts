@@ -52,7 +52,7 @@ describe('alternating blocks (A13)', () => {
         expect(blocks[1]).toMatchObject({ state: 'off', pageViews: 2, offPlanFills: 1, regretMean: 4, regretCount: 1 });
         expect(blocks[2].partial).toBe(true);
         const s = summarize(blocks);
-        expect(s.on).toEqual({ blocks: 1, pageViews: 1, offPlanFills: 0, regretMean: 2 });
-        expect(s.off).toEqual({ blocks: 1, pageViews: 2, offPlanFills: 1, regretMean: 4 });
+        expect(s.on).toEqual({ blocks: 1, pageViews: 1, offPlanFills: 0, unknownFills: 0, regretMean: 2 });
+        expect(s.off).toEqual({ blocks: 1, pageViews: 2, offPlanFills: 1, unknownFills: 0, regretMean: 4 });
     });
 });

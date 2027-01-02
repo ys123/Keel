@@ -4,7 +4,8 @@
 
 import { createHash } from 'node:crypto';
 import { parseCsv } from '@/lib/ledger/csv';
-import { parseCents, parsePrice, parseQty, productCents } from '@/lib/ledger/money';
+import { parseCents, parsePrice, parseQty } from '@/lib/ledger/money';
+import { contradictoryFill } from '@/lib/ledger/derive';
 import { SCHWAB_REINVEST_DIVIDEND, SCHWAB_REINVEST_SHARES } from '@/lib/ledger/reinvestment';
 import type { CashFlowType, LedgerRow } from '@/lib/ledger/types';
 
@@ -120,9 +121,8 @@ export function parseSchwabCsv(text: string, rules: ActionRules = {}): SchwabPar
                 return;
             }
             const signed = kind === 'sell' ? -qty : qty;
-            const expected = -productCents(signed, price) - Math.abs(feesCents);
-            if (Math.abs(expected - amountCents) > 1) {
-                warnings.push(`Line ${line}: ${qty} × ${price} does not match Amount ${col(r, 'Amount')}; Amount is used for cash`);
+            if (contradictoryFill({ qty: signed, price, feesCents, amountCents })) {
+                warnings.push(`Line ${line}: ${qty} × ${price} does not match Amount ${col(r, 'Amount')}; Amount is used for cash, and ordering pauses until a statement covering that day reconciles it`);
             }
             rows.push({ kind: 'fill', ...base, symbol, qty: signed, price, feesCents: Math.abs(feesCents), amountCents, ...(reinvestment ? { reinvestment: true } : {}) });
         } else {

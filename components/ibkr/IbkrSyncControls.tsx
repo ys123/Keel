@@ -1,10 +1,10 @@
 'use client';
 
 import { entryHref, profileHref } from '@/lib/profile-tabs';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations, useTimeZone } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { RefreshCw, Upload } from 'lucide-react';
 import { uploadIbkrXml, type IbkrStatus } from '@/lib/actions/ibkr.actions';
 import { setActionRule } from '@/lib/actions/ledger.actions';
@@ -12,6 +12,7 @@ import { ibkrRuleKey } from '@/lib/ibkr/parse';
 import { CASH_FLOW_TYPES } from '@/lib/ledger/types';
 import { syncIbkrNow } from '@/lib/background/client';
 import { whenFormat } from '@/lib/display-time';
+import { ibkrResultMessage } from '@/lib/ibkr/result-summary';
 
 type Result = Awaited<ReturnType<typeof syncIbkrNow>> | Awaited<ReturnType<typeof uploadIbkrXml>>;
 
@@ -45,13 +46,18 @@ export default function IbkrSyncControls({ status, upload = false, account }: { 
     const [paused, setPaused] = useState(status.paused);
     const when = (iso: string) => new Date(iso).toLocaleString(locale, whenFormat(timeZone));
 
+    // The result toast belongs to this page: leaving Profile must not carry it onto the ledger or overview.
+    useEffect(() => () => { toast.dismiss('ibkr-sync-result'); }, []);
+
     const warnings = status.lastWarnings ?? [];
     const count = status.lastWarningCount ?? warnings.length;
-    const show = (r: Result) => {
+    const show = (r: Result, mode: 'pull' | 'upload') => {
         if (r.ok) {
             setPaused([]);
-            if (r.warnings.length) toast.warning(t('pullPartial', { count: r.warnings.length }));
-            else toast.success(t('pulled', { added: r.added, skipped: r.skipped }));
+            const msg = ibkrResultMessage(mode, r);
+            const text = t(msg.key, msg.values);
+            if (r.warnings.length) toast.warning(text, { id: 'ibkr-sync-result', duration: 12_000 });
+            else toast.success(text, { id: 'ibkr-sync-result' });
             router.refresh();
             return;
         }
@@ -65,7 +71,7 @@ export default function IbkrSyncControls({ status, upload = false, account }: { 
     const pull = async (f = file) => {
         setBusy(true);
         try {
-            show(f ? await uploadIbkrXml(f.name, f.text) : await syncIbkrNow());
+            show(f ? await uploadIbkrXml(f.name, f.text) : await syncIbkrNow(), f ? 'upload' : 'pull');
         } catch {
             toast.error(t('errors.failed'));
         } finally {
@@ -111,7 +117,7 @@ export default function IbkrSyncControls({ status, upload = false, account }: { 
             {/* Test report BUG-08: what the last pull read but could not book is listed, never dropped silently */}
             {warnings.length > 0 && (
                 <details className="profile-disclosure rounded-lg bg-warn/10 p-3 text-warn" data-ibkr-unbooked>
-                    <summary className="cursor-pointer font-semibold">{t(status.lastSyncOk ? 'pullPartial' : 'unbooked', { count })}</summary>
+                    <summary className="cursor-pointer font-semibold">{t('unbooked', { count })}</summary>
                     {count > warnings.length && <p>{t('limited', { count: warnings.length })}</p>}
                     {(['query', 'currency', 'manual', 'review'] as const).map(action => {
                         const rows = warnings.filter(w => warningAction(w) === action);

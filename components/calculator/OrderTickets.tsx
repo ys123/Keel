@@ -1,16 +1,23 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useTranslations } from 'next-intl';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { FinanceLink } from '@/components/finance/Workspace';
 import { brokerImportHref } from '@/lib/profile-tabs';
 import { formatCents } from '@/lib/ledger/money';
 import { reconcileOrderLeg, type OrderGuide } from '@/lib/actions/order-settings.actions';
-import { eligibleFill, legBalance, ticketHold, type Disposition, type Ticket } from '@/lib/order-ticket';
+import { eligibleFill, legBalance, ticketStatus, type Disposition, type Ticket } from '@/lib/order-ticket';
 
 type Props = { guide: OrderGuide; refresh: () => void };
+
+/** C-20: distinct broker order numbers among the selected fills. More than
+ * one means the user is merging fills across broker orders and must check
+ * the cancel/replace or split history first. The system never pre-checks. */
+export function selectedBrokerOrderIds(fills: string[], executions: { id: string; brokerOrderId?: string }[]): string[] {
+    return [...new Set(executions.filter(e => fills.includes(e.id) && e.brokerOrderId).map(e => e.brokerOrderId!))];
+}
 
 function TicketCard({ ticket, guide, refresh }: Props & { ticket: Ticket }) {
     const t = useTranslations('Finance');
@@ -20,12 +27,23 @@ function TicketCard({ ticket, guide, refresh }: Props & { ticket: Ticket }) {
     const [fills, setFills] = useState<string[]>([]);
     const [busy, start] = useTransition();
     const executions = guide.executions ?? [];
-    const ledger = '/ledger?' + new URLSearchParams({ tab: 'records', account: guide.account ?? '', symbol: ticket.symbol, from: ticket.date });
+    const ledger = '/ledger?' + new URLSearchParams({ tab: 'records', account: guide.account ?? '', symbol: ticket.symbol, exact: '1', from: ticket.date });
     const leg = ticket.legs[index];
     const balance = leg && legBalance(ticket, { ...leg, state, fills }, executions);
     const total = ticket.legs.reduce((s, l) => s + l.reserved, 0);
-    const held = ticketHold(ticket, executions);
-    const paid = ticket.legs.reduce((s, l) => s + legBalance(ticket, l, executions).spent, 0);
+    // G6 C1: posting ≠ linking ≠ reconciling. A fill already in the ledger reads "posted, awaiting link"
+    // (never "awaiting receipt"), and importing it does not release the reservation — only linking does.
+    const claimed = new Set((guide.tickets ?? []).filter((o) => o !== ticket).flatMap((o) => o.legs.flatMap((l) => l.fills)));
+    const stateOf = ticketStatus(ticket, executions, claimed);
+    const held = stateOf.held;
+    const paid = stateOf.paid;
+    const statusText = stateOf.status === 'finished' ? t('finished')
+        : stateOf.status === 'posted_unlinked' ? t('postedUnlinked')
+        : stateOf.status === 'partial' ? t('partial')
+        : stateOf.status === 'invalid' ? t('unknown')
+        : t('openOrder');
+    const nextLeg = ticket.legs.findIndex((l) => l.state === 'open' && !legBalance(ticket, l, executions).filled &&
+        stateOf.candidates.some((e) => eligibleFill(ticket, l, e)));
     const candidates = leg ? executions.filter(e => eligibleFill(ticket, leg, e) && !guide.tickets?.some(other =>
         other.legs.some(l => l !== leg && l.fills.includes(e.id)))) : [];
     const open = (i: number) => {
@@ -45,18 +63,26 @@ function TicketCard({ ticket, guide, refresh }: Props & { ticket: Ticket }) {
     return <article className="finance-card" data-ticket={ticket.date} id={'order-' + ticket.date}>
         <div className="finance-line">
             <h2>{ticket.symbol} · {ticket.date}</h2>
-            <b className={held ? 'text-warn' : 'text-up'}>{t(held ? paid ? 'partial' : 'openOrder' : 'finished')}</b>
+            <b className={held ? 'text-warn' : 'text-up'} data-ticket-status={stateOf.status}>{statusText}</b>
         </div>
         <dl className="finance-kpis">
             <div><dt>{t('pinned')}</dt><dd>{formatCents(total)}</dd></div>
             <div><dt>{t('actual')}</dt><dd>{formatCents(paid)}</dd></div>
             <div><dt>{t('stillHeld')}</dt><dd>{formatCents(held)}</dd></div>
         </dl>
+        {stateOf.candidates.length > 0 && nextLeg >= 0 && (
+            <p className="mt-3">
+                <button type="button" className="btn btn-primary" onClick={() => open(nextLeg)}>
+                    {t('nextLink', { amount: formatCents(stateOf.candidateCents) })}
+                </button>
+            </p>
+        )}
         <div className="my-4 divide-y divide-line">{ticket.legs.map((l, i) => {
             const result = legBalance(ticket, l, executions);
+            const legPosted = l.state === 'open' && !result.filled && stateOf.candidates.some((e) => eligibleFill(ticket, l, e));
             return <div key={i} className="finance-line py-2">
                 <span>{t('leg', { n: i + 1 })} · {l.hundredths === null ? formatCents(l.reserved) : l.hundredths / 100 + ' × ' + formatCents(l.limit)} · {l.duration}</span>
-                <b>{result.invalid ? t('unknown') : result.filled ? t('posted') : t(l.state)}</b>
+                <b>{result.invalid ? t('unknown') : result.filled ? t('posted') : legPosted ? t('postedUnlinked') : t(l.state)}</b>
                 <button className="finance-link" onClick={() => open(i)}>{t('orderCheck')}</button>
             </div>;
         })}</div>
@@ -72,8 +98,10 @@ function TicketCard({ ticket, guide, refresh }: Props & { ticket: Ticket }) {
                         <input type="checkbox" checked={fills.includes(e.id)} onChange={event => {
                             setFills(event.target.checked ? [...fills, e.id] : fills.filter(id => id !== e.id));
                             setChecked(false);
-                        }} />{e.date} · {e.qty} × ${e.price} · {formatCents(e.spent)} · {e.id.slice(-6)}
+                        }} />{e.date} · {e.qty} × ${e.price} · {formatCents(e.spent)} · {e.brokerOrderId ? t('brokerOrder', { id: e.brokerOrderId }) : t('noBrokerOrder') + ' · ' + e.id.slice(-6)}
                     </label>)}
+                    {selectedBrokerOrderIds(fills, executions).length > 1 &&
+                        <p className="text-down" role="alert">{t('crossBrokerOrder', { ids: selectedBrokerOrderIds(fills, executions).join(', ') })}</p>}
                     <FinanceLink href={brokerImportHref(guide.account, guide.source)}>{t('import')}</FinanceLink>
                 </fieldset>
                 <div className="finance-segment">{(['open', 'cancelled', 'expired'] as const).map(s =>

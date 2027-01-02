@@ -3,9 +3,9 @@ import { compareLive, isRegularHours, shouldPollFinnhub, STREAM_SILENCE_MS } fro
 
 describe('live price on the order card', () => {
     it('says whether today\'s price would fill the limit, and by how much it is over', () => {
-        expect(compareLive(5010, 5035)).toEqual({ kind: 'fills', priceCents: 5010, limitCents: 5035 });
-        expect(compareLive(5035, 5035)).toMatchObject({ kind: 'fills' });
-        const above = compareLive(5060, 5035)!;
+        expect(compareLive(50.10, 5035)).toEqual({ kind: 'fills', priceCents: 5010, limitCents: 5035 });
+        expect(compareLive(50.35, 5035)).toMatchObject({ kind: 'fills' });
+        const above = compareLive(50.60, 5035)!;
         expect(above.kind).toBe('above');
         expect(above.kind === 'above' && above.pct).toBeCloseTo(25 / 5035, 10);
         expect(compareLive(0, 5035)).toBeNull();
