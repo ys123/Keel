@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Loader2, Plus, Star, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useTranslations } from 'next-intl';
 import { createWatchlistList, deleteWatchlistList, type WatchlistListSummary } from '@/lib/actions/watchlist-lists.actions';
 import { cn } from '@/lib/utils';

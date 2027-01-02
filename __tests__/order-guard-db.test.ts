@@ -4,6 +4,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 vi.mock('@/database/mongoose', async () => (await import('./helpers/memory-db')).mongooseModuleMock());
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
+vi.mock('@/lib/market/reference', () => ({
+    getReference: async (symbol: string) => ({ symbol, date: '2026-12-11', closeCents: 5000, markup: 0.005,
+        gaps: 500, window: 500, source: 'tiingo', freshness: { stale: false, lastDate: '2026-12-11' },
+        adjustmentUnknown: true }),
+}));
 vi.mock('@/lib/better-auth/auth', () => ({
     requireUserId: async () => 'user-a',
     requireUserIdForRead: async () => 'user-a',
@@ -63,19 +68,19 @@ describe('cycle ledger boundaries and order markers', () => {
             { userId: 'user-a', account: 'schwab', amountCents: 40000, type: 'deposit', effectiveDate: '2026-12-17', sourceRef: 'future' },
         ]);
         await col('ledger_fills').insertMany([
-            fill('2026-12-09', { amountCents: -15005, feesCents: 5 }),
-            fill('2026-12-14', { amountCents: -20217, symbol: 'SCHD' }),
-            fill('2026-12-14', { qty: -1, amountCents: 5300, sourceRef: 'sale' }),
-            fill('2026-12-15', { qty: 1, amountCents: 0, sourceRef: 'transfer' }),
+            fill('2026-12-09', { qty: 3, amountCents: -15005, feesCents: 5 }),
+            fill('2026-12-14', { amountCents: -20000, symbol: 'SCHD' }),
+            fill('2026-12-14', { qty: -1, price: 53, amountCents: 5300, sourceRef: 'sale' }),
+            fill('2026-12-15', { qty: 1, price: 0, amountCents: 0, sourceRef: 'transfer' }),
             fill('2026-12-15', { userId: 'user-b', sourceRef: 'other-user' }),
             fill('2026-12-15', { account: 'ibkr', sourceRef: 'other-portfolio' }),
             fill('2026-12-17', { sourceRef: 'future' }),
         ]);
         const g = await getOrderGuide('QQQI');
-        expect(g.cashCents).toBe(100000 + 1445 - 15005 - 20217 + 5300);
+        expect(g.cashCents).toBe(100000 + 1445 - 15005 - 20000 + 5300);
         expect(g.activity?.buys.sort((a, b) => a.date.localeCompare(b.date))).toEqual([
             { date: '2026-12-09', symbol: 'QQQI', spent: 15005 },
-            { date: '2026-12-14', symbol: 'SCHD', spent: 20217 },
+            { date: '2026-12-14', symbol: 'SCHD', spent: 20000 },
         ]);
         expect(g.filled).toBe(false);
         expect((await getOrderGuide('SCHD')).filled).toBe(true);
@@ -103,17 +108,30 @@ describe('cycle ledger boundaries and order markers', () => {
         await col('ledger_fills').insertOne(fill('2027-02-08'));
         expect(await getOrderGuide('QQQI')).toMatchObject({ buyDate: '2027-02-09', filled: false, placed: false });
         expect(await markOrderPlaced('2027-02-08', 'QQQI')).toEqual({ ok: false });
-        expect(await markOrderPlaced('2027-02-09', 'QQQI')).toEqual({ ok: true });
+        // Same-day marking without a ticket is refused (B-8); with one it records.
+        expect(await markOrderPlaced('2027-02-09', 'QQQI')).toEqual({ ok: false });
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account: 'schwab', type: 'deposit', amountCents: 100000,
+            postedDate: '2027-02-01', effectiveDate: '2027-02-01', action: 'Deposit', description: '', sourceRef: 'dep-d1', source: 'schwab_csv' });
+        const g = await getOrderGuide('QQQI');
+        expect(await markOrderPlaced('2027-02-09', 'QQQI', { account: 'schwab', version: g.version!, carry: 0, ladder: false,
+            ticket: [{ duration: 'Day', hundredths: 100, limit: 5015, reserved: 5015 }], budgetCents: 5015,
+            actionAttested: { source: 'Schwab quote page' } })).toEqual({ ok: true });
     });
 
     it('limits merged principal to the previous budget less actual debits', async () => {
         vi.setSystemTime(new Date('2027-02-09T14:00:00Z'));
         await col('order_settings').insertOne({ userId: 'user-a', settings: { month: { '2027-01': '500' } },
             boundary: { '2027-02-08': { choice: 'merge' } } });
-        await col('ledger_fills').insertOne(fill('2027-01-11', { amountCents: -45005 }));
+        await col('ledger_fills').insertOne(fill('2027-01-11', { qty: 9, amountCents: -45005, feesCents: 5 }));
         const day = '2027-02-09';
-        expect(await markOrderPlaced(day, 'QQQI', { carry: 4996, ladder: false })).toEqual({ ok: false });
-        expect(await markOrderPlaced(day, 'QQQI', { carry: 4995, ladder: false })).toEqual({ ok: true });
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account: 'schwab', type: 'deposit', amountCents: 100000,
+            postedDate: '2027-02-01', effectiveDate: '2027-02-01', action: 'Deposit', description: '', sourceRef: 'dep-merge', source: 'schwab_csv' });
+        const ticket = [{ duration: 'Day' as const, hundredths: 100, limit: 5015, reserved: 5015 }];
+        const mark = async (carry: number) => markOrderPlaced(day, 'QQQI', { account: 'schwab',
+            version: (await getOrderGuide('QQQI')).version!, carry, ladder: false, ticket, budgetCents: 5015,
+            actionAttested: { source: 'Schwab quote page' } });
+        expect(await mark(4996)).toEqual({ ok: false });
+        expect(await mark(4995)).toEqual({ ok: true });
         expect((await getOrderGuide('QQQI')).activity?.placed[0].carry).toBe(4995);
     });
 });
@@ -131,7 +149,7 @@ describe('dividend credits are actual posted ETF cash in this user’s portfolio
             { ...base, sourceRef: 'other-user', userId: 'user-b' },
             { ...base, sourceRef: 'other-portfolio', account: 'ibkr' },
         ]);
-        await col('ledger_fills').insertOne(fill('2026-12-14', { amountCents: -7000, reinvestment: true }));
+        await col('ledger_fills').insertOne(fill('2026-12-14', { qty: 1.4, amountCents: -7000, reinvestment: true }));
         const g = await getOrderGuide('QQQI');
         expect(g).toMatchObject({ reinvestmentMode: 'dca', filled: false, placed: false, importState: { state: 'ok', days: 0 } });
         expect(g.activity?.buys).toEqual([]);
@@ -177,8 +195,8 @@ describe('ETF rollover opening balance', () => {
             flow('other-account', 50000, { account: 'ibkr' }), flow('other-user', 50000, { userId: 'user-b' }),
         ]);
         await col('ledger_fills').insertMany([
-            fill('2026-11-13', { amountCents: -18000 }), fill('2026-11-18', { amountCents: -500, reinvestment: true }),
-            fill('2026-11-19', { qty: -1, amountCents: 5000 }), fill('2026-12-09', { amountCents: -12000 }),
+            fill('2026-11-13', { qty: 3.6, amountCents: -18000 }), fill('2026-11-18', { qty: 0.1, amountCents: -500, reinvestment: true }),
+            fill('2026-11-19', { qty: -1, amountCents: 5000 }), fill('2026-12-09', { qty: 2.4, amountCents: -12000 }),
         ]);
         const guide = await getOrderGuide('QQQI');
         expect(guide).toMatchObject({ rolloverMode: 'all', cashReserveCents: 200, cashCents: 44200,
@@ -200,6 +218,7 @@ describe('order terms remain pinned through reconciliation', () => {
         const unknown = await getOrderGuide('QQQI');
         expect(unknown.cashCents).toBeNull();
         expect(await markOrderPlaced(date, 'QQQI', { account, ticket, version: unknown.version!, carry: 0, ladder: true })).toEqual({ ok: false });
+        await col('order_settings').insertOne({ userId: 'user-a', settings: { month: { '2026-12': '2000' } } });
         await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,
             postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
         const known = await getOrderGuide('QQQI');
@@ -214,7 +233,7 @@ describe('order terms remain pinned through reconciliation', () => {
             postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
         const before = await getOrderGuide('QQQI');
         const terms = [{ ...ticket[0], hundredths: null, reserved: 10000 }];
-        expect(await markOrderPlaced(date, 'QQQI', { account, ticket: terms, version: before.version!, carry: 0, ladder: false })).toEqual({ ok: true });
+        expect(await markOrderPlaced(date, 'QQQI', { account, ticket: terms, version: before.version!, carry: 0, ladder: false, budgetCents: 10000, actionAttested: { source: 'Schwab quote page' } })).toEqual({ ok: true });
         const rows = await col('ledger_fills').insertMany([
             fill(date, { qty: 1.5, feesCents: 10, amountCents: -7510, sourceRef: 'a' }),
             fill(date, { qty: 1, amountCents: -5000, sourceRef: 'b' }),
@@ -240,7 +259,7 @@ describe('order terms remain pinned through reconciliation', () => {
             postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
         const before = await getOrderGuide('QQQI');
         expect(before).toMatchObject({ buyDate: date, next: date, cashCents: 40000 });
-        const initial = { account, ticket, version: before.version!, carry: 0, ladder: true };
+        const initial = { account, ticket, version: before.version!, carry: 0, ladder: true, budgetCents: 15200, actionAttested: { source: 'Schwab quote page' } };
         expect(await markOrderPlaced(date, 'QQQI', { ...initial, version: -1 })).toEqual({ ok: false });
         expect(await markOrderPlaced(date, 'QQQI', { ...initial, account: 'ibkr' })).toEqual({ ok: false });
         expect(await markOrderPlaced(date, 'QQQI', initial)).toEqual({ ok: true });

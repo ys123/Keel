@@ -6,11 +6,12 @@ import { cycleTableTotals } from '@/lib/review/overview';
 import FillQualityTable from '@/components/review/FillQualityTable';
 import type { CycleRow, IdleRow } from '@/lib/review/cycle';
 import { MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE } from '@/lib/order-calc';
+import { fixedText } from '@/lib/ledger/money';
 
-const usd = (x: number | null) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}$${Math.abs(x).toFixed(2)}`);
-const price = (x: number | null) => (x === null ? '—' : x.toFixed(2));
-const cash = (cents: number | null) => (cents === null ? '—' : `$${(cents / 100).toFixed(2)}`);
-const days = (x: number | null) => (x === null ? '—' : x.toFixed(1));
+const usd = (x: number | null) => (x === null ? '—' : `${fixedText(Math.abs(x)) === '0.00' ? '' : x > 0 ? '+' : '−'}$${fixedText(Math.abs(x))}`);
+const price = (x: number | null) => (x === null ? '—' : fixedText(x));
+const cash = (cents: number | null) => (cents === null ? '—' : `$${fixedText(cents / 100)}`);
+const days = (x: number | null) => (x === null ? '—' : fixedText(x, 1));
 
 type Group = { key: string; account: CycleRow['account']; rows: CycleRow[]; idle: IdleRow | null };
 

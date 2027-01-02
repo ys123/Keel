@@ -73,7 +73,7 @@ describe('missed buys (B199)', () => {
     it('no buy that week → one missed buy; next week at 51 with L 50.40 and 10 shares → 600 cents', () => {
         expect(missedCostCents(5100, 5040, 10)).toBe(600);
         const m = missedBuys({ ...base, dates: ['2026-12-08', '2026-12-15'], fills: [fill('a', '2026-12-09', 50.3), fill('b', '2026-12-22', 51)] });
-        expect(m).toEqual([{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done', basis: 'recomputed', reason: null }]);
+        expect(m).toEqual([{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done', settledShares: 10, remainingShares: 0, basis: 'recomputed', reason: null }]);
     });
     it('no later buy yet → pending', () => {
         const m = missedBuys({ ...base, dates: ['2026-12-15'], fills: [fill('a', '2026-12-09', 50.3)] });
@@ -100,7 +100,7 @@ describe('net effect (B200)', () => {
         ];
         const rows = qualityRows(fills, bars, new Map(), () => 'etf');
         expect(rows.map((r) => r.savingsCents)).toEqual([50, 0, 100]);
-        const missed = [{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done' as const, basis: 'recomputed' as const, reason: null }];
+        const missed = [{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done' as const, settledShares: 10, remainingShares: 0, basis: 'recomputed' as const, reason: null }];
         const total = summarizeQuality(rows, missed, 2);
         expect(total).toMatchObject({ filled: 3, planned: 3, filledWindows: 2, missed: 1, pending: 0, savingsCents: 150, savingsFills: 3, missedCents: 600, netCents: -450, counted: 4 });
         expect(total.endedSavingsCents + total.openSavingsCents + total.otherSavingsCents).toBe(total.savingsCents);

@@ -6,11 +6,12 @@ import { FOCUS_MIN_BLOCKS, IDLE_DAYS_LIMIT, MDE_FACTOR, MIN_N, PRECISION_PCT, RE
 import type { ProtocolView } from '@/lib/review/protocol-store';
 import { limitNetPendingReason } from '@/lib/review/overview';
 import type { FillQualityView } from '@/lib/review/store';
+import { fixedText } from '@/lib/ledger/money';
 
-const signed = (x: number | null, d = 3) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}%`);
-const rate = (x: number | null) => (x === null ? '—' : `${(x * 100).toFixed(1)}%`);
-const money = (c: number | null) => (c === null ? '—' : `${c > 0 ? '+' : c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toFixed(2)}`);
-const num = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d));
+const signed = (x: number | null, d = 3) => (x === null ? '—' : `${fixedText(Math.abs(x), d) === (0).toFixed(d) ? '' : x > 0 ? '+' : '−'}${fixedText(Math.abs(x), d)}%`);
+const rate = (x: number | null) => (x === null ? '—' : `${fixedText(x * 100, 1)}%`);
+const money = (c: number | null) => (c === null ? '—' : `${c === 0 ? '' : c > 0 ? '+' : '−'}$${fixedText(Math.abs(c) / 100)}`);
+const num = (x: number | null, d = 1) => (x === null ? '—' : fixedText(x, d));
 
 // /performance → "Review protocol (2027-06-07)" (R49). Read only: the questions, criteria and constants live in
 // lib/review/protocol.ts and nothing on any screen changes them.
@@ -25,6 +26,11 @@ export default async function ProtocolPanel({ view, quality = null }: { view: Pr
                 <div className="flex flex-wrap gap-2" data-protocol-summary>
                     {(['insufficient', 'running', 'met'] as const).map(status => <span key={status} className="pill">{t(`protocolStatus.${status}`)} · {view.questions.filter(q => q.status === status).length}</span>)}
                 </div>
+                {(view.cycleSamples.zeroBuyCycles > 0 || view.cycleSamples.incompleteKeys.length > 0 || view.cycleSamples.excludedCycles > 0) && (
+                    <div className="text-[12px] text-faint" data-protocol-cycle-samples>
+                        {t('protocolCycleSamples', { zero: view.cycleSamples.zeroBuyCycles, incomplete: view.cycleSamples.incompleteKeys.join(', ') || '—', excluded: view.cycleSamples.excludedCycles })}
+                    </div>
+                )}
                 <nav className="flex flex-wrap gap-3 text-brand-ink">
                     <Link href="#cycle-review-panel">{t('cycleTitle')}</Link>
                     <Link href="#annual-review-panel">{t('yearTitle')}</Link>
@@ -51,7 +57,7 @@ export default async function ProtocolPanel({ view, quality = null }: { view: Pr
                                     <b>{i + 1}. {t(`protocolQ.${q.id}`)}</b>
                                     <details className="mt-1 text-[12px] text-faint"><summary className="cursor-pointer">{t('criterionDetails')}</summary>{t(`protocolCriterion.${q.id}`, params)}</details>
                                     {(q.id === 'timing' || q.id === 'splitVsLump') && q.sample.sd !== null && q.projectedMde !== null && (
-                                        <div className="text-[12px] text-faint">{t('protocolProjection', { date: view.reviewDate, n: q.projectedN, mde: q.projectedMde.toFixed(2) })}</div>
+                                        <div className="text-[12px] text-faint">{t('protocolProjection', { date: view.reviewDate, n: q.projectedN, mde: fixedText(q.projectedMde) })}</div>
                                     )}
                                     {q.id === 'focus' && q.status === 'met' && (
                                         <div className="text-[12px] text-faint">{t('protocolFocusCompare', {
@@ -66,7 +72,7 @@ export default async function ProtocolPanel({ view, quality = null }: { view: Pr
                                         <td className="px-3.5 py-2.5 text-end" data-label="n">{q.sample.n}</td>
                                         <td className="px-3.5 py-2.5 text-end" data-label={t('protocolEstimate')}>{signed(q.sample.enough ? q.sample.mean : null)}</td>
                                         <td className="px-3.5 py-2.5 text-end" data-label={t('protocolInterval')}>{q.sample.enough ? `[${signed(q.sample.lo)}, ${signed(q.sample.hi)}]` : '—'}</td>
-                                        <td className="px-3.5 py-2.5 text-end" data-label="MDE">{q.sample.mde === null ? '—' : `${q.sample.mde.toFixed(3)}%`}</td>
+                                        <td className="px-3.5 py-2.5 text-end" data-label="MDE">{q.sample.mde === null ? '—' : `${fixedText(q.sample.mde, 3)}%`}</td>
                                     </>
                                 ) : q.id === 'focus' ? (
                                     <>
@@ -81,7 +87,7 @@ export default async function ProtocolPanel({ view, quality = null }: { view: Pr
                                 ) : q.id === 'idle' ? (
                                     <>
                                         <td className="px-3.5 py-2.5 text-end" data-stack-hide>—</td>
-                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{q.waitDays === null ? t('protocolIdlePending') : t('protocolIdle', { days: q.waitDays.toFixed(1) })}</td>
+                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{q.waitDays === null ? t('protocolIdlePending') : t('protocolIdle', { days: fixedText(q.waitDays, 1) })}</td>
                                     </>
                                 ) : q.id === 'limitNet' ? (
                                     <>

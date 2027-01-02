@@ -36,8 +36,8 @@ describe('protocol constants (B159)', () => {
         expect(REGRET_MAX).toBe(2);
         expect(FOCUS_MIN_BLOCKS).toBe(3);
         expect(PROTOCOL.questions.map((q) => [q.id, q.criterion])).toEqual([
-            ['timing', '95% interval contains 0'],
-            ['splitVsLump', 'interval entirely below 0 and off-plan fills = 0 and mean regret <= 2'],
+            ['timing', '95% interval inside +/-0.1pp (minimum economic difference)'],
+            ['splitVsLump', 'interval entirely below -0.1pp (minimum economic difference) and off-plan fills = 0 and mean regret <= 2'],
             ['focus', '>= 3 finished blocks in each state'],
             ['withholding', 'gap > 2 percentage points'],
             ['idle', '> 7 days'],

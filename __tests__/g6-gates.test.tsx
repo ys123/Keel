@@ -54,12 +54,14 @@ describe('G6 B4/B5 execution gates (behaviour tightening)', () => {
     });
 
     it('the card shows the gate beside the order with import/manual paths, and the action check beside copy', () => {
-        const src = readFileSync('components/calculator/Calculator.tsx', 'utf8');
+        // Gate panel extracted to OrderGatePanel; true rendering is covered in fix2-c-presentation.test.tsx.
+        const src = readFileSync('components/calculator/OrderGatePanel.tsx', 'utf8');
         expect(src).toContain('data-guard="cash_unknown"');
         expect(src).toContain('data-guard="action_unknown"');
         expect(src).toContain('entryHref');
         // the unknown-action note no longer lives only under the parameter label far below the copy buttons
-        expect(src).not.toContain("{fetched?.adjustmentUnknown && <small>{t('actionUnknown')}</small>}");
+        expect(readFileSync('components/calculator/Calculator.tsx', 'utf8'))
+            .not.toContain("{fetched?.adjustmentUnknown && <small>{t('actionUnknown')}</small>}");
     });
 });
 

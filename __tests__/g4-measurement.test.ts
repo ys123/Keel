@@ -122,8 +122,8 @@ describe('C-10 a preview never occupies the formal shadow record', () => {
 });
 
 describe('C-13 question 6 caliber is one versioned definition everywhere', () => {
-    it('cumulative net below zero over at least 3 cycles, protocol v3, guide agrees', () => {
-        expect(PROTOCOL_VERSION).toBe(3);
+    it('cumulative net below zero over at least 3 cycles, protocol v4, guide agrees', () => {
+        expect(PROTOCOL_VERSION).toBe(4);
         const q6 = PROTOCOL.questions.find((q) => q.id === 'limitNet')!;
         expect(q6.criterion).toContain('net < 0 over >= 3 cycles');
         const guide = readFileSync(new URL('../docs/USER_GUIDE.md', import.meta.url), 'utf8');

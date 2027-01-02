@@ -4,7 +4,8 @@ import zh from '@/messages/zh.json';
 import en from '@/messages/en.json';
 
 // Merge glue: G2 priorOrderFilled / contradictoryFill display + C-18/B1 broker-named import copy.
-const calc = readFileSync('components/calculator/Calculator.tsx', 'utf8');
+const calc = readFileSync('components/calculator/Calculator.tsx', 'utf8')
+    + readFileSync('components/calculator/OrderGatePanel.tsx', 'utf8');
 
 describe('prior order filled this week pauses this week\'s plan', () => {
     it('copy says so in both locales, distinct from this week\'s own fill', () => {

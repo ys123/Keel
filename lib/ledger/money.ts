@@ -84,5 +84,34 @@ export function removedBasis(costCents: number, sold: number, held: number): num
     return Number((BigInt(costCents) * BigInt(units) + denominator / BigInt(2)) / denominator);
 }
 
+/** Round half away from zero (Math.round sends -12.5 to -12; money here rounds it to -13). */
+export const roundHalfAway = (x: number): number => Math.sign(x) * Math.round(Math.abs(x) + 1e-9) || 0;
+
+/**
+ * (a − b) × qty in cents, exact decimal and unrounded (fractional cents kept): the fill-quality savings
+ * scope sums these and rounds once. Float subtraction/multiplication would move half-cent ties.
+ */
+export function differenceProductCents(a: number, b: number, qty: number): number {
+    if (![a, b, qty].every(Number.isFinite)) return NaN;
+    const [qa, qae] = decimalParts(qty);
+    const terms: [bigint, number][] = [];
+    for (const [value, sign] of [[a, 1], [b, -1]] as const) {
+        const [p, pe] = decimalParts(value);
+        terms.push([BigInt(Math.sign(qty) * Math.sign(value) * sign) * qa * p, qae + pe + 2]);
+    }
+    const minPower = Math.min(...terms.map(([, power]) => power));
+    const sum = terms.reduce((total, [term, power]) =>
+        total + term * BigInt('1' + '0'.repeat(power - minPower)), BigInt(0));
+    return minPower >= 0
+        ? Number(sum * BigInt('1' + '0'.repeat(minPower)))
+        : Number(sum) / 10 ** -minPower;
+}
+
+/** toFixed without negative zero: -0.001 at 2 digits reads "0.00", never "-0.00" (L2-F5). */
+export const fixedText = (x: number, digits = 2): string => {
+    const s = x.toFixed(digits);
+    return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s;
+};
+
 export const formatCents = (cents: number) =>
     `${cents < 0 ? '-' : ''}$${(Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

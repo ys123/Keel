@@ -5,9 +5,11 @@ import { weekKey } from '@/lib/chart/series';
 import type { StatusLine } from '@/lib/overview/status';
 import StatusBar from '@/components/StatusBar';
 
-export default function NextStep({ cycle, today, status, etf, stocks, placed, completed, recorded = 0, symbols = [], planKnown = true, needsReview = false }: {
+export default function NextStep({ cycle, today, status, etf, stocks, placed, completed, recorded = 0, symbols = [], planKnown = true, needsReview = false, notStarted = false }: {
     cycle: Cycle | null; today: string; status: StatusLine[]; etf: number; stocks: number;
     placed: boolean; filled: boolean; completed: string[]; recorded?: number; symbols?: string[]; planKnown?: boolean; needsReview?: boolean;
+    /** Empty ledger: the current cycle began before the account did, so its slot index is not progress (L2-F1). */
+    notStarted?: boolean;
 }) {
     const t = useTranslations('Dashboard');
     const locale = useLocale();
@@ -25,12 +27,14 @@ export default function NextStep({ cycle, today, status, etf, stocks, placed, co
         </div>
         {cycle ? <>
             <div className="order-1 min-[900px]:order-none">
-                <p className="mb-1 text-[13px] text-faint">{t('nextPlan')} · {t('nextBuyIn', { index: cycle.dates.indexOf(cycle.next) + 1, count: cycle.dates.length, month: cycle.key })}</p>
+                <p className="mb-1 text-[13px] text-faint">{t('nextPlan')} · {notStarted && completed.length === 0
+                    ? t('nextPlanNotStarted', { month: cycle.key })
+                    : t('nextBuyIn', { index: cycle.dates.indexOf(cycle.next) + 1, count: cycle.dates.length, month: cycle.key })}</p>
                 <time className="num text-2xl font-bold" dateTime={cycle.next}>{cycle.next === today ? t('today') : date(cycle.next)}</time>
                 <p className="mt-1 text-sm">{planKnown ? t('counts', { etf, stocks }) + (placed ? ' · ' + t('placed') : '') : t('planUnknown')}</p>
             </div>
             <div className="order-3 min-[900px]:order-none">
-                <p className="mb-1.5 text-[12px] text-faint">{t('recordedDates')}</p>
+                <p className="mb-1.5 text-[12px] text-faint">{t(completed.length ? 'recordedDates' : 'recordedDatesNone')}</p>
                 <div className="flex flex-wrap gap-1.5">{cycle.dates.map(d => {
                     const done = completed.includes(d);
                     return <time key={d} dateTime={d} title={date(d)} className={`num grow rounded-md border px-1 py-1.5 text-center text-xs ${done ? 'border-transparent bg-up-soft text-up' : d === cycle.next ? 'border-brand' : 'border-line text-faint'}`}>

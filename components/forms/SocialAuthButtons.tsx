@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState } from "react";
 import { Github } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { signInWithSocial } from "@/lib/actions/auth.actions";

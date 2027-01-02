@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Input } from '@/components/ui/input';
 import { X } from 'lucide-react';
 import { nowInNewYork } from '@/lib/nyse-calendar';
@@ -40,6 +40,8 @@ export default function StatementForm({ symbols, account, drafts }: { symbols: s
                 qtyRefs.current[missingQty]?.focus();
                 return;
             }
+            // No filled row at all is not a cash-only statement until the box is ticked (L6-10).
+            if (!rows.some(r => r.symbol.trim())) return void toast.error(t('errors.cashOnlyRequired'));
             const missingSymbol = rows.findIndex(r => !r.symbol.trim() && r.qty.trim());
             if (missingSymbol >= 0) {
                 toast.error(t('errors.symbolRequired'));

@@ -7,11 +7,14 @@ import { contradictoryFill } from './derive';
 import { reconcileAt } from '@/lib/ledger/reconcile-history';
 import { WITHHOLDING_PATTERN } from '@/lib/ledger/value';
 import type { OpeningCash } from '@/lib/ledger/rollover';
+import { IMPORT_STALE_DAYS } from '@/lib/order-guard';
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 // One aggregation per collection, scoped exactly like the account balance. Only
 // totals cross the server boundary. Never feed a rollover back into the ledger.
 export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabase>>, userId: string, account: string,
-    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean; contradictoryFill?: boolean }> {
+    today: string, cycle?: { start: string; month: string }): Promise<{ cash: number | null; opening?: OpeningCash; unreconciled?: boolean; contradictoryFill?: boolean; cashEvidence?: 'manual' | 'manual_stale' }> {
     const version = await ledgerVersion(db, userId, account);
     type Totals = { total: number; opening: number; principal: number; income: number };
     const match = { $match: { userId, account, effectiveDate: { $lte: today } } };
@@ -79,32 +82,74 @@ export async function accountCash(db: Awaited<ReturnType<typeof connectToDatabas
         ], { asOf: statement.asOf, cashCents: statement.cashCents, source: statement.source,
             positionsComplete: statement.positionsComplete, ...settlement,
             positions: Object.fromEntries(statement.positions.map(p => [p.symbol, p.qty])) });
-        if (!check.ok || check.cash.diff !== 0) return { cash: null, unreconciled: true };
+        if (!check.ok || check.cash.diff !== 0) {
+            // L6-S4: never hand back a pause conclusion read across a concurrent ledger write.
+            await checkLedgerVersion(db, userId, account, version);
+            return { cash: null, unreconciled: true };
+        }
     }
-    // C-02: a Schwab fill after the latest statement whose qty × price
-    // contradicts its net amount leaves two candidate balances (the net
-    // debit vs qty × price) and nothing can say which field is wrong.
-    // Pause ordering on it; never overwrite the net with qty × price.
-    // Re-uploading an older statement does not cover it. A statement dated
-    // on/after the fill that reconciles as booked (above) releases it.
-    // Fills the statement already covers, and accounts with no statement
-    // baseline, keep the old warning-only behaviour. IBKR Flex is excluded:
-    // its net cash can carry taxes beyond qty × price.
-    if (statement) {
-        const unchecked = await fillModel(db).find({ userId, account, source: 'schwab_csv',
-            effectiveDate: { $gt: statement.asOf, $lte: today } },
-            { qty: 1, price: 1, feesCents: 1, amountCents: 1, _id: 0 }).lean();
-        if (unchecked.some(f => contradictoryFill(f))) return { cash: null, unreconciled: true, contradictoryFill: true };
+    // C-02 / B-1: a fill whose qty × price contradicts its net amount leaves
+    // two candidate balances (the net debit vs qty × price) and nothing can
+    // say which field is wrong. Pause ordering on it, whatever its source
+    // and whether or not a statement baseline exists yet: no covering
+    // statement is exactly the unconfirmed case the manual pauses on.
+    // Never overwrite the net with qty × price. The release paths are a
+    // statement dated on/after the fill that reconciles cash and shares as
+    // booked (checked above, so fills it covers are not re-examined here),
+    // or correcting/deleting the record itself. Re-uploading an older
+    // statement does not cover it. An IBKR net may carry a stored trade tax
+    // (and legacy rows none), so contradictoryFill counts taxesCents and
+    // gives that source the importer's tolerance band. Transfer fills
+    // (basis price, zero cash) are not trades and never contradict.
+    // L6-S6: existence is all that matters — stream and stop at the first contradiction
+    // instead of loading every unchecked fill into memory on each guide read.
+    const cursor = fillModel(db).find({ userId, account,
+        effectiveDate: { ...(statement ? { $gt: statement.asOf } : {}), $lte: today } },
+        { qty: 1, price: 1, feesCents: 1, taxesCents: 1, amountCents: 1, source: 1, action: 1, sourceRef: 1, _id: 0 }).lean().cursor();
+    let contradictory = false;
+    for await (const f of cursor) if (contradictoryFill(f, f.source)) { contradictory = true; break; }
+    if (contradictory) {
+        // L6-S4: never hand back a pause conclusion read across a concurrent ledger write.
+        await checkLedgerVersion(db, userId, account, version);
+        return { cash: null, unreconciled: true, contradictoryFill: true };
     }
+    // B-10 / N6: manual bookkeeping is cash evidence only with a reconciled
+    // statement covering it. A hand-typed credit (deposit, distribution,
+    // sell) inflates spendable cash, so one broker row elsewhere in the
+    // ledger does not exempt it, and a credit typed after the statement is
+    // unreconciled however fresh the statement is. Manual debits only lower
+    // cash and never pause on their own. A manual-only ledger additionally
+    // needs that statement fresh (the same 35 days as a broker import);
+    // broker-imported rows (and legacy rows with no source) remain evidence
+    // on their own, with import freshness judged by the card guard. The
+    // statement above has already reconciled, or this function returned
+    // unreconciled.
+    const uncoveredManual = { userId, account, source: 'manual' as const, amountCents: { $gt: 0 },
+        effectiveDate: { $lte: today, ...(statement ? { $gt: statement.asOf } : {}) },
+        $or: [{ postedDate: { $lte: today } }, { postedDate: { $exists: false } }] };
+    const [brokerRows, manualCredit] = (fills || flows || statement) ? await Promise.all([
+        Promise.all([
+            fillModel(db).exists({ userId, account, effectiveDate: { $lte: today }, source: { $ne: 'manual' } }),
+            cashFlowModel(db).exists({ userId, account, effectiveDate: { $lte: today }, source: { $ne: 'manual' } }),
+        ]).then(([a, b]) => !!(a || b || statement?.source === 'ibkr_flex')),
+        Promise.all([fillModel(db).exists(uncoveredManual), cashFlowModel(db).exists(uncoveredManual)])
+            .then(([a, b]) => !!(a || b)),
+    ]) : [false, false];
+    const manualOnly = !brokerRows && !!(fills || flows || statement);
+    const statementAge = statement ? daysBetween(statement.asOf, today) : null;
+    const cashEvidence = manualCredit ? 'manual' as const
+        : manualOnly
+            ? (statementAge === null ? 'manual' as const : statementAge > IMPORT_STALE_DAYS ? 'manual_stale' as const : undefined)
+            : undefined;
     await checkLedgerVersion(db, userId, account, version);
     const sum = (k: keyof Totals) => (flows?.[k] ?? 0) + (fills?.[k] ?? 0);
     // A matched zero statement is evidence of zero cash, even before the first ledger entry.
-    const cash = fills || flows || statement ? sum('total') : null;
+    const cash = cashEvidence ? null : fills || flows || statement ? sum('total') : null;
     if (cash !== null && !Number.isSafeInteger(cash)) throw new Error('Invalid cash balance');
-    if (!cycle) return { cash };
+    if (!cycle) return { cash, ...(cashEvidence && { cashEvidence }) };
     const balance = Math.max(0, sum('opening'));
     const principal = Math.min(balance, Math.max(0, sum('principal')));
     const dividends = Math.min(balance - principal, Math.max(0, sum('income')));
     if (![balance, principal, dividends].every(Number.isSafeInteger)) throw new Error('Invalid opening balance');
-    return { cash, opening: { start: cycle.start, principal, dividends, other: balance - principal - dividends } };
+    return { cash, ...(cashEvidence && { cashEvidence }), opening: { start: cycle.start, principal, dividends, other: balance - principal - dividends } };
 }

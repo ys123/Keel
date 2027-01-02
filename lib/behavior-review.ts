@@ -4,7 +4,7 @@ import { connectToDatabase } from '@/database/mongoose';
 import { behaviorEventModel } from '@/database/models/behavior-event.model';
 import { fillModel } from '@/database/models/ledger.model';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
-import { blocksOf, classifyPlanFill, planBuyDates, summarize, trialStart, type Block, type BlockEvent, type FocusToggle } from '@/lib/behavior';
+import { blocksOf, classifyPlanFill, linkedQtyByFill, planBuyDates, summarize, trialStart, type Block, type BlockEvent, type FocusToggle } from '@/lib/behavior';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { basketAt } from '@/lib/policy';
@@ -21,7 +21,17 @@ export const MAX_NOTES_SHOWN = 50;
 const closeOf = (date: string) => Date.parse(`${date}T21:00:00Z`);
 
 /** Brings off_plan_fill events up to date with the ledger (the review page, and /market's recovery rule, R30). */
-export async function syncOffPlanFills(userId: string): Promise<void> {
+// L6-S4: the delete-then-upsert below is not atomic; two concurrent syncs for one user (review page
+// open twice) could interleave and resurrect a deleted unknown/off event. Serialize per user in
+// this process (the deployment is a single instance); a later sync self-heals any cross-process race.
+const syncChains = new Map<string, Promise<void>>();
+export function syncOffPlanFills(userId: string): Promise<void> {
+    const run = (syncChains.get(userId) ?? Promise.resolve()).then(() => syncOffPlanFillsOnce(userId));
+    syncChains.set(userId, run.catch(() => undefined));
+    return run;
+}
+
+async function syncOffPlanFillsOnce(userId: string): Promise<void> {
     const db = await connectToDatabase();
     const Events = behaviorEventModel(db);
 
@@ -33,23 +43,8 @@ export async function syncOffPlanFills(userId: string): Promise<void> {
     // C-14: the order-link credential — planned quantity per fill from the recorded order tickets
     // (order_placed events carry the ticket legs with their linked fill ids and hundredths).
     const placed = await Events.find({ userId, type: 'order_placed' }, { data: 1 }).lean();
-    // Per fill, the planned quantity still unclaimed by earlier fills of the same leg, so split fills share
-    // the leg's quantity and a same-day excess beyond it classifies off plan instead of hiding in the split.
-    const linkedQty = new Map<string, number>();
-    const fillById = new Map(fills.map((f) => [String(f._id), f]));
-    for (const e of placed) {
-        const ticket = (e.data as { ticket?: { legs?: { hundredths?: number | null; fills?: string[] }[] } } | undefined)?.ticket;
-        for (const leg of ticket?.legs ?? []) {
-            if (typeof leg.hundredths !== 'number') continue;
-            let remaining = leg.hundredths / 100;
-            const ids = [...(leg.fills ?? [])].sort((a, b) =>
-                (fillById.get(a)?.effectiveDate ?? '').localeCompare(fillById.get(b)?.effectiveDate ?? '') || a.localeCompare(b));
-            for (const fillId of ids) {
-                linkedQty.set(fillId, (linkedQty.get(fillId) ?? 0) + remaining);
-                remaining -= fillById.get(fillId)?.qty ?? 0;
-            }
-        }
-    }
+    // B-5: data.ticket is the leg array as stored; amount legs plan reserved/limit shares.
+    const linkedQty = linkedQtyByFill(placed, fills.map((f) => ({ id: String(f._id), date: f.effectiveDate, qty: f.qty })));
     // The basket of the version in force at that day's close
     const classified = fills.map((f) => ({
         fill: f,

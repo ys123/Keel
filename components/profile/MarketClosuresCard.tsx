@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { saveMarketClosures } from '@/lib/actions/market-closures.actions';
 
 // R66: extra closed days (a temporary NYSE closure), moved here from the order card. Holidays follow NYSE's rules

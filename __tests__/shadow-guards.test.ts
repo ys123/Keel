@@ -11,6 +11,8 @@ vi.mock('@/lib/better-auth/auth', () => ({ requireUserIdForRead: async () => 'te
 vi.mock('@/lib/plan-schedule', () => ({ readPlanSchedule: async () => ({ funding: [], closed: new Set() }) }));
 const feed = vi.hoisted(() => ({ bars: [] as { date: string; open: number; low: number; close: number }[] }));
 vi.mock('@/lib/market/daily-bars', () => ({ getDailyBarsResult: async () => ({ bars: feed.bars }) }));
+// L3-7: the buy-date adjustment is verified (no corporate action) unless a test says otherwise
+vi.mock('@/lib/market/reference', () => ({ orderAdjustment: async () => ({ day: '2026-12-09', split: 1, dividend: 0 }) }));
 const date = (d: string) => vi.setSystemTime(new Date(d));
 const rows = () => mongoose.connection.db!.collection('shadow_predictions').find({}, { projection: { _id: 0, buyDate: 1, predictedLimit: 1, ruleFillPrice: 1, shadowFillPrice: 1 } }).sort({ buyDate: 1 }).toArray();
 const bar = (d: number, open: number, low = open, close = open) => ({ date: '2026-12-' + String(d).padStart(2, '0'), open, low, close });
@@ -82,9 +84,12 @@ it('a stale settled week is not an actionable suggestion when the provider is of
     date('2027-09-01T10:00:00Z');
     feed.bars = [];
     const g = await getShadowProgress();
-    // C-09: stored ideal-model weeks alone can no longer pass the gate, stale or not
+    // C-09/B-6: stored ideal-model weeks alone can no longer pass the gate, stale or not; with no bars
+    // or budget evidence they are excluded from the executable gate and counted
     expect(g[0].passed).toBe(false);
-    expect(g[0].basis).toBe('ideal');
+    expect(g[0].basis).toBe('executable');
+    expect(g[0].weeks).toBe(0);
+    expect(g[0].executableExcludedWeeks).toBe(26);
     expect(g[0].suggestion).toBeNull();
 });
 

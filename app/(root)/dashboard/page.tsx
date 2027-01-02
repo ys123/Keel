@@ -111,7 +111,7 @@ export default async function Dashboard() {
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4" data-overview>
             <div className="grid gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_330px]">
                 <NextStep cycle={cycle} today={today} status={status} etf={etf} stocks={cards.filter(c => c.status.kind === 'order' && c.funding?.blocked === null).length}
-                    completed={completed} placed={guide.placed} filled={guide.filled} recorded={weekly.length} symbols={[...new Set(weekly.map(e => e.symbol))]} needsReview={weekly.length > 0 && (guide.placed || !guide.filled || guide.buyDate !== cycle?.next)} planKnown={!!cycle && guide.buyDate === cycle.next && !guide.failed && !guide.noPortfolio} />
+                    completed={completed} placed={guide.placed} filled={guide.filled} recorded={weekly.length} symbols={[...new Set(weekly.map(e => e.symbol))]} needsReview={weekly.length > 0 && (guide.placed || !guide.filled || guide.buyDate !== cycle?.next)} planKnown={!!cycle && guide.buyDate === cycle.next && !guide.failed && !guide.noPortfolio} notStarted={ledgers.every((v) => v.entries.length === 0)} />
                 <Account totals={totals} names={perAccount.map(a => a.name)} points={points} asOf={Object.entries(bars).filter(([sym]) => values.has(sym)).map(([, rows]) => rows.at(-1)?.date).filter((d): d is string => !!d).sort()[0] ?? null} />
             </div>
             {values.size || hidden ? (

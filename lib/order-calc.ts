@@ -134,7 +134,13 @@ export type SessionAdjustment = { day: string; split: number; dividend: number }
  * 48.51 reference, but binary subtraction lands just below the half cent
  * and loses a cent of limit (C-23). A non-terminating split (e.g. 3-for-1)
  * is rounded half-up at 12 decimal places, far below a cent; it can never
- * sit exactly on a half-cent boundary, which always terminates. */
+ * sit exactly on a half-cent boundary, which always terminates.
+ * L6-S3: the returned Number is still a binary approximation of that exact
+ * decimal (48.505 has no exact double). Convert to cents only through
+ * productCents(1, price), which re-reads the decimal text; Math.round(price
+ * * 100) or floor(price * (1 + mk) * 100) reintroduces the lost cent. Every
+ * current caller does this (reference, stock-store, shadow, fill-quality);
+ * gapsFromBars only takes a ratio, where the approximation is ~1e-16. */
 export function sessionReference(close: number, split = 1, dividend = 0): number {
     if (![close, split, dividend].every(Number.isFinite) || close <= 0 || split <= 0 || dividend < 0) return 0;
     if (split === 1 && dividend === 0) return close; // most bars: gapsFromBars calls this per bar

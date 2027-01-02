@@ -3,7 +3,7 @@
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations, useTimeZone } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { proposeStockPlan, saveReasonCard, type StockPanel } from '@/lib/actions/stock-plan.actions';
 import { DEFAULT_CHECKLIST_KEYS, DEFAULT_TOTAL_BUYS, MAX_TOTAL_BUYS, MIN_TOTAL_BUYS, mentionsPrice, weekStart } from '@/lib/stock-plan';
 import { nowInNewYork } from '@/lib/nyse-calendar';

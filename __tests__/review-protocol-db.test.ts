@@ -22,11 +22,12 @@ describe('protocol snapshots (B163)', () => {
         expect((await syncProtocolSnapshot('user-a', v1Constants)).map((v) => v.version)).toEqual([1]);
 
         const both = await syncProtocolSnapshot('user-a', PROTOCOL, new Date('2026-12-14T12:00:00Z'));
-        expect(both.map((v) => [v.version, v.at.slice(0, 10), v.changed])).toEqual([[1, '2026-12-10', []], [2, '2026-12-14', ['markupWindow', 'version']]]);
+        // L6-08: the snapshot takes the protocol's own version number, even when versions were skipped
+        expect(both.map((v) => [v.version, v.at.slice(0, 10), v.changed])).toEqual([[1, '2026-12-10', []], [PROTOCOL_VERSION, '2026-12-14', ['markupWindow', 'version']]]);
         expect(both[1].constants.markupWindow).toMatchObject({ before: 60, since: '2026-12-14' });
-        // a later change counts on
+        // a later change without a version bump counts on from the last snapshot
         const later = await syncProtocolSnapshot('user-a', { ...PROTOCOL, idleDaysLimit: 10 }, new Date('2027-01-05T12:00:00Z'));
-        expect(later.map((v) => [v.version, v.changed])).toEqual([[1, []], [2, ['markupWindow', 'version']], [3, ['idleDaysLimit']]]);
+        expect(later.map((v) => [v.version, v.changed])).toEqual([[1, []], [PROTOCOL_VERSION, ['markupWindow', 'version']], [PROTOCOL_VERSION + 1, ['idleDaysLimit']]]);
         // a user with no snapshot yet starts at the protocol's own version
         expect((await syncProtocolSnapshot('user-b', PROTOCOL)).map((v) => v.version)).toEqual([PROTOCOL_VERSION]);
     });

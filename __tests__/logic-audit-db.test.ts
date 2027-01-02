@@ -107,7 +107,7 @@ it.each(['1,23', '--10.00', '(-10)'])('D6 ambiguous manual input %s cannot chang
     expect(r.ok).toBe(false);
 });
 it.each(['2025-02-30', '2099-10-01'])('D7 statement date %s cannot become current', async (asOf) => {
-    const r = await saveStatement({ account: 'schwab', asOf, cash: '5.00', positions: [] });
+    const r = await saveStatement({ account: 'schwab', asOf, cash: '5.00', positions: [], cashOnly: true });
     expect(r.ok).toBe(false);
 });
 it('D7 duplicate statement ticker cannot silently overwrite shares', async () => {

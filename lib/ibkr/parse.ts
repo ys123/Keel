@@ -239,6 +239,11 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         // report additional charges, so preserve the supplied cash and flag it.
         const taxes = t.taxes?.trim() ? num(t.taxes) : 0;
         const comparable = [t.ibCommissionCurrency, t.taxesCurrency, t.taxCurrency].every(c => !c || c === 'USD');
+        // Store a comparable USD tax on the fill (B-1): the contradiction scan
+        // rechecks qty x price against the net later, and a tax larger than
+        // the tolerance band must not read as a contradiction there. A
+        // non-USD tax is not stored; the warning below already flags it.
+        const taxesCents = comparable && Number.isFinite(taxes) ? Math.abs(cents(taxes)) : 0;
         if (Number.isFinite(netCash) && comparable && Number.isFinite(taxes)) {
             const expected = -productCents(signed, price) - feesCents - Math.abs(cents(taxes));
             const gap = Math.abs(amountCents - expected);
@@ -254,7 +259,7 @@ export function parseFlexXml(xml: string, rules: IbkrRules = {}): FlexParse {
         rows.push({
             kind: 'fill', account: 'ibkr', postedDate: flexDate(t.settleDateTarget) || date, effectiveDate: date,
             ...(executionTime && { executionTime }),
-            symbol: String(t.symbol ?? '').trim().toUpperCase(), qty: signed, price, feesCents,
+            symbol: String(t.symbol ?? '').trim().toUpperCase(), qty: signed, price, feesCents, ...(taxesCents ? { taxesCents } : {}),
             amountCents,
             ...(t.ibOrderID?.trim() && t.ibOrderID !== '0' ? { brokerOrderId: t.ibOrderID } : {}),
             action: signed > 0 ? 'BUY' : 'SELL', description: t.description ?? '',

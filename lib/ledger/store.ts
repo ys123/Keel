@@ -191,6 +191,7 @@ async function writeBatch(userId: string, input: ImportInput) {
     const tags: string[] = [];
     const times = new Map<string, string>();
     const transferPrices = new Map<string, number>();
+    const tradeTaxes = new Map<string, number>();
     const delayed = new Map<string, { fill: boolean; from: string; to: string }>();
     for (const row of input.rows) {
         const prior = oldFills.get(row.sourceRef) ?? oldFlows.get(row.sourceRef);
@@ -229,6 +230,13 @@ async function writeBatch(userId: string, input: ImportInput) {
                 continue;
             }
             if (economicKey(prior, upgrade) !== economicKey(row)) throw new FlexConflict(row.sourceRef);
+            // B-1: a legacy taxed trade stored no tax; the same export now
+            // carries it. The parser already validated net = qty x price +
+            // fees + tax within its band, and every economic field matches,
+            // so recording the tax only explains the booked net.
+            if (row.kind === 'fill' && 'qty' in prior && row.taxesCents && prior.taxesCents !== row.taxesCents) {
+                tradeTaxes.set(row.sourceRef, row.taxesCents);
+            }
         }
         if (row.kind === 'fill' && row.reinvestment) {
             if (oldFlows.has(row.sourceRef)) throw new ReinvestmentImportConflict();
@@ -313,6 +321,10 @@ async function writeBatch(userId: string, input: ImportInput) {
         for (const [sourceRef, executionTime] of times) {
             const result = await Fill.updateOne({ userId, account: input.account, sourceRef,
                 $or: [{ executionTime: { $exists: false } }, { executionTime }] }, { $set: { executionTime } });
+            if (!result.matchedCount) throw new FlexConflict(sourceRef);
+        }
+        for (const [sourceRef, taxesCents] of tradeTaxes) {
+            const result = await Fill.updateOne({ userId, account: input.account, sourceRef }, { $set: { taxesCents } });
             if (!result.matchedCount) throw new FlexConflict(sourceRef);
         }
         for (const [sourceRef, price] of transferPrices) {

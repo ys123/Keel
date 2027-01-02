@@ -40,7 +40,7 @@ export function overviewStatus(input: StatusInput): StatusLine[] {
     }
     if (input.ibkr && !input.ibkr.connected) {
         if (input.ibkrNeeded) out.push({ key: 'brokerNotConnected', href: broker });
-    } else if (input.ibkr?.token && input.ibkr.token.state !== 'ok') {
+    } else if (input.ibkrNeeded && input.ibkr?.token && input.ibkr.token.state !== 'ok') {
         out.push(input.ibkr.token.state === 'expired'
             ? { key: 'tokenExpired', href: broker }
             : { key: 'tokenExpiring', href: broker, days: input.ibkr.token.daysLeft });

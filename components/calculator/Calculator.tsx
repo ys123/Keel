@@ -8,7 +8,7 @@ import { buyWeekEnd } from '@/lib/calendar/month';
 import InfoTip, { TipText } from '@/components/ui/info-tip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTimeZone, useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import { RefreshCw } from 'lucide-react';
 import type { AllocationView } from '@/lib/market/allocation';
@@ -19,10 +19,10 @@ import { compareLive, freshOrderQuote, FINNHUB_POLL_MS, isRegularHours, shouldPo
 import type { Reference } from '@/lib/market/reference';
 import type { BaseRates } from '@/lib/base-rates';
 import type { ExposureView } from '@/lib/market/exposure';
-import { capOf, ladderFor, legPercent, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
+import { capOf, ladderFor, orderFor, orderLine, DEFAULT_MARKUP, MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE, type Order, type OrderFail, type LegInfo } from '@/lib/order-calc';
 import { currentCycle, dayOfWeek, fundingDayFor, holidayOn, isTradingDay, nowInNewYork, ymd, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
-import { orderBudget } from '@/lib/order-budget';
-import { brokerImportHref, entryHref } from '@/lib/profile-tabs';
+import { orderBudget, slotDisplayCents } from '@/lib/order-budget';
+import { brokerImportHref } from '@/lib/profile-tabs';
 import { cardGate, type CardGate } from '@/lib/order-guard';
 import { cn } from '@/lib/utils';
 import { markOrderPlaced, type OrderGuide } from '@/lib/actions/order-settings.actions';
@@ -32,9 +32,10 @@ import { rulesLineState } from '@/lib/rules-line';
 import { DEFAULT_POLICY, basketOf, defaultSymbol, underweightHint } from '@/lib/policy';
 import { buyInfoFor } from '@/lib/calendar/month';
 import { setBoundaryChoice } from '@/lib/actions/boundary.actions';
-import { boundaryLocked, boundaryOf, orderCycle, type BoundaryChoice as Choice, type BoundaryChoices } from '@/lib/boundary';
+import { boundaryLastState, boundaryLocked, boundaryOf, orderCycle, type BoundaryChoice as Choice, type BoundaryChoices } from '@/lib/boundary';
 import OrderNotes, { type NoteLine } from '@/components/calculator/OrderNotes';
-import CopyField from '@/components/calculator/CopyField';
+import OrderBox from '@/components/calculator/OrderBox';
+import OrderGatePanel from '@/components/calculator/OrderGatePanel';
 import { publishCardLimits, readCardLimits } from '@/lib/chart/card-limits';
 import BoundaryChoice from '@/components/calculator/BoundaryChoice';
 import MonthCalendar from '@/components/calendar/MonthCalendar';
@@ -300,9 +301,15 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
     const P = manual ? (manualSuspect ? 0 : cents(manual)) : stale ? 0 : fetched?.closeCents ?? 0;
     // G6 B5: today's corporate action is verified only by the feed's answer for today; a typed price does not
     // prove it, and no reference at all proves nothing either. The fallback is a manual attestation tied to
-    // this symbol, buy date, reference date and price — any of those changing voids it.
+    // this symbol, buy date, reference date and price — any of those changing voids it. L6-S7: the account,
+    // the month amount and the adjustment/markup behind the price are part of what was checked against the
+    // broker, so changing any of them voids it too, even when P itself does not move.
+    // S7: the hand-typed override for the buy day is part of that budget too.
     const [attest, setAttest] = useState<{ key: string; source: string; checked: boolean }>({ key: '', source: '', checked: false });
-    const attestKey = [sym, cyc?.next, fetched?.date ?? 'manual', P].join('|');
+    const attestKey = [sym, cyc?.next, fetched?.date ?? 'manual', P, guide?.account ?? '',
+        cyc ? cents(st.month[cyc.key]) : 0, cyc?.next && st.over[cyc.next] ? cents(st.over[cyc.next]) : '',
+        fetched?.adjustment?.split ?? '', fetched?.adjustment?.dividend ?? '',
+        fetched?.markup ?? ''].join('|');
     const attested = attest.checked && attest.key === attestKey && !!attest.source.trim();
     const actionUnknown = !attested && (fetched ? !!fetched.adjustmentUnknown : !!manual);
     const mk = fetched?.markup ?? DEFAULT_MARKUP;
@@ -443,12 +450,13 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         // G6 C3: once the last buy is placed, show the budget frozen at that time (265), not today's recomputed
         // split (200). Old tickets without a recorded budget say so; the reserve and paid amounts still show.
         const lastTicket = guide?.tickets?.find((o) => o.date === boundary.last);
-        const lastState = lastTicket ? ticketStatus(lastTicket, guide?.executions ?? []) : null;
         const lastActivityPaid = guide?.activity?.buys.filter((b) => b.date === boundary.last).reduce((s, b) => s + b.spent, 0) ?? 0;
-        const lastExecuted = (choices[boundary.last] ?? 'split') === 'split' && (!!lastTicket || lastActivityPaid > 0);
+        const lastState = boundaryLastState({ choice: choices[boundary.last] ?? 'split', ticket: lastTicket,
+            executions: guide?.executions ?? [], activityPaidCents: lastActivityPaid });
+        const lastExecuted = lastState.executed;
         const lastMonth = fmt(ymd(boundary.lastCycle.year, boundary.lastCycle.month, 1), { month: 'long' });
-        const frozenBudget = lastTicket?.budgetCents ? usd(lastTicket.budgetCents) : t('budgetNotRecorded');
-        const lastPaid = lastState?.paid || lastActivityPaid;
+        const frozenBudget = lastState.frozenBudgetCents ? usd(lastState.frozenBudgetCents) : t('budgetNotRecorded');
+        const lastPaid = lastState.paidCents;
         return (
             <BoundaryChoice last={fmt(boundary.last)} d1={fmt(boundary.d1)}
                 lastLabel={lastExecuted
@@ -456,8 +464,8 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                     : t('boundaryLast', { month: lastMonth, amount: lastAmount ? usd(lastAmount) : '—' })}
                 detail={lastExecuted ? t('boundaryDetail', {
                     planned: lastAmount ? usd(lastAmount) : '—', budget: frozenBudget,
-                    reserved: lastTicket ? usd(lastTicket.legs.reduce((s, l) => s + l.reserved, 0)) : '—',
-                    paid: usd(lastPaid), held: usd(lastState?.held ?? 0),
+                    reserved: lastTicket ? usd(lastState.reservedCents) : '—',
+                    paid: usd(lastPaid), held: usd(lastState.heldCents),
                 }) : undefined}
                 d1Label={t('boundaryFirst', { month: fmt(ymd(boundary.d1Cycle.year, boundary.d1Cycle.month, 1), { month: 'long' }), amount: d1Amount ? usd(d1Amount) : '—' })}
                 choice={choices[boundary.last] ?? 'split'} locked={boundaryLocked(boundary.last, new Date())}
@@ -474,45 +482,12 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         return problem ? <span className="text-[12px] text-down" role="alert">{t(`money.${problem}`)}</span> : null;
     };
 
-    // One order as the card shows it. `copy` false (R39, cash short): the numbers stay readable, with no copy buttons.
-    const orderBox = (o: Shown, i: number, opts: { ladder: boolean; gate: CardGate; amountC: number }) => {
-        const copy = actionable && !opts.gate;
-        if (!o.ok) return <div key={i} className="card p-4 text-[14px] text-down">{t('underOne', { symbol: sym, amount: usd(opts.amountC) })}</div>;
-        const tif = opts.ladder && o.leg !== 1 ? 'GTC' : 'Day';
-        const qty = o.mode === 'amt' ? (o.amount / 100).toFixed(2) : o.mode === 'frac' ? (o.qh / 100).toFixed(2) : String(o.n);
-        const pct = ((o.L / P - 1) * 100).toFixed(2);
-        const field = (label: string, value: string, big = false) => copy
-            ? <CopyField label={label} value={value} big={big} />
-            : <div className="flex flex-col gap-0.5 rounded-md border border-line px-2.5 py-1.5"><span className="text-[11px] text-faint">{label}</span><span className={cn('num', big ? 'text-[18px]' : 'text-[15px]')}>{value}</span></div>;
-        return (
-            <div key={i} className={cn('card flex flex-col gap-2.5 p-3.5', !!opts.gate && 'border-down/60')}>
-                {i === 0 && cashShortLine(opts.gate)}
-                <div className="flex items-center justify-between text-[13px]">
-                    <b>{opts.ladder ? (o.merged?.length ? t('legMerged', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1, merged: o.merged }), from: o.merged.join(t('legJoin')) }) : t('leg', { leg: o.leg ?? 1, pct: legPercent({ leg: o.leg ?? 1 }) })) : copy ? t('tapToCopy') : opts.gate ? t('noCopy') : f('preview')}</b>
-                    <span className="num text-faint">{t('reserve', { amount: usd(o.reserved) })}</span>
-                </div>
-                <div className="grid grid-cols-[1fr_1fr_1.2fr] gap-2">
-                    {field('Symbol', sym)}
-                    {field(o.mode === 'amt' ? 'Amount $' : 'Quantity', qty)}
-                    {field('Limit $', (o.L / 100).toFixed(2), true)}
-                </div>
-                <p className="flex flex-wrap gap-1.5 text-[12px] text-faint">
-                    {['Buy', o.mode === 'amt' ? 'Dollars' : 'Shares', 'Limit', tif, t('regularHours')].map((x) => <span key={x} className="pill">{x}</span>)}
-                    <span className="pill num">{Number(pct) >= 0 ? '+' : ''}{pct}%</span>
-                </p>
-                {o.mode === 'whole' && o.tight && <p className="text-[12px] text-faint">{t('tightened', { limit: (o.L / 100).toFixed(2), n: o.n })}</p>}
-            </div>
-        );
-    };
     const staleImport = (
         <div className="card flex flex-col gap-1.5 p-4 text-[14px] text-down" data-guard="import_stale">
             <p>{t('importStale', { days: guide?.importState.days ?? 0 })}</p>
             <Link href={brokerImportHref(guide?.account, guide?.source)} className="self-start underline">{t('importStaleLink', { broker: brokerName })}</Link>
         </div>
     );
-    const cashShortLine = (g: CardGate) => g?.kind === 'cash_short'
-        ? <p className="text-[13px] font-semibold text-down" data-guard="cash_short">{t('cashShort', { reserved: usd(g.reservedCents), cash: usd(g.cashCents) })}</p>
-        : null;
 
     // G6 C1: step 3 is linking (核销), not merely posting (入账). A posted-but-unlinked fill keeps the step
     // open and points at the ticket; the regret question waits until the link is done.
@@ -567,6 +542,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                         {C > 0 && <strong className="num text-ink">{t('budgetThisBuy', { amount: usd(C) })}</strong>}
                         {budget.rolling ? <>
                             <p>{t('budgetFlow', { spent: usd(budget.spent), available: usd(budget.available), n: budget.remaining })}</p>
+                            {budget.unlinked > 0 && <p data-unlinked>{t('budgetUnlinked', { amount: usd(budget.unlinked), availableMax: usd(budget.availableMax) })}</p>}
                             {guide?.cashCents != null && <div className="space-y-1" data-rollover={guide.rolloverMode ?? 'off'}>
                                 <p>{t('cashAndRollover', { cash: usd(guide.cashCents), amount: usd(budget.rollover) })} · {rolloverLink}</p>
                                 {guide.opening && guide.rolloverMode !== 'off' && <details>
@@ -646,39 +622,13 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
         : !actionUnknown && fetched ? t('actionStatusOk', { date: fetched.date, source: priceSource, adjustment: fetched.adjustment ? t('actionAdjusted') : '' })
         : null;
     const gatePanel = !preview && reserved > 0 && (cashUnknown || actionUnknown || actionLine) ? (
-        <div className="card flex flex-col gap-2 p-3.5 text-[13px]">
-            {cashUnknown && (
-                <div data-guard="cash_unknown" className="flex flex-col gap-1.5">
-                    <p className="font-semibold text-down">{t('cashUnknown', { reserved: usd(reserved) })}</p>
-                    <p className="flex flex-wrap gap-3">
-                        <Link className="underline" href={brokerImportHref(guide?.account, guide?.source)}>{t('cashUnknownImport', { broker: brokerName })}</Link>
-                        {guide?.account && <Link className="underline" href={entryHref(guide.account)}>{t('cashUnknownManual')}</Link>}
-                    </p>
-                </div>
-            )}
-            {actionUnknown ? (
-                <div data-guard="action_unknown" className="flex flex-col gap-1.5">
-                    <p className="font-semibold text-down">{t('actionStatusUnknown', { date: fetched?.date ?? next ?? '—', source: priceSource })}</p>
-                    <p className="flex flex-wrap items-center gap-3">
-                        <button type="button" className="btn btn-ghost h-7" onClick={() => { load1(sym); loadGuide(); }}>
-                            <RefreshCw className="size-3.5" /> {t('actionRefresh')}
-                        </button>
-                    </p>
-                    <label className="flex flex-col gap-1">
-                        <span className="text-faint">{t('actionAttestSource')}</span>
-                        <input className="h-9 rounded-md border border-input bg-transparent px-2.5" maxLength={100}
-                            value={attest.key === attestKey ? attest.source : ''}
-                            onChange={(e) => setAttest({ key: attestKey, source: e.target.value, checked: false })} />
-                    </label>
-                    <label className="flex items-start gap-2">
-                        <input type="checkbox" className="mt-0.5" disabled={!attest.source.trim() || attest.key !== attestKey}
-                            checked={attested}
-                            onChange={(e) => setAttest((a) => ({ ...a, key: attestKey, checked: e.target.checked }))} />
-                        {t('actionAttest')}
-                    </label>
-                </div>
-            ) : actionLine && <p className="text-faint" data-action-status>{actionLine}</p>}
-        </div>
+        <OrderGatePanel cashUnknown={cashUnknown} cashEvidence={guide?.cashEvidence} actionUnknown={actionUnknown} reservedCents={reserved}
+            account={guide?.account} source={guide?.source} brokerName={brokerName}
+            referenceDate={fetched?.date ?? next ?? '—'} priceSource={priceSource}
+            attestSource={attest.key === attestKey ? attest.source : ''} attested={attested} actionLine={actionLine}
+            onRefresh={() => { load1(sym); loadGuide(); }}
+            onAttestSource={(source) => setAttest({ key: attestKey, source, checked: false })}
+            onAttestChecked={(checked) => setAttest((a) => ({ ...a, key: attestKey, checked }))} />
     ) : null;
     return (
         <div className={compact ? 'flex flex-col gap-3' : 'finance-stack plan-body'}>
@@ -831,7 +781,7 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             <div className="card p-4 text-[14px] text-faint">{t('empty', { symbol: sym })}</div>
                         ) : (
                             <>
-                                {orders.map((o, i) => orderBox(o, i, { ladder: isLadder, gate, amountC: C }))}
+                                {orders.map((o, i) => <OrderBox key={i} order={o} index={i} symbol={sym} priceCents={P} ladder={isLadder} gate={gate} actionable={!!actionable} amountCents={C} />)}
                                 {gatePanel}
                                 {actionable && (
                                     <div className="plan-cta">
@@ -890,8 +840,12 @@ export default function Calculator({ compact = false }: { compact?: boolean }) {
                             href={{ pathname: '/ledger', query: { tab: 'records', account: guide?.account, from: date, to: new Date(Date.parse(end) - 86400000).toISOString().slice(0, 10) } }}>
                             <span>{fmt(date)}</span>
                             <b>{fills.length ? usd(fills.reduce((sum, b) => sum + b.spent, 0)) :
-                                guide?.reservations?.[date] != null ? usd(guide.reservations[date]) :
-                                    !placed && date >= (today ?? '') && plan[date] && !budget?.unavailable && !gate && !budget?.invalid && !(budget?.pending && !verified) ? usd(plan[date].amount) : '—'}</b>
+                                guide?.reservations?.[date] != null ? usd(guide.reservations[date]) : (() => {
+                                    const shown = slotDisplayCents({ date, today: today ?? '', placed: !!placed,
+                                        planAmount: plan[date]?.amount ?? null, unavailable: !!budget?.unavailable,
+                                        invalid: !!budget?.invalid, pending: !!budget?.pending, verified, gateBlocked: !!gate });
+                                    return shown === null ? '—' : usd(shown);
+                                })()}</b>
                             <small>{f(state)}</small>
                         </Link>;
                     })}

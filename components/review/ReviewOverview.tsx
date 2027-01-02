@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { AlertCircle, ClipboardCheck } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { FinanceLink, TabLink } from '@/components/finance/Workspace';
 import { brokerImportHref } from '@/lib/profile-tabs';
@@ -13,6 +13,7 @@ import type { CycleReview, FillQualityView } from '@/lib/review/store';
 import type { MissedBuy } from '@/lib/review/fill-quality';
 import { pendingWeeks, unresolvedCost, type ReturnPeriod } from '@/lib/review/overview';
 import { hasValuationNotes, type ValuationNotes } from '@/lib/valuation-check';
+import { fixedText } from '@/lib/ledger/money';
 
 const dollars = (n: number | null, sign = false) => n == null ? '—' : (n < 0 ? '−' : sign && n > 0 ? '+' : '') + '$' +
     (Math.abs(n) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -37,6 +38,7 @@ export function ValuationNote({ valuation }: { valuation?: ValuationNotes | null
     const t = useTranslations('Finance');
     if (!hasValuationNotes(valuation)) return null;
     return <div className="finance-notice" data-valuation-note><AlertCircle /><div>
+        {valuation.checkFailed && <p>{t('valuationCheckFailed')}</p>}
         {valuation.stale.length > 0 && <p>{t('valuationStaleLine', { items: valuation.stale.map((s) => `${s.symbol} · ${s.priceDate}`).join('；') })}</p>}
         {valuation.missing.length > 0 && <p>{t('valuationMissingLine', { symbols: valuation.missing.join(', ') })}</p>}
         {valuation.unverifiedSplits.length > 0 && <p>{t('valuationSplitLine', {
@@ -137,7 +139,7 @@ function Returns({ periods, account, blocked }: Pick<ReviewProps, 'periods' | 'a
                 <dl className="finance-facts">
                     {(['start', 'end', 'funding', 'income', 'reinvested', 'fees'] as const).map(key =>
                         <div key={key}><dt>{t(key === 'start' ? 'from' : key === 'end' ? 'to' : key)}</dt><dd>{dollars(p[key])}</dd></div>)}
-                    <div><dt>XIRR</dt><dd>{p.xirr == null ? '—' : (p.xirr * 100).toFixed(2) + '%'}</dd></div>
+                    <div><dt>XIRR</dt><dd>{p.xirr == null ? '—' : fixedText(p.xirr * 100) + '%'}</dd></div>
                 </dl>
                 {/* G6 D4: amounts first, denominator expanded — the caliber itself is unchanged */}
                 {profit !== null && p.funding !== null && p.funding > 0 &&
@@ -221,7 +223,7 @@ export default function ReviewOverview(props: ReviewProps) {
                 {!blocked && <dl className="finance-facts mt-3">
                     <div><dt>{t('timing')}</dt><dd>{avg('timingUsd')}</dd></div>
                     <div><dt>{t('split')}</dt><dd>{avg('splitVsLumpUsd')}</dd></div>
-                    <div><dt>{t('wait')}</dt><dd>{wait == null ? '—' : t('days', { n: wait.toFixed(1) })}</dd></div>
+                    <div><dt>{t('wait')}</dt><dd>{wait == null ? '—' : t('days', { n: fixedText(wait, 1) })}</dd></div>
                 </dl>}
                 {wait != null && waitAmount > 0 && <p className="finance-note" data-wait-denominator>{t('waitDenominator', {
                     amount: dollars(waitAmount), numerator: Math.round(waitNumerator).toLocaleString('en-US'),

@@ -26,8 +26,7 @@ import { getReturnReview, getCycleReview, getFillQuality } from '@/lib/review/st
 import AnnualReviewPanel from '@/components/review/AnnualReviewPanel';
 import { getLedgers } from '@/lib/actions/ledger.actions';
 import { getDailyBarsResult } from '@/lib/market/daily-bars';
-import { assessFreshness } from '@/lib/market/freshness';
-import { valuationNotes, type ValuationNotes } from '@/lib/valuation-check';
+import { failedValuationNotes, isShareAdjustmentEntry, valuationNotes, type ValuationNotes } from '@/lib/valuation-check';
 import CycleReviewPanel from '@/components/review/CycleReviewPanel';
 import ProtocolPanel from '@/components/review/ProtocolPanel';
 import { getReviewProtocol } from '@/lib/review/protocol-store';
@@ -71,21 +70,25 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 const s = e.symbol.toUpperCase();
                 if (!firstFill.has(s) || e.effectiveDate < firstFill.get(s)!) firstFill.set(s, e.effectiveDate);
             }
-            const corporateActions = entries.flatMap((e) => e.kind === 'fill' && e.symbol && /^CA\b/.test(e.action)
-                ? [{ symbol: e.symbol.toUpperCase(), date: e.effectiveDate }] : []);
+            const corporateActions = entries.flatMap((e) => isShareAdjustmentEntry(e)
+                ? [{ symbol: e.symbol!.toUpperCase(), date: e.effectiveDate }] : []);
             const perSymbol = await Promise.all(held.map(async (symbol) => {
-                const daily = await getDailyBarsResult(symbol, firstFill.get(symbol), { storedOnly: true }).catch(() => null);
+                const daily = await getDailyBarsResult(symbol, firstFill.get(symbol), { storedOnly: true });
                 const bars = (daily?.bars ?? []).filter((b) => b.date <= annual.valuationDate);
                 const priceDate = bars.at(-1)?.date ?? null;
                 return {
-                    held: { symbol, priceDate, stale: assessFreshness(priceDate).stale },
+                    held: { symbol, priceDate },
                     splits: bars.filter((b) => b.splitFactor !== 1 && b.date >= (firstFill.get(symbol) ?? ''))
                         .map((b) => ({ symbol, date: b.date, factor: b.splitFactor })),
                 };
             }));
             return valuationNotes({ valuationDate: annual.valuationDate, held: perSymbol.map((x) => x.held),
                 splits: perSymbol.flatMap((x) => x.splits), corporateActions });
-        } catch { return null; }
+        } catch (error) {
+            // L6-13: a failed integrity check is labelled on the page, never silently dropped.
+            console.error('valuation integrity check failed', error);
+            return failedValuationNotes(annual.valuationDate);
+        }
     })();
     const guide = plan ? await getOrderGuide(policy.current?.settings.symbol ?? '') : null;
     const blocked = !!guide?.failed || !!returns?.incomplete;
@@ -346,8 +349,8 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                                                 <b>{t(`signals.${p.signal}`)}</b> <span className="mono text-faint">{p.symbol}</span>
                                                 <div className="text-[12px] text-faint">{t(`signalHelp.${p.signal}`)}</div>
                                             </td>
-                                            <td className="px-3.5 py-2.5 text-end">{p.weeks} / {MIN_WEEKS}{p.pending > 0 && <div className="text-[12px] text-faint">{t('pending', { count: p.pending })}</div>}</td>
-                                            <td className="px-3.5 py-2.5 text-end">{pct(p.meanEdge, 3)}</td>
+                                            <td className="px-3.5 py-2.5 text-end">{p.weeks} / {MIN_WEEKS}{p.pending > 0 && <div className="text-[12px] text-faint">{t('pending', { count: p.pending })}</div>}{p.executableExcludedWeeks > 0 && <div className="text-[12px] text-faint">{t('shadowExcluded', { count: p.executableExcludedWeeks })}</div>}</td>
+                                            <td className="px-3.5 py-2.5 text-end">{pct(p.meanEdge, 3)}<div className="text-[12px] text-faint">{t('shadowBasis', { ideal: pct(p.idealMeanEdge, 3), same: p.noDifferenceWeeks })}</div></td>
                                             <td className="px-3.5 py-2.5 text-end">{p.t === null ? '—' : p.t.toFixed(2)}<div className="text-[12px] text-faint">{t('tNeeded', { t: p.tNeeded.toFixed(2) })}</div></td>
                                             <td className="px-3.5 py-2.5">
                                                 <span className={p.status === 'passed' ? 'text-up' : p.status === 'failing' ? 'text-down' : 'text-faint'}>{t(`statuses.${p.status}`)}</span>

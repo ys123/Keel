@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { FinanceLink } from '@/components/finance/Workspace';
-import { formatCents } from '@/lib/ledger/money';
+import { fixedText, formatCents } from '@/lib/ledger/money';
 import { pendingWeeks } from '@/lib/review/overview';
 import type { CycleReview, FillQualityView } from '@/lib/review/store';
 
-const price = (n: number | null) => n == null ? '—' : '$' + n.toFixed(2);
+const price = (n: number | null) => n == null ? '—' : '$' + fixedText(n);
 const gap = (n: number | null) => n == null ? '—' : (n > 0 ? '+' : '') + formatCents(Math.round(n * 100));
 
 export default function CycleExplorer({ review, quality }: { review: CycleReview | null; quality: FillQualityView | null }) {
@@ -46,7 +46,7 @@ export default function CycleExplorer({ review, quality }: { review: CycleReview
             <div><dt>{f('dayOne')}</dt><dd>{price(row.p1)}</dd></div>
             <div><dt>{t('cycleTiming')}</dt><dd>{gap(row.timingUsd)}</dd></div>
             <div><dt>{t('cycleSplit')}</dt><dd>{gap(row.splitVsLumpUsd)}</dd></div>
-            <div><dt>{f('wait')}</dt><dd>{cash?.waitDays == null ? '—' : f('days', { n: cash.waitDays.toFixed(1) })}</dd></div>
+            <div><dt>{f('wait')}</dt><dd>{cash?.waitDays == null ? '—' : f('days', { n: fixedText(cash.waitDays, 1) })}</dd></div>
         </dl>
         <div className="finance-line">
             <div className="finance-inline">

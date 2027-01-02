@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { setDisplayTimeZone } from '@/lib/actions/display-time.actions';
 import { timeZoneLabel, whenFormat } from '@/lib/display-time';
 

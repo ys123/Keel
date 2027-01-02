@@ -9,10 +9,20 @@ import { productCents, roundQty } from '@/lib/ledger/money';
  * but nothing may spend against it until a statement covering that day
  * reconciles cash and shares as booked (C-02). Share adjustments (price 0,
  * amount 0) are not trades and never contradict. */
-export function contradictoryFill(f: { qty: number; price: number; feesCents: number; amountCents: number }): boolean {
+export function contradictoryFill(f: { qty: number; price: number; feesCents: number; taxesCents?: number; amountCents: number; action?: string; sourceRef?: string }, source?: string): boolean {
+    // A transfer-in (ACATS) fill carries its basis price and zero cash: the
+    // price is not a debit, so qty x price vs amount is not a contradiction.
+    if (/^TRANSFER\b/i.test(f.action ?? '') || f.sourceRef?.startsWith('ibkr:transfer:')) return false;
     if (!Number.isFinite(f.qty) || !f.qty || !Number.isFinite(f.price) || f.price <= 0) return false;
-    const expected = -productCents(f.qty, f.price) - Math.abs(f.feesCents || 0);
-    return Number.isFinite(expected) && Math.abs(expected - f.amountCents) > 1;
+    const expected = -productCents(f.qty, f.price) - Math.abs(f.feesCents || 0) - Math.abs(f.taxesCents || 0);
+    if (!Number.isFinite(expected)) return false;
+    // An IBKR Flex net can carry charges beyond the stored tax (and legacy
+    // rows store no tax at all), so it gets the importer's own band
+    // (max($1, 1%)); a gap beyond that (the
+    // 19-shares-netting-95 case is 90%) still contradicts. Schwab and manual
+    // rows store their fees, so only rounding is tolerated there.
+    const tolerance = source === 'ibkr_flex' ? Math.max(100, Math.abs(expected) * 0.01) : 1;
+    return Math.abs(expected - f.amountCents) > tolerance;
 }
 
 type Entry = { unsettled?: boolean; kind: 'fill' | 'cash_flow'; amountCents: number; symbol?: string; qty?: number; sourceRef: string };

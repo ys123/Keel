@@ -76,7 +76,7 @@ describe('G3-4 saved ticket wins over recomputation (C-11)', () => {
     it('missed cost uses the saved 12 shares and saved limit, basis=saved', () => {
         const bars = { QQQI: flat('2026-10-01', '2027-03-01', 100) };
         const m = missedBuys({ dates: ['2027-01-11'], weekEnd: lastTradingDayOfWeek,
-            fills: [fill('q', '2027-01-19', 'QQQI', 110)], barsBySymbol: bars,
+            fills: [fill('q', '2027-01-19', 'QQQI', 110, 12)], barsBySymbol: bars,
             plannedSymbol: () => 'QQQI', plannedAmount: () => 100_300,
             planFor: () => ({ symbol: 'QQQI', amountCents: 120_360, basis: 'saved', legs: [{ limit: 10030, shares: 12 }] }) });
         // (11000-10030)*12 = 11640, not the recomputed 10-share 9700
@@ -85,7 +85,7 @@ describe('G3-4 saved ticket wins over recomputation (C-11)', () => {
     it('a fill is judged against the saved limit for its date when one exists', () => {
         const bars = { QQQI: [...flat('2026-10-01', '2027-01-08', 50),
             { date: '2027-01-11', open: 50, high: 50, low: 50, close: 50 }] };
-        const saved = new Map([['2027-01-11:QQQI', 5010]]);
+        const saved = new Map([['a', { limit: 5010, shares: 2 }]]); // L6-07: by linked fill id, not date:symbol
         const [r] = qualityRows([fill('a', '2027-01-11', 'QQQI', 50.05, 2)], bars, new Map(), () => 'etf', () => true, saved);
         expect(r.limit).toBe(5010);
         expect(r.limitBasis).toBe('saved');
@@ -152,7 +152,7 @@ describe('G3-1b limitNet pending reason (D3 rule page)', () => {
     });
     it('counted fills with an unresolved missed buy is deferred, with counts', () => {
         const missed = [{ date: '2027-02-09', symbol: 'QQQI', limit: 5025, plannedShares: 4, next: null,
-            costCents: null, status: 'pending' as const, basis: 'recomputed' as const, reason: 'no-next-buy' as const }];
+            costCents: null, status: 'pending' as const, settledShares: 0, remainingShares: 4, basis: 'recomputed' as const, reason: 'no-next-buy' as const }];
         const v = view({ missed, checked: [], total: { ...view({}).total, counted: 5, savingsCents: 2000, planned: 6, missed: 1, pending: 1 } });
         expect(limitNetPendingReason(v)).toMatchObject({ kind: 'deferred', counted: 5, pending: 1 });
     });

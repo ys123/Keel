@@ -128,7 +128,7 @@ async function readLedgerSnapshot(userId: string, portfolio: Portfolio): Promise
     const entries: LedgerEntry[] = [
         ...fills.map((f) => ({
             id: String(f._id), kind: 'fill' as const, postedDate: f.postedDate, effectiveDate: f.effectiveDate, symbol: f.symbol,
-            qty: f.qty, price: f.price, executionTime: f.executionTime, feesCents: f.feesCents, amountCents: f.amountCents, action: f.action,
+            qty: f.qty, price: f.price, executionTime: f.executionTime, feesCents: f.feesCents, taxesCents: f.taxesCents, amountCents: f.amountCents, action: f.action,
             description: f.description, sourceRef: f.sourceRef, source: f.source, reinvestment: f.reinvestment,
         })),
         ...flows.map((c) => ({

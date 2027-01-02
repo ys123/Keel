@@ -26,6 +26,7 @@ export type FillRow = {
     brokerOrderId?: string;
     executionTime?: string; // exchange-local HHmmss + six fractional digits
     feesCents: number;
+    taxesCents?: number; // IBKR trade tax inside amountCents, stored so the contradiction scan can explain the net (B-1)
     reinvestment?: boolean; // explicitly dividend-funded; absent on ordinary/legacy fills
     amountCents: number;  // the cash effect, as the broker states it (negative for a buy)
     action: string;

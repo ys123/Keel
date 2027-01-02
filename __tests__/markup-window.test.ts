@@ -137,10 +137,10 @@ describe('choice rule (B194)', () => {
     });
 });
 
-describe('protocol v2 window, kept in v3 (B195; v3 = 2027-01-02 measurement fixes)', () => {
+describe('protocol v2 window, kept in v4 (B195; v3/v4 = 2027-01-02 measurement fixes)', () => {
     it('the window change is a protocol version with its effective date', () => {
-        expect(PROTOCOL_VERSION).toBe(3);
-        expect(PROTOCOL.version).toBe(3);
+        expect(PROTOCOL_VERSION).toBe(4);
+        expect(PROTOCOL.version).toBe(4);
         expect(PROTOCOL.markupWindow).toEqual({ window: MARKUP_WINDOW, before: 60, since: MARKUP_WINDOW_SINCE, reason: expect.stringContaining('backtest') });
         expect(MARKUP_WINDOW_BEFORE).toBe(60);
         expect(markupWindowOn('2026-12-11')).toBe(60);

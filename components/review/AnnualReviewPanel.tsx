@@ -4,9 +4,10 @@ import { TipText } from '@/components/ui/info-tip';
 import type { AnnualReview, Scope } from '@/lib/review/annual';
 import { ValuationNote } from '@/components/review/ReviewOverview';
 import type { ValuationNotes } from '@/lib/valuation-check';
+import { fixedText } from '@/lib/ledger/money';
 
-const pct = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(2)}%`);
-const money = (c: number | null) => (c === null ? '—' : `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const pct = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 && fixedText(x * 100) !== '0.00' ? '+' : ''}${fixedText(x * 100)}%`);
+const money = (c: number | null) => (c === null ? '—' : `$${(Math.abs(c) < 0.5 ? 0 : c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
 // /performance → "Each year" (R37): XIRR per account and together, money in, year-end value, distributions after
 // withholding, sells with their reasons. Formulas: lib/review/annual.ts, lib/review/xirr.ts.
@@ -50,7 +51,7 @@ export default async function AnnualReviewPanel({ review, valuation }: { review:
                                     <td className="px-3.5 py-2 text-end">{money(y.endValueCents)}</td>
                                     <td className="px-3.5 py-2 text-end" data-dist-gross>{money(y.distributionsGrossCents)}</td>
                                     <td className="px-3.5 py-2 text-end" data-withheld>{money(y.withheldCents)}</td>
-                                    <td className="px-3.5 py-2 text-end" data-withheld-rate>{y.withheldRate === null ? '—' : `${(y.withheldRate * 100).toFixed(1)}%`}</td>
+                                    <td className="px-3.5 py-2 text-end" data-withheld-rate>{y.withheldRate === null ? '—' : `${fixedText(y.withheldRate * 100, 1)}%`}</td>
                                     <td className="px-3.5 py-2 text-end">{money(y.distributionsNetCents)}</td>
                                     <td className="px-3.5 py-2 text-end" data-reinvested>{money(y.reinvestedCents ?? null)}{y.reinvestmentCount ? <span className="block text-faint text-[11px]">{t('yearReinvestmentCount', { n: y.reinvestmentCount })}</span> : null}</td>
                                     <td className="px-3.5 py-2">

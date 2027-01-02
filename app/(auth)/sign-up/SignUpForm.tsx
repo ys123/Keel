@@ -8,7 +8,7 @@ import { passwordValidation } from "@/lib/constants";
 import FooterLink from "@/components/forms/FooterLink";
 import { signUpWithEmail } from "@/lib/actions/auth.actions";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslations } from "next-intl";
 import SocialAuthButtons from "@/components/forms/SocialAuthButtons";
 import React, { useEffect } from "react";

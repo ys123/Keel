@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useTranslations } from 'next-intl';
 import { BACKGROUND_ERROR_EVENT, type BackgroundErrorDetail } from '@/lib/background/client';
 

@@ -189,7 +189,7 @@ it('R08 preserves two independent credits together in a single file', async () =
 
 it('R09 one cent blocks both the monthly indicator and the order', async () => {
     await csv(top);
-    await saveStatement({ asOf: day, cash: '99.99', positions: [], account: 'schwab' });
+    await saveStatement({ asOf: day, cash: '99.99', positions: [], cashOnly: true, account: 'schwab' });
     expect(await getLedger('schwab')).toMatchObject({ reconciledThisMonth: false, reconcile: { ok: false, cash: { diff: 1 } } });
     expect((await getOrderGuide('QQQI')).reconciliationConflict).toBe(true);
 });

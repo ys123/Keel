@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowUpRight, LockKeyhole, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { saveSchwabCredentials, deleteSchwabCredentials } from '@/lib/actions/schwab.actions';
 import type { SchwabStatus } from '@/lib/secrets/schwab';
 

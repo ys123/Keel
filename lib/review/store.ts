@@ -15,6 +15,7 @@ import { addDays, isTradingDay, nowInNewYork } from '@/lib/nyse-calendar';
 import { readPlanSchedule } from '@/lib/plan-schedule';
 import { planBuyDates } from '@/lib/plan-dates';
 import { readOrderSettings } from '@/lib/order-settings-store';
+import { monthEvidenceCents } from '@/lib/order-settings';
 import { fillQualityModel } from '@/database/models/fill-quality.model';
 import { lastCompleteSession } from '@/lib/market/freshness';
 import { getTiingoIexDay } from '@/lib/market/tiingo';
@@ -22,7 +23,7 @@ import { getTiingoCredentials } from '@/lib/secrets/api-keys';
 import { lastTradingDayOfWeek } from '@/lib/shadow/simulate';
 import { MARKUP_HISTORY_DAYS, monthlyPlan } from '@/lib/order-calc';
 import { buyDates } from '@/lib/nyse-calendar';
-import { inPlanBasket, missedBuys, plannedLegs, qualityByCycle, qualityRows, recomputedLimit, vwapFromIntraday, type CycleQuality, type MissedBuy, type PlanEvidence, type QualityBar, type QualityFill, type QualityRow, type QualitySummary, type QualityWindow } from '@/lib/review/fill-quality';
+import { inPlanBasket, missedBuys, plannedLegs, qualityByCycle, qualityRows, recomputedLimit, savedLimitAllocations, vwapFromIntraday, type CycleQuality, type MissedBuy, type PlanEvidence, type QualityBar, type QualityFill, type QualityRow, type QualitySummary, type QualityWindow } from '@/lib/review/fill-quality';
 import { cashEntries, cycleBounds, cycleOf, cycleTotals, cycleTotalsByWindow, idleCash, idleTotals, reviewCycles, type CycleBar, type CycleFill, type CycleRow, type CycleTotals, type IdleRow, type WindowTotals, type IdleTotals } from '@/lib/review/cycle';
 import { MIGRATED_ETF_ID } from '@/lib/portfolio-rules';
 import { buildSeries, type SeriesBar } from '@/lib/chart/series';
@@ -301,15 +302,15 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     // terms win over recomputation and over a month amount cleared later (C-11, D3). Legacy marks have no account.
     const marks = etfId ? await behaviorEventModel(db)
         .find({ userId, type: 'order_placed' }, { _id: 0, ref: 1, date: 1, data: 1 }).lean() : [];
-    type Mark = { symbol: string; legs?: { limit: number; shares: number }[] };
+    type Mark = { symbol: string; legs?: { limit: number; shares: number; fills?: string[] }[] };
     const markByDate = new Map<string, Mark>();
     for (const m of marks) {
         const account = (m.data as { account?: string } | undefined)?.account ?? MIGRATED_ETF_ID;
         const date = m.date ?? m.ref?.slice(0, 10);
         if (account !== etfId || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-        const data = m.data as { symbol?: string; ticket?: { limit: number; hundredths: number | null; reserved: number }[] };
+        const data = m.data as { symbol?: string; ticket?: { limit: number; hundredths: number | null; reserved: number; fills?: string[] }[] };
         const legs = Array.isArray(data.ticket) && data.ticket.length
-            ? data.ticket.map(l => ({ limit: l.limit, shares: l.hundredths !== null && l.hundredths !== undefined ? l.hundredths / 100 : l.reserved / l.limit }))
+            ? data.ticket.map(l => ({ limit: l.limit, shares: l.hundredths !== null && l.hundredths !== undefined ? l.hundredths / 100 : l.reserved / l.limit, fills: l.fills ?? [] }))
             : undefined;
         markByDate.set(date, { symbol: String(data.symbol ?? plannedSymbol(date)).toUpperCase(), legs });
     }
@@ -318,9 +319,15 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     // amount, or earliest marked order — so a first order with no fill yet does not vanish (D3), and a cycle
     // with none of these never enters it (B-14).
     const firstBuy = schwab.reduce((m, f) => (f.date < m ? f.date : m), '9999-12-31');
-    const confirmedCycles = Object.entries(settings.month)
-        .filter(([, v]) => Math.round(Number(v) * 100) > 0)
-        .map(([key]) => { const [y, m] = key.split('-').map(Number); return cycleBounds(y, m, schedule).d1; });
+    // L6-S1: a cycle counts as confirmed only if an amount was in force during it (server-stamped
+    // history); typing a past cycle's amount today does not pull its ended weeks into the denominator.
+    const confirmedCycles = [...new Set([...Object.keys(settings.month), ...Object.keys(settings.monthHistory ?? {})])]
+        .flatMap((key) => {
+            const [y, m] = key.split('-').map(Number);
+            const bounds = cycleBounds(y, m, schedule);
+            const current = Math.round(Number(settings.month[key] ?? '') * 100);
+            return monthEvidenceCents(settings.monthHistory?.[key], current, addDays(bounds.next, -1)) !== null ? [bounds.d1] : [];
+        });
     const evidenceStarts = [
         ...(firstBuy < '9999' ? [cycleOf(firstBuy, schedule).d1] : []),
         ...confirmedCycles,
@@ -332,7 +339,6 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
     const weekEnd = (d: string) => lastTradingDayOfWeek(d, schedule.closed);
     const candidates = planBuyDates(today, schedule).filter(d => d >= fromCycle && d <= today &&
         !(choices[d] === 'merge' && boundaryOf(d, schedule.closed, schedule.funding)?.last === d));
-    const scheduled = candidates.filter(d => weekEnd(d) <= done);
 
     const symbols = [...new Set([...fills.map((f) => f.symbol), ...candidates.map(plannedSymbol),
         ...[...markByDate.values()].map(m => m.symbol)])];
@@ -344,42 +350,50 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         const targets = policyAt(versions, new Date(f.date + 'T12:00:00Z')).current?.settings.etfTargets;
         return inPlanBasket(f, etfId, targets, plannedSymbol(f.date));
     };
-    const savedLimits = new Map<string, number>();
-    for (const [date, mark] of markByDate) if (mark.legs?.length)
-        savedLimits.set(`${date}:${mark.symbol}`, Math.max(...mark.legs.map(l => l.limit)));
+    // L6-07: a saved limit belongs to the fills linked to its leg, not to every fill that day.
+    const savedLimits = savedLimitAllocations(
+        [...markByDate.values()].flatMap(mark => mark.legs ?? []), fills);
     const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), plannedFill, savedLimits);
 
     // A cycle with a plan fill had a plan, even if its month amount was never typed or was cleared later;
     // its missed weeks stay in the denominator with the amount unknown, not as zero.
     const cyclesWithFill = new Set(schwab.filter(plannedFill).map(f => cycleOf(f.date, schedule).key));
+    // Memoized: missedBuys and the windows loop both ask per candidate date (L6-S6).
+    const planCache = new Map<string, PlanEvidence | null>();
     const planFor = (date: string): PlanEvidence | null => {
-        const mark = markByDate.get(date);
-        if (mark?.legs?.length) return { symbol: mark.symbol, amountCents: null, legs: mark.legs, basis: 'saved' };
-        const c = cycleOf(date, schedule);
-        const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
-        const symbol = mark?.symbol ?? plannedSymbol(date);
-        const policy = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings;
-        const terms = { shareMode: policy?.shares ?? settings.mode, orderType: policy?.orderType ?? settings.plan };
-        if (M > 0) {
-            // Allocation over the cycle's candidate dates at that day's cap: a candidate the whole-share
-            // allocation gives nothing is not a planned buy (C-12), unless an order was actually marked.
-            const cap = recomputedLimit(bars[symbol] ?? [], date, 'etf')?.L ?? 0;
-            const projected = withMerges((key, dates) => monthlyPlan(Math.round(Number(settings.month[key] || 0) * 100), dates, cap),
-                schedule.closed, schedule.funding, choices);
-            const amount = projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
-            if (amount > 0) {
+        const hit = planCache.get(date);
+        if (hit !== undefined) return hit;
+        const evidence = ((): PlanEvidence | null => {
+            const mark = markByDate.get(date);
+            if (mark?.legs?.length) return { symbol: mark.symbol, amountCents: null, legs: mark.legs, basis: 'saved' };
+            const c = cycleOf(date, schedule);
+            // L6-S1: the amount in force at this week's end, not whatever is typed today.
+            const M = monthEvidenceCents(settings.monthHistory?.[c.key],
+                Math.round(Number(settings.month[c.key] ?? '') * 100), weekEnd(date));
+            const symbol = mark?.symbol ?? plannedSymbol(date);
+            const policy = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings;
+            const terms = { shareMode: policy?.shares ?? settings.mode, orderType: policy?.orderType ?? settings.plan };
+            if (M !== null && M > 0) {
+                // Allocation over the cycle's candidate dates at that day's cap: a candidate the whole-share
+                // allocation gives nothing is not a planned buy (C-12), unless an order was actually marked.
                 const lim = recomputedLimit(bars[symbol] ?? [], date, 'etf');
-                // Allocated but no executable order that day (whole shares): not a planned buy either.
-                if (lim && !mark && !plannedLegs(amount, lim.P, lim.markup, terms.shareMode, terms.orderType).length) return null;
-                return { symbol, amountCents: amount, ...terms };
+                const projected = withMerges((key, dates) => monthlyPlan(
+                    key === c.key ? M : Math.round(Number(settings.month[key] || 0) * 100), dates, lim?.L ?? 0),
+                    schedule.closed, schedule.funding, choices);
+                const amount = projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
+                if (amount > 0) {
+                    // Allocated but no executable order that day (whole shares): not a planned buy either.
+                    if (lim && !mark && !plannedLegs(amount, lim.P, lim.markup, terms.shareMode, terms.orderType).length) return null;
+                    return { symbol, amountCents: amount, ...terms };
+                }
+                if (!mark) return null;
             }
-            if (!mark) return null;
-        }
-        if (mark || cyclesWithFill.has(c.key)) return { symbol, amountCents: null, ...terms };
-        return null; // month amount never confirmed and no other evidence: not in the denominator (B-14)
+            if (mark || cyclesWithFill.has(c.key)) return { symbol, amountCents: null, ...terms };
+            return null; // month amount never confirmed and no other evidence: not in the denominator (B-14)
+        })();
+        planCache.set(date, evidence);
+        return evidence;
     };
-    const missed = missedBuys({ dates: scheduled, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol,
-        plannedAmount: () => null, planFor, windowSymbols: basketSymbols });
     // Planned windows = candidate dates with plan evidence; ended ones form the denominator, a still-open
     // week's fill is reported in its own scope and never inflates the ended count (D2/B-13).
     const windows: QualityWindow[] = candidates.flatMap((date, i) => {
@@ -388,6 +402,12 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         const following = candidates[i + 1];
         return [{ date, end: following && following <= friday ? addDays(following, -1) : friday, ended: weekEnd(date) <= done }];
     });
+    // One window end everywhere (L6-14): missed buys judge the same truncated window the three-line scopes
+    // use, not a separately truncated scheduled list (boundary weeks could end on different days).
+    const windowEnd = new Map(windows.map((w) => [w.date, w.end]));
+    const missed = missedBuys({ dates: windows.filter((w) => w.ended).map((w) => w.date),
+        weekEnd: (d) => windowEnd.get(d) ?? weekEnd(d), fills: schwab, barsBySymbol: bars, plannedSymbol,
+        plannedAmount: () => null, planFor, windowSymbols: basketSymbols });
     const plannedDates = windows.filter(w => w.ended).map(w => w.date);
     const keyOf = new Map<string, string>();
     const cycleKey = (d: string) => {

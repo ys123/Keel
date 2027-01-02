@@ -155,7 +155,7 @@ describe('Overview status bar (B180)', () => {
     });
 
     it('an expiring IBKR token is the broker line', () => {
-        const [line] = overviewStatus({ ...ok, ibkr: { connected: true, token: { state: 'expiring', daysLeft: 9 } } });
+        const [line] = overviewStatus({ ...ok, ibkrNeeded: true, ibkr: { connected: true, token: { state: 'expiring', daysLeft: 9 } } });
         expect(line).toMatchObject({ key: 'tokenExpiring', days: 9 });
         expect(render([line])).toContain('9 天');
     });

@@ -178,7 +178,9 @@ export function cycleTotals(rows: readonly CycleRow[]): CycleTotals {
     const splitVsLumpUsd = done.reduce((s, r) => s + r.splitVsLumpUsd!, 0);
     return {
         cycles, timingUsd, splitVsLumpUsd,
-        feesCents: rows.reduce((s, r) => s + r.feesCents, 0),
+        // Fees cover the same finished rows as timing/split (L6-14): running/incomplete rows are not in the
+        // totals scope, so no caller needs a scopeCycles-style override to agree with the table.
+        feesCents: done.reduce((s, r) => s + r.feesCents, 0),
         meanTimingUsd: cycles ? timingUsd / cycles : null,
         meanSplitVsLumpUsd: cycles ? splitVsLumpUsd / cycles : null,
     };
@@ -186,30 +188,70 @@ export function cycleTotals(rows: readonly CycleRow[]): CycleTotals {
 
 export type ProtocolCycleSamples = {
     timingPct: number[]; splitVsLumpPct: number[]; cycles: number; zeroBuyCycles: number; offPlanFills: number;
+    /** Finished cycles with buys that cannot be measured (missing bars, unusable average): labelled, never
+     *  zero-filled and never silently dropped (B-2). A cycle where one symbol is incomplete is incomplete
+     *  as a whole — the measurable symbol does not stand in for the cycle. */
+    incompleteCycles: number; incompleteKeys: string[];
+    /** Cycles left out as unverified (excludedKeys) inside the measured range. */
+    excludedCycles: number;
+};
+
+export type ProtocolCycleOptions = {
+    /** Cycle keys with plan evidence (a confirmed month amount, a marked order, or a plan fill). A zero-buy
+     *  cycle before the first buy or after buying stops occupies the denominator only when the plan
+     *  demonstrably existed that cycle; without evidence it is not invented (B-2, same evidence rule as
+     *  the missed-buy denominator D3). Between the first and last bought cycle a zero-buy cycle always
+     *  occupies it, as before. */
+    evidenceKeys?: ReadonlySet<string>;
+    /** Last finished cycle key; evidence after it (a future confirmed month) does not enter yet. */
+    throughKey?: string;
 };
 
 /**
- * C-06 (protocol measurement v3): questions 1-2 take one sample per funding cycle of the plan, however many
- * symbols it bought. Each cycle's percent is recomputed from the combined dollars (Σ timing ÷ Σ B·Q,
- * Σ split-vs-lump ÷ Σ A·Q), never an average of per-symbol percents. Cycles before the plan's first cycle
- * (FIRST_CYCLE) are history, not samples. A finished cycle between the first and last bought cycle in which
- * nothing was bought still occupies the denominator with a zero difference: no money moved, so no measured
- * gap, but the cycle does not vanish. Cycles in `excludedKeys` (e.g. unverified weeks) are left out entirely
- * and never counted as zero-buy. Only the plan account's rows count.
+ * C-06 (protocol measurement v3, completed in v4 / B-2): questions 1-2 take one sample per funding cycle of
+ * the plan, however many symbols it bought. Each cycle's percent is recomputed from the combined dollars
+ * (Σ timing ÷ Σ B·Q, Σ split-vs-lump ÷ Σ A·Q), never an average of per-symbol percents. Cycles before the
+ * plan's first cycle (FIRST_CYCLE) are history, not samples. A finished cycle in which nothing was bought
+ * still occupies the denominator with a zero difference — between bought cycles always, and before the
+ * first buy / after buying stops only in a cycle plan evidence itself covers (N1: evidence in Dec and a
+ * first buy in Mar does not invent Jan/Feb zeros; each evidence cycle counts, the gap does not) — so the
+ * denominator cannot shrink by not buying. A cycle with buys that cannot be measured (incomplete bars,
+ * avgA unusable, one symbol of several incomplete) is counted and named in incompleteKeys, never
+ * zero-filled (money moved; the gap is unknown, not zero) and never silently dropped; its off-plan fills
+ * still count in offPlanFills (N3: an unmeasurable cycle must not launder plan deviations out of the Q2
+ * gate). Cycles in `excludedKeys` (e.g. unverified weeks) are left out entirely and never counted as
+ * zero-buy. Only the plan account's rows count.
  */
-export function protocolCycleSamples(rows: readonly CycleRow[], excludedKeys: ReadonlySet<string> = new Set()): ProtocolCycleSamples {
-    const plan = rows.filter((r) => r.onPlan && r.key >= FIRST_CYCLE && !excludedKeys.has(r.key));
-    const done = plan.filter((r) => r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0
-        && r.timingUsd !== null && r.splitVsLumpUsd !== null);
+export function protocolCycleSamples(rows: readonly CycleRow[], excludedKeys: ReadonlySet<string> = new Set(), options: ProtocolCycleOptions = {}): ProtocolCycleSamples {
+    const plan = rows.filter((r) => r.onPlan && r.key >= FIRST_CYCLE);
+    const measurable = (r: CycleRow) => r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0
+        && r.timingUsd !== null && r.splitVsLumpUsd !== null;
+    // A finished cycle is incomplete when any of its rows is: missing bars for one symbol, or a done row
+    // whose average cannot be used. Running cycles are not finished and are neither sample nor incomplete.
+    const incompleteKeys = [...new Set(plan
+        .filter((r) => r.status === 'incomplete' || (r.status === 'done' && !measurable(r)))
+        .map((r) => r.key))]
+        .filter((k) => !excludedKeys.has(k) && (!options.throughKey || k <= options.throughKey))
+        .sort();
+    const incomplete = new Set(incompleteKeys);
+    const done = plan.filter((r) => measurable(r) && !excludedKeys.has(r.key) && !incomplete.has(r.key));
     const byKey = new Map<string, CycleRow[]>();
     for (const r of done) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
+    const evidence = [...(options.evidenceKeys ?? [])]
+        .filter((k) => k >= FIRST_CYCLE && !excludedKeys.has(k) && !incomplete.has(k)
+            && (!options.throughKey || k <= options.throughKey))
+        .sort();
     const timingPct: number[] = [];
     const splitVsLumpPct: number[] = [];
     let zeroBuyCycles = 0;
+    let excludedCycles = 0;
     if (byKey.size) {
-        const keys = [...byKey.keys()].sort();
+        const doneKeys = [...byKey.keys()].sort();
+        const start = evidence.length && evidence[0] < doneKeys[0] ? evidence[0] : doneKeys[0];
+        const end = evidence.length && evidence.at(-1)! > doneKeys.at(-1)! ? evidence.at(-1)! : doneKeys.at(-1)!;
         const seen = new Set(plan.map((r) => r.key));
-        let [y, m] = keys[0].split('-').map(Number);
+        const evidenceSet = new Set(evidence);
+        let [y, m] = start.split('-').map(Number);
         for (;;) {
             const key = `${y}-${pad(m)}`;
             const group = byKey.get(key);
@@ -218,18 +260,33 @@ export function protocolCycleSamples(rows: readonly CycleRow[], excludedKeys: Re
                 const baseA = group.reduce((s, r) => s + r.avgA! * r.qty, 0);
                 timingPct.push(baseB > 0 ? (group.reduce((s, r) => s + r.timingUsd!, 0) / baseB) * 100 : 0);
                 splitVsLumpPct.push(baseA > 0 ? (group.reduce((s, r) => s + r.splitVsLumpUsd!, 0) / baseA) * 100 : 0);
-            } else if (!seen.has(key) && !excludedKeys.has(key)) {
+            } else if (excludedKeys.has(key)) {
+                excludedCycles++;
+            } else if (incomplete.has(key)) {
+                // labelled above; no sample, no zero
+            } else if (!seen.has(key)
+                && ((key >= doneKeys[0] && key <= doneKeys.at(-1)!) || evidenceSet.has(key))) {
+                // N1: outside the bought range only an evidence cycle itself is a zero; the no-evidence
+                // months between an evidence endpoint and the bought range are skipped, not invented.
                 zeroBuyCycles++;
                 timingPct.push(0);
                 splitVsLumpPct.push(0);
             }
-            if (key >= keys.at(-1)!) break;
+            if (key >= end) break;
             [y, m] = shiftMonth(y, m, 1);
         }
+    } else {
+        // No measurable bought cycle yet: evidence zero-buy cycles are labelled, but zeros alone are not
+        // samples — with no buy there is no timing comparison to make.
+        const seen = new Set(plan.map((r) => r.key));
+        zeroBuyCycles = evidence.filter((k) => !seen.has(k)).length;
     }
     return {
         timingPct, splitVsLumpPct, cycles: timingPct.length, zeroBuyCycles,
-        offPlanFills: done.reduce((s, r) => s + r.offPlan, 0),
+        // N3: incomplete cycles are out of the samples but their off-plan fills still happened.
+        offPlanFills: done.reduce((s, r) => s + r.offPlan, 0)
+            + plan.filter((r) => incomplete.has(r.key)).reduce((s, r) => s + r.offPlan, 0),
+        incompleteCycles: incompleteKeys.length, incompleteKeys, excludedCycles,
     };
 }
 
@@ -261,8 +318,10 @@ export function cycleTotalsByWindow(rows: readonly CycleRow[]): WindowTotals[] {
 //   dollar-days      = Σ over the cycle's calendar days of that cash
 //   average idle     = dollar-days ÷ calendar days counted
 //   wait             = deposits and distributions are lots, spent first in first out by buys; each spent piece waits
-//                      from its arrival to the buy, in calendar days, weighted by amount. A lot belongs to the cycle it
-//                      arrived in. Other outflows (withdrawals, withholding, fees) use up lots without a wait, same-day
+//                      from its arrival to the buy, in calendar days, weighted by amount. A piece belongs to the first
+//                      cycle that still had a buy date when it arrived (L2-F2): funding money arrives just before d1,
+//                      after the previous cycle's last buy, so plain arrival-cycle attribution put the whole wait on
+//                      the previous, often buy-less, cycle row. Other outflows (withdrawals, withholding, fees) use up lots without a wait, same-day
 //                      lots first (a distribution's withholding); other
 //                      inflows (sells, interest) are lots that are never counted.
 //   opportunity cost = Σ over the cycle's trading days of the previous close's cash × the basket's after-tax total
@@ -361,7 +420,7 @@ export type IdleRow = {
     days: number;                    // calendar days counted
     dollarDaysCents: number;         // cent-days
     avgIdleCents: number;
-    waitDays: number | null;         // amount-weighted, over the lots that arrived in this cycle and are spent
+    waitDays: number | null;         // amount-weighted, over the lots that arrived for this cycle and are spent
     waitAmountCents: number;
     opportunityUsd: number | null;
 };
@@ -380,6 +439,13 @@ export function idleCash(entries: readonly CashEntry[], schedule: PlanSchedule, 
         const startCycle = cycleOf(first, schedule);
         const cash = dailyCash(mine, startCycle.d1, today, schedule.closed);
         const pieces = fifoWaits(mine);
+        // L2-F2: attribute each piece to the first cycle with a buy date on/after its arrival.
+        const pieceCycle = new Map<WaitPiece, string>();
+        for (const piece of pieces) {
+            const arrived = cycleOf(piece.arrived, schedule);
+            const lastBuy = buyDates(arrived.year, arrived.month, schedule.closed, schedule.funding).at(-1);
+            pieceCycle.set(piece, lastBuy && piece.arrived > lastBuy ? cycleOf(arrived.next, schedule).key : arrived.key);
+        }
         // the cash at the close before a trading day
         const prevClose = (d: string) => {
             let p = addDays(d, -1);
@@ -392,7 +458,7 @@ export function idleCash(entries: readonly CashEntry[], schedule: PlanSchedule, 
             let days = 0;
             for (let d = c.d1; d <= end; d = addDays(d, 1)) { dollarDays += cash.get(d) ?? 0; days++; }
             const tdays = cycleTradingDays({ d1: c.d1, next: addDays(end, 1) }, schedule.closed);
-            const mineWaits = pieces.filter((p) => p.arrived >= c.d1 && p.arrived < c.next);
+            const mineWaits = pieces.filter((p) => pieceCycle.get(p) === c.key);
             const waitAmount = mineWaits.reduce((s, p) => s + p.amountCents, 0);
             rows.push({
                 key: c.key, d1: c.d1, next: c.next, account, status: today < c.next ? 'running' : 'done',

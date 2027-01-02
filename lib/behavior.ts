@@ -34,6 +34,44 @@ export function classifyPlanFill(fill: PlanFill, dates: string[], basket: readon
     return fill.qty <= fill.linkedQty + 1e-6 ? 'on' : 'off';
 }
 
+type StoredTicketLeg = { limit?: unknown; hundredths?: unknown; reserved?: unknown; fills?: unknown };
+
+/**
+ * B-5 (L6-01): planned quantity per linked fill, from order_placed events as they are actually stored:
+ * `data.ticket` is the leg ARRAY itself (lib/order-ticket.ts StoredLeg[]; the {legs} object shape was a
+ * misreading that left linkedQty permanently empty and every planned buy 'unknown'). An amount leg
+ * (hundredths null) plans reserved/limit shares. Per fill, the quantity still unclaimed by earlier fills
+ * of the same leg, so split fills share the leg's quantity and a same-day excess beyond it classifies
+ * off plan instead of hiding in the split.
+ */
+export function linkedQtyByFill(
+    placed: readonly { data?: unknown }[],
+    fills: readonly { id: string; date: string; qty: number }[],
+): Map<string, number> {
+    const fillById = new Map(fills.map((f) => [f.id, f]));
+    const linkedQty = new Map<string, number>();
+    for (const e of placed) {
+        const ticket = (e.data as { ticket?: unknown } | undefined)?.ticket;
+        const legs: StoredTicketLeg[] = Array.isArray(ticket) ? ticket
+            : Array.isArray((ticket as { legs?: unknown } | undefined)?.legs)
+                ? (ticket as { legs: StoredTicketLeg[] }).legs : [];
+        for (const leg of legs) {
+            const planned = typeof leg.hundredths === 'number' && leg.hundredths > 0 ? leg.hundredths / 100
+                : typeof leg.reserved === 'number' && typeof leg.limit === 'number' && leg.limit > 0
+                    ? leg.reserved / leg.limit : null;
+            if (planned === null || !Array.isArray(leg.fills)) continue;
+            let remaining = planned;
+            const ids = leg.fills.filter((x): x is string => typeof x === 'string').sort((a, b) =>
+                (fillById.get(a)?.date ?? '').localeCompare(fillById.get(b)?.date ?? '') || a.localeCompare(b));
+            for (const fillId of ids) {
+                linkedQty.set(fillId, (linkedQty.get(fillId) ?? 0) + remaining);
+                remaining -= fillById.get(fillId)?.qty ?? 0;
+            }
+        }
+    }
+    return linkedQty;
+}
+
 /** Certain off-plan only; 'unknown' is not counted as either discipline or deviation (C-14). */
 export function isOffPlanFill(fill: PlanFill, dates: string[], basket: readonly string[]): boolean {
     return classifyPlanFill(fill, dates, basket) === 'off';

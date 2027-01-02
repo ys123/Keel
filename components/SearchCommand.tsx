@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { CommandDialog, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { ArrowUpRight, Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTranslations } from "next-intl";
 import { addSymbolToList } from "@/lib/actions/watchlist-lists.actions";
 import { cn } from "@/lib/utils";

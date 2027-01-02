@@ -9,6 +9,7 @@
 import { addDays, boundaryWeek, buyDates, currentCycle, cycleOfDate, shiftMonth, type Cycle, type FundingSchedule } from '@/lib/nyse-calendar';
 import { marketOpenInstant } from '@/lib/order-settings';
 import type { PlannedBuy } from '@/lib/order-calc';
+import { ticketStatus, type Execution, type Ticket } from '@/lib/order-ticket';
 
 export const BOUNDARY_CHOICES = ['split', 'merge'] as const;
 export type BoundaryChoice = (typeof BOUNDARY_CHOICES)[number];
@@ -102,4 +103,22 @@ export function orderCycle(today: string, closed: ReadonlySet<string>, funding: 
     const b = boundaryOf(cyc.next, closed, funding);
     if (b && b.last === cyc.next && isMerged(b, choices)) return currentCycle(addDays(b.last, 1), closed, funding);
     return cyc;
+}
+
+/** The boundary week's last buy once it has executed (G6 C3): the budget frozen at marking time (265),
+ *  what was actually paid (245) and what is still held — never today's recomputed split. */
+export function boundaryLastState(input: {
+    choice: BoundaryChoice;
+    ticket?: Ticket;
+    executions: readonly Execution[];
+    activityPaidCents: number;
+}): { executed: boolean; frozenBudgetCents: number | null; paidCents: number; heldCents: number; reservedCents: number } {
+    const status = input.ticket ? ticketStatus(input.ticket, [...input.executions]) : null;
+    return {
+        executed: input.choice === 'split' && (!!input.ticket || input.activityPaidCents > 0),
+        frozenBudgetCents: input.ticket?.budgetCents ?? null,
+        paidCents: status?.paid || input.activityPaidCents,
+        heldCents: status?.held ?? 0,
+        reservedCents: input.ticket?.legs.reduce((s, l) => s + l.reserved, 0) ?? 0,
+    };
 }

@@ -37,8 +37,9 @@ export type CardGate =
  * Whether the card may offer copy buttons and marking. Order matters for which reason is shown first: a stale
  * ledger makes its cash meaningless; unknown cash (no ledger evidence at all) comes before a shortfall; an
  * unverified corporate action is last because refreshing or attesting can clear it without touching the ledger.
- * `cashCents: null` means no cash evidence — typing a monthly amount is not evidence. Manual bookkeeping with
- * ledger entries (or a matched statement) yields a number and passes without any CSV import.
+ * `cashCents: null` means no cash evidence — typing a monthly amount is not evidence, and neither is a lone
+ * manual entry: manual bookkeeping yields a number only behind a reconciled statement no older than
+ * IMPORT_STALE_DAYS (B-10, judged in accountCash). Broker-imported rows are evidence on their own.
  */
 export function cardGate(input: { importState: ImportState; reservedCents: number; cashCents: number | null; actionUnknown?: boolean }): CardGate {
     if (input.importState.state === 'stale') return { kind: 'import_stale', days: input.importState.days ?? 0 };

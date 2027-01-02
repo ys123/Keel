@@ -1,5 +1,5 @@
 import type { Order } from './order-calc';
-import { totalProductCents } from './ledger/money';
+import { productCents, totalProductCents } from './ledger/money';
 
 export type OrderLeg = {
     limit: number;
@@ -90,9 +90,18 @@ export function ticketStatus(ticket: Ticket, executions: Execution[], claimed: R
     const held = balances.reduce((s, b) => s + b.held, 0);
     const paid = balances.reduce((s, b) => s + b.spent, 0);
     const linked = new Set(ticket.legs.flatMap((leg) => leg.fills));
+    // A candidate must be linkable to some open leg: a fill larger than the
+    // leg's remaining shares (or, for a dollar leg, principal past the
+    // reserve) can never reconcile, so offering it only misleads (L6-11).
+    const linkable = (leg: StoredLeg, i: number, e: Execution) => leg.state === 'open' && !balances[i].filled &&
+        eligibleFill(ticket, leg, e) && (leg.hundredths === null
+            ? productCents(e.qty, e.price) <= balances[i].held
+            : e.qty <= leg.hundredths / 100 - balances[i].qty + 1e-7);
     const candidates = executions.filter((e) => !linked.has(e.id) && !claimed.has(e.id) &&
-        ticket.legs.some((leg, i) => leg.state === 'open' && !balances[i].filled && eligibleFill(ticket, leg, e)));
-    const candidateCents = candidates.reduce((s, e) => s + e.spent, 0);
+        ticket.legs.some((leg, i) => linkable(leg, i, e)));
+    // Candidates can be either/or alternatives for the same leg; the amount
+    // awaiting a link decision never exceeds the hold it could release.
+    const candidateCents = Math.min(held, candidates.reduce((s, e) => s + e.spent, 0));
     const status = balances.some((b) => b.invalid) ? 'invalid'
         : held === 0 ? 'finished'
         : paid > 0 ? 'partial'

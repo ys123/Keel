@@ -4,7 +4,7 @@ import { entryHref, profileHref } from '@/lib/profile-tabs';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations, useTimeZone } from 'next-intl';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { RefreshCw, Upload } from 'lucide-react';
 import { uploadIbkrXml, type IbkrStatus } from '@/lib/actions/ibkr.actions';
 import { setActionRule } from '@/lib/actions/ledger.actions';

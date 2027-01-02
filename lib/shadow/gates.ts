@@ -7,6 +7,9 @@
 //     tail probability of t = 3 under a normal, divided by N, turned back into a t.
 
 export const MIN_WEEKS = 26;
+/** 0.1% of the week's budget: the gate's edge is the executable (shadow − rule) value ÷ budget
+ *  (lib/shadow/simulate.ts). The ideal model's mean edge divides by the rule fill price instead and is
+ *  reported for reference only — the two denominators are not interchangeable (L6-14). */
 export const MIN_EDGE = 0.001;
 export const BASE_T = 3;
 

@@ -9,13 +9,18 @@ export function parseStatementPositions(
 ): { symbol: string; qty: number }[] | null {
     if (!Array.isArray(rows) || rows.length > 50) return null;
     if (cashOnly) return rows.length === 0 ? [] : null;
+    // Empty positions without the explicit cash-only confirmation are an
+    // unfinished form, never a cash-only statement (L6-10).
+    if (rows.length === 0) return null;
     const out: { symbol: string; qty: number }[] = [];
     for (const row of rows) {
         const symbol = typeof row?.symbol === 'string' ? row.symbol.trim().toUpperCase() : '';
         const qtyRaw = typeof row?.qty === 'string' ? row.qty.trim() : '';
-        if (!symbol || !qtyRaw) return null;
+        // Plain decimal only: Number() would also accept 1e3 / 0x10, and an
+        // unbounded quantity can only be a typo against a broker statement.
+        if (!symbol || !/^\d+(\.\d+)?$/.test(qtyRaw)) return null;
         const qty = Number(qtyRaw);
-        if (!Number.isFinite(qty) || qty < 0) return null;
+        if (!Number.isFinite(qty) || qty < 0 || qty > 1_000_000_000) return null;
         out.push({ symbol, qty });
     }
     return out;
