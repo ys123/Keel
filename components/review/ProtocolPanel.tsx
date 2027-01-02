@@ -4,6 +4,8 @@ import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import { FOCUS_MIN_BLOCKS, IDLE_DAYS_LIMIT, MDE_FACTOR, MIN_N, PRECISION_PCT, REGRET_MAX, WITHHOLDING_GAP, type ProtocolQuestion } from '@/lib/review/protocol';
 import type { ProtocolView } from '@/lib/review/protocol-store';
+import { limitNetPendingReason } from '@/lib/review/overview';
+import type { FillQualityView } from '@/lib/review/store';
 
 const signed = (x: number | null, d = 3) => (x === null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d)}%`);
 const rate = (x: number | null) => (x === null ? '—' : `${(x * 100).toFixed(1)}%`);
@@ -12,7 +14,7 @@ const num = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d));
 
 // /performance → "Review protocol (2027-06-07)" (R49). Read only: the questions, criteria and constants live in
 // lib/review/protocol.ts and nothing on any screen changes them.
-export default async function ProtocolPanel({ view }: { view: ProtocolView | null }) {
+export default async function ProtocolPanel({ view, quality = null }: { view: ProtocolView | null; quality?: FillQualityView | null }) {
     const t = await getTranslations('Performance');
     if (!view) return null;
     const statusClass = (s: ProtocolQuestion['status']) => (s === 'met' ? 'text-up' : s === 'insufficient' ? 'text-faint' : '');
@@ -84,7 +86,12 @@ export default async function ProtocolPanel({ view }: { view: ProtocolView | nul
                                 ) : q.id === 'limitNet' ? (
                                     <>
                                         <td className="px-3.5 py-2.5 text-end" data-label="n">{q.cycles}</td>
-                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{q.netCents === null ? t('protocolLimitNetPending') : t('protocolLimitNet', { net: money(q.netCents), savings: money(q.savingsCents), missed: money(q.missedCents), pending: q.pending })}</td>
+                                        <td className="px-3.5 py-2.5 text-end" colSpan={3} data-label={t('protocolEstimate')}>{q.netCents !== null
+                                            ? t('protocolLimitNet', { net: money(q.netCents), savings: money(q.savingsCents), missed: money(q.missedCents), pending: q.pending })
+                                            : (() => { const r = limitNetPendingReason(quality);
+                                                return r.kind === 'deferred'
+                                                    ? t('protocolLimitNetDeferred', { counted: r.counted, pending: Math.max(r.pending, r.unchecked) })
+                                                    : t('protocolLimitNetPending'); })()}</td>
                                     </>
                                 ) : null}
                                 <td className="px-3.5 py-2.5" data-label={t('status')}>

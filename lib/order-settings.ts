@@ -84,6 +84,12 @@ export function weekBuyDate(today: string, extraClosed?: ReadonlySet<string>, fu
     return currentCycle(today, extraClosed, funding)?.next ?? null;
 }
 
+/** Non-buy day: this week's buy date has passed unplaced and the card previews the next one. The step line must
+ *  name the preview date, not urge placing the past date (one trading-day judgement for steps and card). */
+export function isPreviewStep(buyDate: string | null, next: string | null, today: string | null, placed: boolean): boolean {
+    return !!buyDate && !!next && !!today && !placed && buyDate < today && next > today;
+}
+
 /** The instant the New York regular session opens (09:30 ET) on `date`: 13:30 UTC in summer (EDT), 14:30 UTC in winter. */
 export function marketOpenInstant(date: string): { at: Date; summer: boolean } {
     for (const utcHour of [13, 14]) {

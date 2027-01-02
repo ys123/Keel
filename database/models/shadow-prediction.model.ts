@@ -10,6 +10,8 @@ export interface IShadowPrediction {
     weekStart: string;        // Monday, YYYY-MM-DD
     buyDate: string;
     referenceSplit?: number;
+    referenceCents?: number; // the adjusted reference P and markup the prediction used (C-09 executable replay)
+    markup?: number;
     predictedLimit: number | null;
     predictedLadder: { leg: number; weight: number; offset: number; limitCents: number }[] | null;
     ruleFillPrice: number | null;
@@ -25,6 +27,8 @@ const ShadowPredictionSchema = new Schema<IShadowPrediction>(
         weekStart: { type: String, required: true },
         buyDate: { type: String, required: true },
         referenceSplit: Number,
+        referenceCents: Number,
+        markup: Number,
         predictedLimit: { type: Number, default: null },
         predictedLadder: { type: [{ _id: false, leg: Number, weight: Number, offset: Number, limitCents: Number }], default: null },
         ruleFillPrice: { type: Number, default: null },

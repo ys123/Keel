@@ -39,6 +39,18 @@ it('repriced historical bars cannot replace an already stored buy-date limit', a
     expect(second.ruleFillPrice).toBe(9000);
 });
 
+it('C-10: a preview before the buy date writes no formal record; the buy date itself does', async () => {
+    date('2026-12-08T23:00:00Z'); // the evening before the Dec 9 buy date
+    feed.bars = [bar(7, 100), bar(8, 100)];
+    await syncShadow();
+    expect(await rows()).toEqual([]);
+    date('2026-12-09T13:00:00Z');
+    await syncShadow();
+    const written = await rows();
+    expect(written).toHaveLength(1);
+    expect(written[0].buyDate).toBe('2026-12-09');
+});
+
 it('compare raw low before converting an execution to cents', () => {
     const bars = [bar(18, 100), bar(21, 101, 100.501), bar(22, 95), bar(23, 95), bar(24, 95)];
     const f = settleWeek(bars, '2026-12-21');
@@ -52,7 +64,7 @@ it('zero variance does not create a significant t statistic', () => {
 
 it('25 and 26 week boundaries and the edge and variance conditions', () => {
     const results = [25, 26, 52].flatMap(n => [.0008, .0012].flatMap(m => [.0003, .02].map(s => {
-        const a = Array.from({ length: n }, (_, j) => m + (j % 2 ? s : -s)), g = evaluateGate(a, 1);
+        const a = Array.from({ length: n }, (_, j) => m + (j % 2 ? s : -s)), g = evaluateGate(a, 1, a); // executable edges (C-09)
         return g.passed === (n >= 26 && m > .001 && s < .01);
     })));
     expect(results.every(Boolean)).toBe(true);
@@ -70,7 +82,9 @@ it('a stale settled week is not an actionable suggestion when the provider is of
     date('2027-09-01T10:00:00Z');
     feed.bars = [];
     const g = await getShadowProgress();
-    expect(g[0].passed).toBe(true);
+    // C-09: stored ideal-model weeks alone can no longer pass the gate, stale or not
+    expect(g[0].passed).toBe(false);
+    expect(g[0].basis).toBe('ideal');
     expect(g[0].suggestion).toBeNull();
 });
 

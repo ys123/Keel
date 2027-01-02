@@ -1,7 +1,19 @@
 // Holdings and cash are never stored: they are worked out from fills and cash flows every time, then checked
 // against what the broker shows (requirements §8.1).
 
-import { roundQty } from '@/lib/ledger/money';
+import { productCents, roundQty } from '@/lib/ledger/money';
+
+/** Quantity × price (less fees) contradicts the booked net amount by more than
+ * rounding. One of the fields is wrong and only the broker record can say
+ * which: the net amount stays the cash truth, never overwritten by qty × price,
+ * but nothing may spend against it until a statement covering that day
+ * reconciles cash and shares as booked (C-02). Share adjustments (price 0,
+ * amount 0) are not trades and never contradict. */
+export function contradictoryFill(f: { qty: number; price: number; feesCents: number; amountCents: number }): boolean {
+    if (!Number.isFinite(f.qty) || !f.qty || !Number.isFinite(f.price) || f.price <= 0) return false;
+    const expected = -productCents(f.qty, f.price) - Math.abs(f.feesCents || 0);
+    return Number.isFinite(expected) && Math.abs(expected - f.amountCents) > 1;
+}
 
 type Entry = { unsettled?: boolean; kind: 'fill' | 'cash_flow'; amountCents: number; symbol?: string; qty?: number; sourceRef: string };
 

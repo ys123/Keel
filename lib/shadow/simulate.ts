@@ -11,7 +11,7 @@
 // Its fill price is the amount-weighted average: total amount / total shares.
 
 import { productCents } from '@/lib/ledger/money';
-import { sessionReference, type SessionAdjustment, capOf, gapsFromBars, markupFromGaps, markupWindowOn, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
+import { sessionReference, type SessionAdjustment, capOf, gapsFromBars, ladderFor, markupFromGaps, markupWindowOn, orderFor, LADDER_LOW_OFFSETS, LADDER_WEIGHTS } from '@/lib/order-calc';
 import { addDays, dayOfWeek, isTradingDay } from '@/lib/nyse-calendar';
 
 export type SimBar = { date: string; open: number; low: number; close: number; splitFactor?: number; divCash?: number };
@@ -36,7 +36,15 @@ const markupAt = (bars: SimBar[], i: number, date = bars[i]?.date) => {
     return markupFromGaps(gapsFromBars(bars, i - 1, n));
 };
 
-export type Prediction = { referenceSplit?: number; predictedLimit: number; predictedLadder: LadderLeg[] };
+export type Prediction = { referenceSplit?: number; predictedLimit: number; predictedLadder: LadderLeg[]; referenceCents?: number; markup?: number };
+
+/**
+ * C-10: a formal prediction may only be recorded on or after its buy date, when the session adjustment
+ * (split/distribution) for that morning is known or already in the bar. Recording next week's prediction
+ * during a Friday preview would freeze an unverified reference and block the corrected Monday record.
+ * Previews are computed for display only and never persisted.
+ */
+export const shouldRecordPrediction = (buyDate: string, today: string): boolean => buyDate <= today;
 
 /** What is known before the open of the buy date: the rule's limit and the ladder's legs. */
 export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySet<string>, action?: SessionAdjustment): Prediction | null {
@@ -58,6 +66,8 @@ export function predictWeek(bars: SimBar[], buyDate: string, closed?: ReadonlySe
     const predictedLimit = capOf(P, mk);
     return {
         predictedLimit,
+        referenceCents: P,
+        markup: mk,
         ...(a && a.split !== 1 && { referenceSplit: a.split }),
         predictedLadder: [
             { leg: 1, weight: LADDER_WEIGHTS[0], offset: mk, limitCents: predictedLimit },
@@ -133,5 +143,98 @@ export function settleWeek(bars: SimBar[], buyDate: string, saved?: Prediction, 
     return { ruleFill: Math.round(ruleFill), shadowFill: Math.round(amount / shares) };
 }
 
-/** (rule − signal) / rule: positive when the signal bought cheaper. */
+/** (rule − signal) / rule: positive when the signal bought cheaper. This is the IDEAL (continuous-amount)
+ *  model: it ignores budget, whole shares and leg merging, so it is reported separately and can never
+ *  unlock a suggestion on its own (C-09, lib/shadow/gates.ts). */
 export const edgeOf = (f: WeekFills) => (f.ruleFill - f.shadowFill) / f.ruleFill;
+
+export type ExecutableWeek = {
+    /** Terminal value at the week's last close: shares × close + unspent cash, cents. Same deadline both sides. */
+    ruleValueCents: number;
+    shadowValueCents: number;
+    /** (shadow − rule) / budget: positive when the ladder left the account worth more. Exactly 0 when the
+     *  executable orders are the same order. */
+    edge: number;
+    identical: boolean;
+    ruleShares: number;
+    shadowShares: number;
+};
+
+/**
+ * C-09: the ladder replayed as executable orders. Both sides go through the real order generator
+ * (lib/order-calc.ts orderFor/ladderFor) with the same budget, whole shares, leg merging and limits, so a
+ * budget where the ladder collapses into the single order contributes exactly zero — the ideal model above
+ * reported ~71bp for that case. Unfilled ladder legs sweep on the last day like settleWeek; an unfilled
+ * single order retries on later days with that day's reference, as the rule does. Fees are zero on both
+ * sides (same broker); a split inside the week returns null (unknown, never zero).
+ */
+export function settleWeekExecutable(bars: SimBar[], buyDate: string, budgetCents: number, saved?: Prediction, closed?: ReadonlySet<string>): ExecutableWeek | null {
+    const i = bars.findIndex((b) => b.date === buyDate);
+    if (i < 1 || !isTradingDay(buyDate, closed) || !Number.isSafeInteger(budgetCents) || budgetCents < 1) return null;
+    const plan = saved ?? predictWeek(bars, buyDate, closed, { day: buyDate, split: split(bars[i]), dividend: bars[i].divCash ?? 0 });
+    if (!plan || plan.referenceCents === undefined || plan.markup === undefined) return null;
+    const last = lastTradingDayOfWeek(buyDate, closed);
+    const lastIdx = bars.findIndex((b) => b.date === last);
+    if (lastIdx < i) return null;
+    for (let j = i; j <= lastIdx; j++) {
+        if (split(bars[j]) !== 1 || ![bars[j].open, bars[j].low, bars[j].close].every((x) => x > 0 && Number.isFinite(x))) return null;
+    }
+    const closeCents = cents(bars[lastIdx].close);
+
+    // The single order: Day limit on the buy date, retried with each later day's reference until it fills.
+    const runSingle = (amount: number, from: number, sweep: boolean): { shares: number; spent: number } | null => {
+        for (let j = from; j < bars.length; j++) {
+            if (j > i && !isTradingDay(bars[j].date, closed)) continue;
+            const P = j === i && !sweep ? plan.referenceCents! : cents(sessionReference(bars[j - 1].close, split(bars[j]), bars[j].divCash));
+            if (P <= 0) return null;
+            const mk = sweep ? SWEEP_MARKUP : j === i ? plan.markup! : markupAt(bars, j);
+            const o = orderFor(amount, P, 'whole', mk);
+            if (!o.ok || o.mode !== 'whole') return { shares: 0, spent: 0 }; // budget cannot buy a whole share: cash stays cash
+            const fill = match(bars[j], o.L);
+            if (fill !== null) return { shares: o.n, spent: o.n * fill };
+            if (j > lastIdx + 10) return null; // still unfilled well past the week: not settled
+        }
+        return null;
+    };
+
+    const rule = runSingle(budgetCents, i, false);
+    if (!rule) return null;
+
+    const ladder = ladderFor(budgetCents, plan.referenceCents, 'whole', plan.markup);
+    const single = orderFor(budgetCents, plan.referenceCents, 'whole', plan.markup);
+    const identical = ladder.legs.length === 1 && single.ok && ladder.legs[0].ok
+        && ladder.legs[0].L === single.L && ladder.legs[0].mode === 'whole' && single.mode === 'whole'
+        && ladder.legs[0].n === single.n;
+    if (identical) {
+        const value = rule.shares * closeCents + (budgetCents - rule.spent);
+        return { ruleValueCents: value, shadowValueCents: value, edge: 0, identical: true, ruleShares: rule.shares, shadowShares: rule.shares };
+    }
+
+    let shadowShares = 0;
+    let shadowSpent = 0;
+    for (const leg of ladder.legs) {
+        if (!leg.ok || leg.mode !== 'whole') continue;
+        let filled: { shares: number; spent: number } | null = null;
+        if (leg.leg === 1) {
+            const fill = match(bars[i], leg.L);
+            if (fill !== null) filled = { shares: leg.n, spent: leg.n * fill };
+            else filled = runSingle(leg.C, i + 1, false);
+        } else {
+            for (let j = i; j < lastIdx && !filled; j++) {
+                const fill = match(bars[j], leg.L);
+                if (fill !== null) filled = { shares: leg.n, spent: leg.n * fill };
+            }
+            filled ??= runSingle(leg.C, lastIdx, true);
+        }
+        if (!filled) return null;
+        shadowShares += filled.shares;
+        shadowSpent += filled.spent;
+    }
+    const ruleValueCents = rule.shares * closeCents + (budgetCents - rule.spent);
+    const shadowValueCents = shadowShares * closeCents + (budgetCents - shadowSpent);
+    return {
+        ruleValueCents, shadowValueCents, identical: false,
+        edge: (shadowValueCents - ruleValueCents) / budgetCents,
+        ruleShares: rule.shares, shadowShares,
+    };
+}

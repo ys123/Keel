@@ -8,6 +8,9 @@ export default function StatusBar({ lines }: { lines: StatusLine[] }) {
     if (!lines.length) return null;
     const text = (l: StatusLine) => {
         switch (l.key) {
+            case 'pendingOrder': return t('statusPendingOrder');
+            case 'firstImport': return t(l.source === 'ibkr_flex' ? 'statusFirstImportIbkr' : l.source === 'manual' ? 'statusFirstImportManual' : 'statusFirstImportSchwab');
+            case 'noBars': return t('statusNoBars', { symbols: (l.symbols ?? []).join(', ') });
             case 'brokerNotConnected': return t('statusIbkrNotConnected');
             case 'tokenExpired': return t('ibkrTokenExpired');
             case 'tokenExpiring': return t('ibkrTokenExpiring', { days: l.days ?? 0 });

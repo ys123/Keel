@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 vi.mock('@/database/mongoose', async () => (await import('./helpers/memory-db')).mongooseModuleMock());
 vi.mock('@/lib/better-auth/auth', () => ({ requireUserId: async () => 'user-a', requireUserIdForRead: async () => 'user-a' }));
 vi.mock('@/lib/plan-schedule', () => ({ readPlanSchedule: async () => ({ funding: [], closed: new Set() }) }));
-vi.mock('@/lib/order-settings-store', () => ({ readOrderSettings: async () => ({ month: {}, over: {}, sym: 'QQQI', manual: {}, plan: 'single', mode: 'whole', closed: [], recent: [] }) }));
+const settingsMock = vi.hoisted(() => ({ month: {} as Record<string, string> }));
+vi.mock('@/lib/order-settings-store', () => ({ readOrderSettings: async () => ({ month: settingsMock.month, over: {}, sym: 'QQQI', manual: {}, plan: 'single', mode: 'whole', closed: [], recent: [] }) }));
 vi.mock('@/lib/policy-store', () => ({ readPolicyVersions: async () => [] }));
 const creds = vi.hoisted(() => ({ value: { key: 'k', plan: 'power' as 'power' | 'starter' } }));
 vi.mock('@/lib/secrets/api-keys', () => ({ getTiingoCredentials: async () => creds.value }));
@@ -20,7 +21,10 @@ import { saveReceiptCheck } from '@/lib/actions/receipt.actions';
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 import { getFillQuality } from '@/lib/review/store';
 import { lastCompleteSession } from '@/lib/market/freshness';
-import { addDays } from '@/lib/nyse-calendar';
+import { addDays, buyDates, nowInNewYork, shiftMonth } from '@/lib/nyse-calendar';
+import { cycleOf } from '@/lib/review/cycle';
+import { lastTradingDayOfWeek } from '@/lib/shadow/simulate';
+import { behaviorEventModel } from '@/database/models/behavior-event.model';
 
 beforeAll(startMemoryDb, 120_000);
 afterAll(stopMemoryDb);
@@ -28,6 +32,7 @@ beforeEach(async () => {
     await clearMemoryDb();
     iexDay.mockReset();
     creds.value = { key: 'k', plan: 'power' };
+    settingsMock.month = {};
 });
 
 const day = lastCompleteSession();
@@ -111,9 +116,20 @@ describe('IEX average storage (B198)', () => {
     });
 });
 
+// A recent cycle with at least two planned windows whose weeks have ended (never before the plan's first cycle).
+function endedCycle() {
+    const c = cycleOf(nowInNewYork().date, { funding: [], closed: new Set() });
+    for (let k = 0; k >= -6; k--) {
+        const [y, m] = shiftMonth(c.year, c.month, k);
+        const dates = buyDates(y, m, new Set(), []).filter(d => lastTradingDayOfWeek(d, new Set()) <= day);
+        if (dates.length >= 2) return { key: `${y}-${String(m).padStart(2, '0')}`, dates };
+    }
+    throw new Error('no ended cycle');
+}
+
 describe('receipt annotations', () => {
     it('only verifies a missing week in the active plan and preserves the ledger on verification and undo', async () => {
-        const first = addDays(day, -60);
+        const first = endedCycle().dates[0]; // a plan fill in that cycle: its later weeks are the missing ones
         await fillModel(mongoose).create({
             userId: 'user-a', account: 'schwab', postedDate: first, effectiveDate: first, amountCents: -5000, sourceRef: 'receipt1',
             source: 'manual', symbol: 'QQQI', qty: 1, price: 50,
@@ -132,5 +148,34 @@ describe('receipt annotations', () => {
         expect((await getFillQuality(false)).checked).toEqual([]);
         expect(await fillModel(mongoose).countDocuments()).toBe(1);
         expect(await mongoose.connection.db!.collection('ledger_cash_flows').countDocuments()).toBe(0);
+    });
+});
+
+describe('plan evidence denominator (G3 D3/B-14, C-11)', () => {
+    it('no fills and no confirmed amount: no planned windows, nothing pending', async () => {
+        const view = await getFillQuality(false);
+        expect(view.plannedDates).toEqual([]);
+        expect(view.missed).toEqual([]);
+        expect(view.total.planned).toBe(0);
+    });
+    it('confirmed month amount with no fill yet: the first windows stay in the denominator', async () => {
+        const prev = endedCycle();
+        settingsMock.month = { [prev.key]: '1000' };
+        const view = await getFillQuality(false);
+        expect(view.total.planned).toBeGreaterThan(0);
+        expect(view.missed.length).toBe(view.total.planned);
+        expect(view.missed[0]).toMatchObject({ symbol: 'QQQI', status: 'pending', reason: 'no-next-buy' });
+    });
+    it('a saved ticket is the planned order even with the month amount cleared', async () => {
+        const prev = endedCycle();
+        const date = prev.dates[0];
+        await behaviorEventModel(mongoose).create({ userId: 'user-a', type: 'order_placed', at: new Date(),
+            ref: `${date}:schwab`, date, data: { account: 'schwab', symbol: 'QQQI',
+                ticket: [{ duration: 'Day', limit: 5025, hundredths: 1200, reserved: 60300, state: 'open', fills: [] }] } });
+        const view = await getFillQuality(false);
+        const missed = view.missed.find(m => m.date === date);
+        expect(missed).toMatchObject({ symbol: 'QQQI', limit: 5025, plannedShares: 12, basis: 'saved' });
+        // later dates in that cycle have no evidence (no amount, no fill, no mark): out of the denominator
+        expect(view.plannedDates).toEqual([date]);
     });
 });

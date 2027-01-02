@@ -1,6 +1,6 @@
 'use server';
 
-import { legBalance, ticketHold, validateTicket, type Execution, type OrderLeg, type Ticket, type Disposition } from '@/lib/order-ticket';
+import { eligibleFill, legBalance, ticketHold, validateTicket, type Execution, type OrderLeg, type Ticket, type Disposition } from '@/lib/order-ticket';
 import { LedgerChanged, ledgerVersion, checkLedgerVersion, ledgerWrite } from '@/lib/ledger/revision';
 import { revalidatePath } from 'next/cache';
 import { connectToDatabase } from '@/database/mongoose';
@@ -59,8 +59,13 @@ export type OrderGuide = {
     cycleKey: string | null;
     prefill: Prefill;
     buyDate: string | null;   // this week's buy
-    placed: boolean;          // step 2: the user said the order is placed
-    filled: boolean;          // step 3: a fill of the card's symbol in the ledger that week
+    placed: boolean;          // step 2: this week's own order is placed (mark, or its fill)
+    filled: boolean;          // step 3: this week's own fill is in the ledger
+    /** C-04: an earlier order (old GTC leg) filled this week. Not this week's
+     * plan done, but the week is spent: no new order until next week. */
+    priorOrderFilled?: boolean;
+    /** Any buy of the card's symbol landed this week, whoever's order it was. */
+    weekBuy?: boolean;
     // R39: what the card's two guards need
     account?: string;
     source?: PortfolioSource;
@@ -82,6 +87,8 @@ export type OrderGuide = {
     opening?: OpeningCash;
     reinvestmentConflict?: boolean;
     reconciliationConflict?: boolean;
+    /** C-02: qty × price contradicts the net amount after the last statement. */
+    contradictoryFill?: boolean;
     next?: string;
     failed?: boolean;
 };
@@ -143,8 +150,11 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
         const [lastImportRow, balance, debits, marks, credits, conflict] = await Promise.all([
             needsImport ? ledgerImportModel(db).findOne({ userId, ...legacyImportFilter(account), source, state: { $nin: ['pending', 'failed', 'recovered'] }, through: { $ne: '' } }, { createdAt: 1, through: 1 }).sort({ through: -1, createdAt: -1 }).lean() : Promise.resolve(null),
             accountCash(db, userId, account, today, (mode !== 'off' || etf.reinvestmentMode === 'drip') && cyc ? { start: cyc.dates[0], month: cyc.key + '-01' } : undefined),
-            fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $gte: from, $lte: today } },
-                { effectiveDate: 1, symbol: 1, amountCents: 1, reinvestment: 1, _id: 0 }).lean(),
+            // A DRIP debit effective before the window but posted inside it
+            // still pairs with its dividend credit (C-01), so posted counts too.
+            fillModel(db).find({ userId, account, qty: { $gt: 0 }, amountCents: { $lt: 0 }, effectiveDate: { $lte: today },
+                $or: [{ effectiveDate: { $gte: from } }, { postedDate: { $gte: from, $lte: today } }] },
+                { effectiveDate: 1, postedDate: 1, symbol: 1, amountCents: 1, reinvestment: 1 }).lean(),
             behaviorEventModel(db).find({ userId, type: 'order_placed', $or: [
                 { ref: { $gte: from, $lt: (cyc?.next ?? today) + '~' } }, { 'data.account': account, 'data.ticket': { $exists: true } },
             ] },
@@ -152,39 +162,69 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
             etf.reinvestmentMode === 'dca' || etf.reinvestmentMode === 'drip' ? readDividendCredits(db, userId, account, from, today, etf.reinvestmentMode) : Promise.resolve([]),
             cashFlowModel(db).exists({ userId, account, $or: [{ action: SCHWAB_REINVEST_SHARES }, { action: SCHWAB_REINVEST_DIVIDEND, type: { $ne: 'distribution' } }] }),
         ]);
-        if (conflict) return { ...empty, failed: true, reinvestmentConflict: true };
-        if (balance.unreconciled) return { ...empty, account, failed: true, reconciliationConflict: true };
+        if (conflict) return { ...empty, account, source: etf.source, failed: true, reinvestmentConflict: true };
+        if (balance.unreconciled) return { ...empty, account, source: etf.source, failed: true, reconciliationConflict: true, contradictoryFill: balance.contradictoryFill };
         await checkLedgerVersion(db, userId, account, version);
         const { cash, opening } = balance;
         if ((cash !== null && !Number.isSafeInteger(cash)) || debits.some(f => !Number.isSafeInteger(f.amountCents)) || credits.some(c => !Number.isSafeInteger(c.amount))) {
             return { ...empty, failed: true };
         }
-        const tickets: Ticket[] = marks.flatMap(m => m.data?.account === account && m.ref && Array.isArray(m.data.ticket) ?
-            [{ date: m.ref.slice(0, 10), symbol: String(m.data.symbol), legs: m.data.ticket }] : []);
+        const tickets: Ticket[] = marks.flatMap(m => {
+            if (m.data?.account !== account || !m.ref || !Array.isArray(m.data.ticket)) return [];
+            const budget = m.data.budgetCents;
+            const attested = m.data.actionAttested as { source?: unknown } | undefined;
+            return [{ date: m.ref.slice(0, 10), symbol: String(m.data.symbol), legs: m.data.ticket,
+                ...(typeof budget === 'number' && Number.isSafeInteger(budget) && budget > 0 && { budgetCents: budget }),
+                ...(typeof attested?.source === 'string' && attested.source && { actionAttested: { source: attested.source } }) }];
+        });
         const executions: Execution[] = tickets.length ? (await fillModel(db).find({ userId, account, qty: { $gt: 0 },
             amountCents: { $lt: 0 }, reinvestment: { $ne: true }, effectiveDate: { $gte: tickets.reduce((d, t) => d < t.date ? d : t.date, today), $lte: today },
             symbol: { $in: [...new Set(tickets.map(t => t.symbol))] },
-        }, { effectiveDate: 1, qty: 1, symbol: 1, price: 1, amountCents: 1 }).lean()).map(f => ({
+        }, { effectiveDate: 1, qty: 1, symbol: 1, price: 1, amountCents: 1, brokerOrderId: 1 }).lean()).map(f => ({
             id: String(f._id), date: f.effectiveDate, symbol: f.symbol, price: f.price, qty: f.qty, spent: -f.amountCents,
+            // C-20: carry the broker's own order number to the check list.
+            ...(f.brokerOrderId ? { brokerOrderId: f.brokerOrderId } : {}),
         })) : [];
         if (tickets.length) await checkLedgerVersion(db, userId, account, version);
         const reservations = Object.fromEntries(tickets.map(t => [t.date, ticketHold(t, executions)]));
         const activity: BudgetActivity = {
             from, asOf: today,
-            buys: debits.filter(f => !f.reinvestment).map(f => ({ date: f.effectiveDate, symbol: f.symbol, spent: -f.amountCents })),
-            reinvestments: debits.filter(f => f.reinvestment).map(f => ({ date: f.effectiveDate, spent: -f.amountCents })),
+            buys: debits.filter(f => !f.reinvestment && f.effectiveDate >= from).map(f => ({ date: f.effectiveDate, symbol: f.symbol, spent: -f.amountCents })),
+            // Same attribution as dividend credits (later of posted/effective),
+            // so one DRIP event is never split across a cycle boundary (C-01).
+            reinvestments: debits.filter(f => f.reinvestment).map(f => ({
+                date: (f.postedDate ?? f.effectiveDate) > f.effectiveDate ? f.postedDate! : f.effectiveDate, spent: -f.amountCents,
+            })),
             dividendCredits: credits,
             placed: marks.filter(m => (m.data?.account ?? MIGRATED_ETF_ID) === account).map(m => ({
                 date: m.ref!.slice(0, 10), symbol: String(m.data?.symbol ?? ''), ladder: m.data?.ladder === true,
                 carry: typeof m.data?.carry === 'number' && m.data.carry > 0 ? m.data.carry : 0,
             })),
         };
-        const filled = !!buyDate && !!end && activity.buys.some(f => f.symbol === sym && f.date >= buyDate && f.date < end);
-        const placed = filled || activity.placed.some(m => m.date === buyDate);
+        // C-04: an old GTC leg filling this week is not this week's plan
+        // placed or filled. Attribute a week buy to an earlier ticket when
+        // the user linked it there, or (with no mark this week) when it is
+        // eligible for that ticket's still-open GTC leg. The week is spent
+        // either way: markOrderPlaced and the budget keep blocking a second
+        // order, they just no longer claim a new order was completed.
+        const weekBuys = buyDate && end ? debits.filter(f => !f.reinvestment && f.symbol === sym &&
+            f.effectiveDate >= buyDate && f.effectiveDate < end) : [];
+        const markThisWeek = activity.placed.some(m => m.date === buyDate);
+        const priorTickets = buyDate ? tickets.filter(t => t.date < buyDate) : [];
+        const priorIds = new Set<string>();
+        for (const t of priorTickets) for (const leg of t.legs) for (const id of leg.fills) priorIds.add(id);
+        if (!markThisWeek) for (const e of executions) {
+            if (e.symbol === sym && buyDate && end && e.date >= buyDate && e.date < end &&
+                priorTickets.some(t => t.legs.some(leg => leg.state === 'open' && eligibleFill(t, leg, e)))) priorIds.add(e.id);
+        }
+        const weekBuy = weekBuys.length > 0;
+        const priorOrderFilled = weekBuys.some(f => priorIds.has(String(f._id)));
+        const filled = weekBuys.some(f => !priorIds.has(String(f._id)));
+        const placed = markThisWeek || filled;
         const uploaded = lastImportRow ? nowInNewYork(new Date(lastImportRow.createdAt)).date : null;
         const lastImport = uploaded && lastImportRow?.through && lastImportRow.through < uploaded ? lastImportRow.through : uploaded;
         const imports = needsImport ? importState(lastImport, today) : { state: 'ok' as const, days: null };
-        return { account, version, tickets, executions, reservations, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode),
+        return { account, version, tickets, executions, reservations, source: etf.source, rolloverMode: mode, cashReserveCents, opening, lastImportAt: lastImportRow ? new Date(lastImportRow.createdAt).toISOString() : null, cycleKey: cyc?.key ?? null, prefill, buyDate, placed, filled, priorOrderFilled, weekBuy, lastImport, importState: imports, cashCents: cash, noPortfolio: false, reinvestmentMode: reinvestmentMode(etf.reinvestmentMode),
             reinvestmentModeMismatch: etf.reinvestmentMode !== 'drip' && debits.some(f => f.reinvestment), activity, next: cyc?.next };
     } catch {
         return { ...empty, failed: true };
@@ -192,13 +232,15 @@ export async function getOrderGuide(symbol: string): Promise<OrderGuide> {
 }
 
 /** Step 2: "I've placed this week's order" (logged once per buy date in behavior_events). */
-export async function markOrderPlaced(buyDate: string, symbol: string, details?: { carry: number; ladder: boolean; ticket?: OrderLeg[]; version?: number; account?: string }): Promise<{ ok: boolean }> {
+export async function markOrderPlaced(buyDate: string, symbol: string, details?: { carry: number; ladder: boolean; ticket?: OrderLeg[]; version?: number; account?: string; budgetCents?: number; actionAttested?: { source: string } }): Promise<{ ok: boolean }> {
     const userId = await requireUserId();
     const date = buyDate;
     const carry = details?.carry ?? 0;
     if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
         typeof symbol !== 'string' || !SYMBOL_RE.test(symbol) ||
         !Number.isSafeInteger(carry) || carry < 0 ||
+        (details?.budgetCents !== undefined && (!Number.isSafeInteger(details.budgetCents) || details.budgetCents < 1)) ||
+        (details?.actionAttested !== undefined && (typeof details.actionAttested?.source !== 'string' || details.actionAttested.source.length > 100)) ||
         (details !== undefined && typeof details?.ladder !== 'boolean')) return { ok: false };
     const [settings, etf, choices] = await Promise.all([
         readOrderSettings(userId), portfolioByRole(userId, 'etf'), readBoundaryChoices(userId),
@@ -212,15 +254,19 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     if (version === null || (details?.account !== undefined && details.account !== etf.id) ||
         (details?.version !== undefined && version !== details.version)) return { ok: false };
     const guide = await getOrderGuide(symbol);
-    if (guide.failed || guide.account !== etf.id || (details?.version !== undefined && guide.filled)) return { ok: false };
+    // C-04防重: an old order filling this week spends the week even though
+    // it is not this week's plan; never record a second order on top of it.
+    if (guide.failed || guide.account !== etf.id || guide.priorOrderFilled || (details?.version !== undefined && guide.filled)) return { ok: false };
     const ticket = details?.ticket === undefined ? undefined : validateTicket(details.ticket, details.ladder);
     if (ticket === null) return { ok: false };
     if (ticket) {
         const reserved = ticket.reduce((s, leg) => s + leg.reserved, 0);
         const already = Object.values(guide.reservations ?? {}).reduce((a, b) => a + b, 0);
+        // G6 B4 (tightening): unknown cash cannot be marked — a typed monthly amount is not cash evidence.
+        // Recording an earlier placement without a ticket stays allowed: that is booking a past fact.
         if (details?.account !== etf.id || details.version !== version || guide.placed || guide.next !== date ||
-            guide.importState.state === 'stale' || carry > reserved || (guide.cashCents == null ? already > 0 :
-                reserved + already + (guide.cashReserveCents ?? 0) > guide.cashCents)) return { ok: false };
+            guide.importState.state === 'stale' || carry > reserved || guide.cashCents == null ||
+            reserved + already + (guide.cashReserveCents ?? 0) > guide.cashCents) return { ok: false };
     }
     if (carry > 0) {
         // A client cannot arbitrarily increase the new cycle's budget with a carry credit.
@@ -242,7 +288,9 @@ export async function markOrderPlaced(buyDate: string, symbol: string, details?:
     if (guide.activity?.placed.some(p => p.date === date)) return { ok: true };
     const marked = await ledgerWrite(db, userId, etf.id, async () => behaviorEventModel(db).updateOne(
         { userId, type: 'order_placed', ref: date + ':' + etf.id },
-        { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol, ...(ticket && { ticket }) } } },
+        { $setOnInsert: { at: new Date(), date, data: { account: etf.id, carry, ladder: details?.ladder === true, symbol, ...(ticket && { ticket }),
+            ...(ticket && details?.budgetCents && { budgetCents: details.budgetCents }),
+            ...(ticket && details?.actionAttested && { actionAttested: { source: details.actionAttested.source.trim() } }) } } },
         { upsert: true },
     ), version).catch(error => {
         if (error instanceof LedgerChanged) return null;

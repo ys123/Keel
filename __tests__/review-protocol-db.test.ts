@@ -6,14 +6,14 @@ vi.mock('@/lib/chart/store', () => ({ readWithholding: async () => 0.3 }));
 
 import { clearMemoryDb, startMemoryDb, stopMemoryDb } from './helpers/memory-db';
 import { getReviewProtocol, syncProtocolSnapshot } from '@/lib/review/protocol-store';
-import { PROTOCOL } from '@/lib/review/protocol';
+import { PROTOCOL, PROTOCOL_VERSION } from '@/lib/review/protocol';
 
 beforeAll(startMemoryDb, 120_000);
 afterAll(stopMemoryDb);
 beforeEach(clearMemoryDb);
 
 describe('protocol snapshots (B163)', () => {
-    it('a user who had v1 gets v2 when a constant changes; both are listed (R55: the markup window)', async () => {
+    it('a user who had v1 gets the next version when a constant changes; both are listed (R55: the markup window)', async () => {
         const v1Constants = Object.fromEntries(Object.entries(PROTOCOL).filter(([k]) => k !== 'version' && k !== 'markupWindow'));
         const v1 = await syncProtocolSnapshot('user-a', v1Constants, new Date('2026-12-10T12:00:00Z'));
         expect(v1.map((v) => v.version)).toEqual([1]);
@@ -28,12 +28,12 @@ describe('protocol snapshots (B163)', () => {
         const later = await syncProtocolSnapshot('user-a', { ...PROTOCOL, idleDaysLimit: 10 }, new Date('2027-01-05T12:00:00Z'));
         expect(later.map((v) => [v.version, v.changed])).toEqual([[1, []], [2, ['markupWindow', 'version']], [3, ['idleDaysLimit']]]);
         // a user with no snapshot yet starts at the protocol's own version
-        expect((await syncProtocolSnapshot('user-b', PROTOCOL)).map((v) => v.version)).toEqual([2]);
+        expect((await syncProtocolSnapshot('user-b', PROTOCOL)).map((v) => v.version)).toEqual([PROTOCOL_VERSION]);
     });
 
     it('two loads at once still give one snapshot', async () => {
         await Promise.all([syncProtocolSnapshot('user-a'), syncProtocolSnapshot('user-a'), syncProtocolSnapshot('user-a')]);
-        expect((await syncProtocolSnapshot('user-a')).map((v) => v.version)).toEqual([2]);
+        expect((await syncProtocolSnapshot('user-a')).map((v) => v.version)).toEqual([PROTOCOL_VERSION]);
     });
 
     it('the panel view: six questions (R56 adds limitNet), the ledger withholding rate against the setting', async () => {

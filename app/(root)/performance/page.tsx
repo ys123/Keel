@@ -24,6 +24,10 @@ import type { StockPlan } from '@/lib/stock-plan';
 import { getStockHistory } from '@/lib/actions/stock-plan.actions';
 import { getReturnReview, getCycleReview, getFillQuality } from '@/lib/review/store';
 import AnnualReviewPanel from '@/components/review/AnnualReviewPanel';
+import { getLedgers } from '@/lib/actions/ledger.actions';
+import { getDailyBarsResult } from '@/lib/market/daily-bars';
+import { assessFreshness } from '@/lib/market/freshness';
+import { valuationNotes, type ValuationNotes } from '@/lib/valuation-check';
 import CycleReviewPanel from '@/components/review/CycleReviewPanel';
 import ProtocolPanel from '@/components/review/ProtocolPanel';
 import { getReviewProtocol } from '@/lib/review/protocol-store';
@@ -51,6 +55,38 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
     const cycles = scopeCycles(rawCycles, account);
     const quality = scopeQuality(rawQuality, account);
     const annual = returns?.review ?? null;
+    // G6 C-26 (presentation only): label stale/missing valuation prices and splits with no ledger
+    // corporate-action entry, instead of letting the review conclude silently on them. Stored bars only.
+    const valuation: ValuationNotes | null = await (async () => {
+        if (!annual) return null;
+        try {
+            const ledgers = (await getLedgers()).filter((v) => !account || v.account === account);
+            const held = [...new Set(ledgers.flatMap((v) => Object.entries(v.holdings.positions)
+                .filter(([, qty]) => qty !== 0).map(([symbol]) => symbol.toUpperCase())))].sort();
+            if (!held.length) return null;
+            const entries = ledgers.flatMap((v) => v.entries);
+            const firstFill = new Map<string, string>();
+            for (const e of entries) {
+                if (e.kind !== 'fill' || !e.symbol) continue;
+                const s = e.symbol.toUpperCase();
+                if (!firstFill.has(s) || e.effectiveDate < firstFill.get(s)!) firstFill.set(s, e.effectiveDate);
+            }
+            const corporateActions = entries.flatMap((e) => e.kind === 'fill' && e.symbol && /^CA\b/.test(e.action)
+                ? [{ symbol: e.symbol.toUpperCase(), date: e.effectiveDate }] : []);
+            const perSymbol = await Promise.all(held.map(async (symbol) => {
+                const daily = await getDailyBarsResult(symbol, firstFill.get(symbol), { storedOnly: true }).catch(() => null);
+                const bars = (daily?.bars ?? []).filter((b) => b.date <= annual.valuationDate);
+                const priceDate = bars.at(-1)?.date ?? null;
+                return {
+                    held: { symbol, priceDate, stale: assessFreshness(priceDate).stale },
+                    splits: bars.filter((b) => b.splitFactor !== 1 && b.date >= (firstFill.get(symbol) ?? ''))
+                        .map((b) => ({ symbol, date: b.date, factor: b.splitFactor })),
+                };
+            }));
+            return valuationNotes({ valuationDate: annual.valuationDate, held: perSymbol.map((x) => x.held),
+                splits: perSymbol.flatMap((x) => x.splits), corporateActions });
+        } catch { return null; }
+    })();
     const guide = plan ? await getOrderGuide(policy.current?.settings.symbol ?? '') : null;
     const blocked = !!guide?.failed || !!returns?.incomplete;
     const protocol = await getReviewProtocol({ cycles: blocked || !quality ? null : cycles, annual: blocked ? null : annual,
@@ -80,7 +116,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             <TabContent name="summary">
                 <div id="review" className="finance-stack">
                     <ReviewOverview key={account ?? 'all'} periods={returns?.periods ?? null} account={account} plan={plan}
-                        quality={quality} cycles={cycles} blocked={blocked} reviewDate={protocol?.reviewDate} />
+                        quality={quality} cycles={cycles} blocked={blocked} reviewDate={protocol?.reviewDate} valuation={valuation} />
                 </div>
             </TabContent>
             <TabContent name="cycles">
@@ -90,12 +126,12 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             </TabContent>
             <TabContent name="annual">
                 {blocked && <p className="finance-notice">{f('verifyHelp')}</p>}
-                <AnnualReviewPanel review={annual} />
+                <AnnualReviewPanel review={annual} valuation={valuation} />
             </TabContent>
             <TabContent name="rules">
                 {blocked && <p className="finance-notice">{f('verifyHelp')}</p>}
                 {account && <p className="finance-note">{f('globalRule')}</p>}
-                <ProtocolPanel view={protocol} />
+                <ProtocolPanel view={protocol} quality={quality} />
             </TabContent>
             <TabContent name="history">
                 {account && <p className="finance-note">{f('global')}</p>}
@@ -152,7 +188,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                                                 <td className="px-3.5 py-2">{t('average', { count: s.blocks })}</td>
                                                 <td className="px-3.5 py-2">{t(`focusStates.${state}`)}</td>
                                                 <td className="px-3.5 py-2 text-end">{num(s.pageViews)}</td>
-                                                <td className="px-3.5 py-2 text-end">{num(s.offPlanFills)}</td>
+                                                <td className="px-3.5 py-2 text-end">{num(s.offPlanFills)}{s.unknownFills > 0 && <span className="text-[12px] text-faint"> +{s.unknownFills}?</span>}</td>
                                                 <td className="px-3.5 py-2 text-end">{num(s.regretMean, 2)}</td>
                                             </tr>
                                         );
@@ -162,7 +198,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                                             <td className="px-3.5 py-2">{day(b.start)} – {day(b.end - 1)}{b.partial ? ` ${t('running')}` : ''}</td>
                                             <td className="px-3.5 py-2">{t(`focusStates.${b.state}`)} · {Math.round(b.focusShare * 100)}%</td>
                                             <td className="px-3.5 py-2 text-end">{b.pageViews}</td>
-                                            <td className="px-3.5 py-2 text-end">{b.offPlanFills}</td>
+                                            <td className="px-3.5 py-2 text-end">{b.offPlanFills}{b.unknownFills > 0 && <span className="text-[12px]"> +{b.unknownFills}?</span>}</td>
                                             <td className="px-3.5 py-2 text-end">{num(b.regretMean, 2)}{b.regretCount > 0 && <span className="text-[12px]"> ({b.regretCount})</span>}</td>
                                         </tr>
                                     ))}

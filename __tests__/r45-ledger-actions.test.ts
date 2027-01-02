@@ -157,6 +157,9 @@ describe('statements and reconciliation', () => {
             { asOf: '2026-12-01', cash: 'x', positions: [] },
             { asOf: '2026-12-01', cash: '1', positions: [{ symbol: '1BAD', qty: '1' }] },
             { asOf: '2026-12-01', cash: '1', positions: [{ symbol: 'QQQI', qty: '-1' }] },
+            // G5/B2: an empty quantity is unfinished input, never coerced to 0 shares
+            { asOf: '2026-12-01', cash: '1', positions: [{ symbol: 'QQQI', qty: '' }] },
+            { asOf: '2026-12-01', cash: '1', positions: [{ symbol: 'QQQI', qty: '3' }], cashOnly: true },
         ]) expect(await saveStatement(bad)).toEqual({ ok: false, error: 'invalid' });
     });
 

@@ -65,7 +65,9 @@ export default async function Dashboard() {
     const perAccount = views.map(v => ({ name: v.portfolio.name, ...valueLedger(v.entries, prices) }));
     const totals = perAccount.length ? sumTotals(perAccount.map((a) => a.totals)) : null;
     const fresh = Object.entries(latest).map(([symbol, row]) => ({ symbol, ...assessFreshness(row?.date ?? null) }));
-    const staleList = fresh.filter((f) => f.stale);
+    // No bars at all is "not fetched yet", not stale: assessFreshness flags both, the status line must not
+    const staleList = fresh.filter((f) => f.stale && f.lastDate !== null);
+    const noBarList = fresh.filter((f) => f.lastDate === null);
 
     const etfPositions = valueLedger(etfView?.entries ?? [], prices).positions;
     const { rows: holdingAllocation, missing } = allocationForPositions(policy.etfTargets, etfPositions);
@@ -95,6 +97,12 @@ export default async function Dashboard() {
     // Profile → data sources)
     const status = overviewStatus({
         ibkr: ibkrStatus ? { connected: ibkrStatus.connected, token: ibkrStatus.connected ? ibkrStatus.token : undefined } : null,
+        ibkrNeeded: ledgers.some((v) => v.portfolio.source === 'ibkr_flex'),
+        pendingOrder: guide.placed && !guide.filled,
+        firstImport: etfView && etfView.entries.length === 0
+            ? { account: etfView.account, source: etfView.portfolio.source }
+            : null,
+        noBarSymbols: noBarList.map((f) => f.symbol),
         staleSymbols: staleList.map((f) => f.symbol),
         pendingEvents: pendingEvents.length,
     });

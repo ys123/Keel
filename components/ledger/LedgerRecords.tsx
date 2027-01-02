@@ -45,7 +45,7 @@ export default function LedgerRecords({ entries, marks }: { entries: ListedEntry
     return <Panel id="records" title={labels('entriesTitle')} sub={labels('entriesSub', { count: rows.length })} info={labels('dash.detailsTitle')}>
         <div data-record-list>
             <div className="record-filters">
-                <input type="search" maxLength={100} value={filters.symbol ?? ''} placeholder={t('search')} aria-label={t('search')} onChange={e => update({ symbol: e.target.value })} />
+                <input type="search" maxLength={100} value={filters.symbol ?? ''} placeholder={t('search')} aria-label={t('search')} onChange={e => update({ symbol: e.target.value, exact: '' })} />
                 <select value={filters.kind ?? ''} aria-label={t('kind')} onChange={e => update({ kind: e.target.value })}>
                     <option value="">{t('kind')}</option>{kinds.map(k => <option key={k} value={k}>{t(k)}</option>)}
                 </select>
@@ -82,7 +82,7 @@ export default function LedgerRecords({ entries, marks }: { entries: ListedEntry
                     {row.description && <p className="finance-note break-words">{row.description}</p>}
                     <div className="finance-inline">
                         {marks[row.id] && <FinanceLink href={review}>{t('matched')}</FinanceLink>}
-                        {row.symbol && <button className="finance-link" onClick={() => update({ symbol: row.symbol, from: '', to: '', kind: '', source: '' })}>{t('linked')}</button>}
+                        {row.symbol && <button className="finance-link" onClick={() => update({ symbol: row.symbol, exact: '1', from: '', to: '', kind: '', source: '' })}>{t('linked')}</button>}
                     </div>
                 </DialogContent>}
             </Dialog>

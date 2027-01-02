@@ -73,7 +73,7 @@ describe('missed buys (B199)', () => {
     it('no buy that week → one missed buy; next week at 51 with L 50.40 and 10 shares → 600 cents', () => {
         expect(missedCostCents(5100, 5040, 10)).toBe(600);
         const m = missedBuys({ ...base, dates: ['2026-12-08', '2026-12-15'], fills: [fill('a', '2026-12-09', 50.3), fill('b', '2026-12-22', 51)] });
-        expect(m).toEqual([{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done' }]);
+        expect(m).toEqual([{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done', basis: 'recomputed', reason: null }]);
     });
     it('no later buy yet → pending', () => {
         const m = missedBuys({ ...base, dates: ['2026-12-15'], fills: [fill('a', '2026-12-09', 50.3)] });
@@ -83,9 +83,9 @@ describe('missed buys (B199)', () => {
         expect(missedBuys({ ...base, dates: ['2026-12-15'], fills: [fill('a', '2026-12-18', 50.3)] })).toEqual([]);
         expect(missedBuys({ ...base, dates: ['2026-12-15'], fills: [], plannedAmount: () => 0 })).toEqual([]);
     });
-    it('no amount typed for the cycle → shares and cost unknown', () => {
+    it('no amount typed for the cycle and no other evidence → not a missed buy, not in the denominator (D3/B-14)', () => {
         const m = missedBuys({ ...base, dates: ['2026-12-15'], fills: [fill('b', '2026-12-22', 51)], plannedAmount: () => null });
-        expect(m).toMatchObject([{ plannedShares: null, costCents: null, status: 'unknown' }]);
+        expect(m).toEqual([]);
     });
 });
 
@@ -100,9 +100,10 @@ describe('net effect (B200)', () => {
         ];
         const rows = qualityRows(fills, bars, new Map(), () => 'etf');
         expect(rows.map((r) => r.savingsCents)).toEqual([50, 0, 100]);
-        const missed = [{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done' as const }];
+        const missed = [{ date: '2026-12-15', symbol: 'QQQI', limit: 5040, plannedShares: 10, next: { date: '2026-12-22', price: 51 }, costCents: 600, status: 'done' as const, basis: 'recomputed' as const, reason: null }];
         const total = summarizeQuality(rows, missed, 2);
-        expect(total).toEqual({ filled: 3, planned: 3, missed: 1, pending: 0, savingsCents: 150, missedCents: 600, netCents: -450, counted: 4 });
+        expect(total).toMatchObject({ filled: 3, planned: 3, filledWindows: 2, missed: 1, pending: 0, savingsCents: 150, savingsFills: 3, missedCents: 600, netCents: -450, counted: 4 });
+        expect(total.endedSavingsCents + total.openSavingsCents + total.otherSavingsCents).toBe(total.savingsCents);
         expect(Number.isInteger(total.netCents)).toBe(true);
         const key = (d: string) => (d < '2026-12-08' ? '2026-11' : '2026-12');
         const { cycles } = qualityByCycle(rows, missed, ['2026-12-01', '2026-12-08', '2026-12-15'], key);

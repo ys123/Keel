@@ -51,19 +51,52 @@ export type GateResult = {
     tNeeded: number;
     passed: boolean;
     status: 'collecting' | 'failing' | 'passed';
+    /** C-09: 'executable' when the verdict rests on executable-order edges; 'ideal' when only the
+     *  continuous-amount model is available, in which case the gate can never pass. */
+    basis: 'ideal' | 'executable';
+    /** Weeks whose executable orders were identical (edge exactly 0), when executable edges are given. */
+    noDifferenceWeeks: number;
+    /** The ideal model's mean edge, reported separately; it never unlocks anything by itself. */
+    idealMeanEdge: number | null;
 };
 
-/** `edges`: one per settled week, (rule fill − signal fill) / rule fill, positive = the signal bought cheaper. */
-export function evaluateGate(edges: number[], tests: number): GateResult {
+function stats(edges: number[]): { mean: number | null; t: number | null } {
     const weeks = edges.length;
-    const tNeeded = tThreshold(tests);
-    const meanEdge = weeks ? edges.reduce((s, x) => s + x, 0) / weeks : null;
+    const mean = weeks ? edges.reduce((s, x) => s + x, 0) / weeks : null;
     let t: number | null = null;
-    if (weeks >= 2 && meanEdge !== null) {
-        const sd = Math.sqrt(edges.reduce((s, x) => s + (x - meanEdge) ** 2, 0) / (weeks - 1));
+    if (weeks >= 2 && mean !== null) {
+        const sd = Math.sqrt(edges.reduce((s, x) => s + (x - mean) ** 2, 0) / (weeks - 1));
         // A constant series can acquire a tiny nonzero deviation from summation alone.
-        t = Number.isFinite(sd) && sd > Number.EPSILON * Math.max(1, Math.abs(meanEdge)) ? meanEdge / (sd / Math.sqrt(weeks)) : null;
+        t = Number.isFinite(sd) && sd > Number.EPSILON * Math.max(1, Math.abs(mean)) ? mean / (sd / Math.sqrt(weeks)) : null;
     }
-    const passed = weeks >= MIN_WEEKS && meanEdge !== null && meanEdge >= MIN_EDGE && t !== null && t >= tNeeded;
-    return { weeks, meanEdge, t, tNeeded, passed, status: passed ? 'passed' : weeks < MIN_WEEKS ? 'collecting' : 'failing' };
+    return { mean, t };
+}
+
+/**
+ * `idealEdges`: one per settled week from the continuous-amount model. `executableEdges`, when present, is
+ * the same weeks replayed as executable orders (lib/shadow/simulate.ts settleWeekExecutable) and is the only
+ * series that can pass the gate: the ideal model ignores budget, whole shares and leg merging and reported
+ * a ~71bp edge for weeks where both sides place the identical order (C-09). Without executable edges the
+ * ideal numbers are shown for reference and `passed` stays false however strong they look.
+ */
+export function evaluateGate(idealEdges: number[], tests: number, executableEdges?: readonly number[]): GateResult {
+    const tNeeded = tThreshold(tests);
+    const ideal = stats(idealEdges);
+    if (!executableEdges) {
+        return {
+            weeks: idealEdges.length, meanEdge: ideal.mean, t: ideal.t, tNeeded, passed: false,
+            status: idealEdges.length < MIN_WEEKS ? 'collecting' : 'failing',
+            basis: 'ideal', noDifferenceWeeks: 0, idealMeanEdge: ideal.mean,
+        };
+    }
+    const exec = stats([...executableEdges]);
+    const weeks = executableEdges.length;
+    const passed = weeks >= MIN_WEEKS && exec.mean !== null && exec.mean >= MIN_EDGE && exec.t !== null && exec.t >= tNeeded;
+    return {
+        weeks, meanEdge: exec.mean, t: exec.t, tNeeded, passed,
+        status: passed ? 'passed' : weeks < MIN_WEEKS ? 'collecting' : 'failing',
+        basis: 'executable',
+        noDifferenceWeeks: executableEdges.filter((x) => x === 0).length,
+        idealMeanEdge: ideal.mean,
+    };
 }

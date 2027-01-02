@@ -28,6 +28,7 @@ export function countEtf(cycle: Cycle | null, settings: OrderSettings | null, po
     if (!amount) return 0;
     const orders = policy.orderType === 'ladder' ? ladderFor(amount, price, policy.shares, mk).legs : [orderFor(amount, price, policy.shares, mk)];
     const reservedCents = orders.reduce((s, o) => s + (o.ok ? o.reserved : 0), 0);
-    if (guide && cardGate({ ...guide, reservedCents, cashCents: guide.cashCents == null ? null : guide.cashCents - reservedOrders })) return 0;
+    if (guide && cardGate({ ...guide, reservedCents, cashCents: guide.cashCents == null ? null : guide.cashCents - reservedOrders,
+        actionUnknown: !!ref?.adjustmentUnknown })) return 0;
     return orders.filter(o => o.ok).length;
 }

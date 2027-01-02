@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowUpRight, LockKeyhole, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,6 +23,8 @@ export default function SchwabCredentials({ status, blocked, updated }: {
     const deleting = mode === 'delete';
     const restriction = secure === false ? 'insecure' : status.state === 'unavailable' ? 'unavailable' : blocked;
     const changeMode = (next: typeof mode) => { setError(''); setMode(next); };
+    // Page-scoped toast: the saved/removed note must not follow the user to other pages.
+    useEffect(() => () => { toast.dismiss('schwab-credentials'); }, []);
 
     const submit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -39,7 +41,7 @@ export default function SchwabCredentials({ status, blocked, updated }: {
             if (!result.ok) return setError(t(result.error));
             form.reset();
             changeMode('view');
-            toast.success(t(deleting ? 'removed' : 'saved'));
+            toast.success(t(deleting ? 'removed' : 'saved'), { id: 'schwab-credentials' });
         } catch {
             setError(t('failed'));
         } finally {

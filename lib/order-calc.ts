@@ -129,10 +129,48 @@ export function stockOrderLimit(amountCents: number, reference: { closeCents: nu
 
 export type SessionAdjustment = { day: string; split: number; dividend: number };
 
-/** Raw previous close, expressed per new share, less the current distribution. */
+/** Raw previous close, expressed per new share, less the current distribution.
+ * Computed in exact decimal: 49.01 - 0.505 is 48.505 and must round to a
+ * 48.51 reference, but binary subtraction lands just below the half cent
+ * and loses a cent of limit (C-23). A non-terminating split (e.g. 3-for-1)
+ * is rounded half-up at 12 decimal places, far below a cent; it can never
+ * sit exactly on a half-cent boundary, which always terminates. */
 export function sessionReference(close: number, split = 1, dividend = 0): number {
     if (![close, split, dividend].every(Number.isFinite) || close <= 0 || split <= 0 || dividend < 0) return 0;
-    const price = close / split - dividend;
+    if (split === 1 && dividend === 0) return close; // most bars: gapsFromBars calls this per bar
+    const rational = (value: number): [bigint, bigint] => {
+        const [mantissa, power] = value.toString().split('e');
+        const [whole, fraction = ''] = mantissa.split('.');
+        const digits = BigInt(whole + fraction);
+        const exponent = Number(power ?? 0) - fraction.length;
+        return exponent >= 0
+            ? [digits * BigInt('1' + '0'.repeat(exponent)), BigInt(1)]
+            : [digits, BigInt('1' + '0'.repeat(-exponent))];
+    };
+    const [closeNum, closeDen] = rational(close);
+    const [splitNum, splitDen] = rational(split);
+    const [divNum, divDen] = rational(dividend);
+    // close / split - dividend, as one fraction
+    let num = closeNum * splitDen * divDen - divNum * closeDen * splitNum;
+    let den = closeDen * splitNum * divDen;
+    if (num <= BigInt(0)) return 0;
+    let a = num, b = den;
+    while (b) { [a, b] = [b, a % b]; }
+    num /= a; den /= a;
+    let rest = den, twos = 0, fives = 0;
+    while (rest % BigInt(2) === BigInt(0)) { rest /= BigInt(2); twos++; }
+    while (rest % BigInt(5) === BigInt(0)) { rest /= BigInt(5); fives++; }
+    let scaled: bigint, places: number;
+    if (rest === BigInt(1)) {
+        places = Math.max(twos, fives);
+        scaled = num * BigInt(2) ** BigInt(places - twos) * BigInt(5) ** BigInt(places - fives);
+    } else {
+        places = 12;
+        scaled = (BigInt(2) * num * BigInt(10) ** BigInt(places) + den) / (BigInt(2) * den);
+    }
+    const digits = scaled.toString().padStart(places + 1, '0');
+    const text = places ? `${digits.slice(0, -places)}.${digits.slice(-places).replace(/0+$/, '')}` : digits;
+    const price = Number(text.endsWith('.') ? text.slice(0, -1) : text);
     return Number.isFinite(price) && price > 0 ? price : 0;
 }
 

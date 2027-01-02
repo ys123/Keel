@@ -20,10 +20,12 @@ describe('shadow gates (A12)', () => {
     it('passes only with enough weeks, a big enough edge and a high enough t', () => {
         const steady = (n: number, mean: number) => Array.from({ length: n }, (_, i) => mean + (i % 2 ? 0.0005 : -0.0005));
         expect(evaluateGate(steady(25, 0.003), 1)).toMatchObject({ weeks: 25, passed: false, status: 'collecting' });
-        expect(evaluateGate(steady(26, 0.003), 1)).toMatchObject({ passed: true, status: 'passed' });
-        expect(evaluateGate(steady(26, 0.0008), 1)).toMatchObject({ passed: false, status: 'failing' }); // under 0.1%
+        // C-09: ideal edges alone never pass; the same series as executable edges does
+        expect(evaluateGate(steady(26, 0.003), 1)).toMatchObject({ passed: false, basis: 'ideal' });
+        expect(evaluateGate(steady(26, 0.003), 1, steady(26, 0.003))).toMatchObject({ passed: true, status: 'passed', basis: 'executable' });
+        expect(evaluateGate(steady(26, 0.0008), 1, steady(26, 0.0008))).toMatchObject({ passed: false, status: 'failing' }); // under 0.1%
         const noisy = Array.from({ length: 26 }, (_, i) => 0.002 + (i % 2 ? 0.02 : -0.02));
-        expect(evaluateGate(noisy, 1)).toMatchObject({ passed: false, status: 'failing' }); // t too low
+        expect(evaluateGate(noisy, 1, noisy)).toMatchObject({ passed: false, status: 'failing' }); // t too low
         expect(evaluateGate([], 1)).toMatchObject({ weeks: 0, meanEdge: null, t: null });
     });
 });

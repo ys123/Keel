@@ -10,7 +10,7 @@ import { readPlanSchedule } from '@/lib/plan-schedule';
 import { requireUserIdForRead } from '@/lib/better-auth/auth';
 import { evaluateGate, type GateResult } from '@/lib/shadow/gates';
 import { SHADOW_SIGNALS, SHADOW_SYMBOLS, SHADOW_TESTS, type ShadowSignal } from '@/lib/shadow/signals';
-import { edgeOf, predictWeek, settleWeek, weekStartOf, type LadderLeg, type Prediction } from '@/lib/shadow/simulate';
+import { edgeOf, predictWeek, settleWeek, shouldRecordPrediction, weekStartOf, type LadderLeg, type Prediction } from '@/lib/shadow/simulate';
 
 export type ShadowProgress = GateResult & {
     signal: ShadowSignal;
@@ -23,10 +23,12 @@ export type ShadowProgress = GateResult & {
 // Enough sessions before every buy date for the markup window in force (R55: MARKUP_WINDOW gaps from MARKUP_WINDOW_SINCE)
 const BARS_FROM = '2024-08-01';
 
-// Called when /performance is read (no cron): records the prediction for every buy week once the session before it
-// has closed, and settles weeks that have ended. The buy dates follow the user's schedule (R15); a week already
+// Called when /performance is read (no cron): records the prediction for every buy week on or after its buy
+// date, and settles weeks that have ended. The buy dates follow the user's schedule (R15); a week already
 // recorded is never rewritten when the schedule changes later (like R9, nothing is retroactive). A prediction only ever uses bars from before its buy date, so one
-// recorded late still says what the signal would have said in time.
+// recorded late still says what the signal would have said in time. C-10: next week's prediction is never
+// recorded during a preview before its buy date — the session adjustment (split/distribution) is not known
+// then, and a preview row would block the corrected formal record on the buy date itself.
 export async function syncShadow(schedule: PlanSchedule = DEFAULT_SCHEDULE): Promise<void> {
     const db = await connectToDatabase();
     const Shadow = shadowPredictionModel(db);
@@ -47,11 +49,13 @@ export async function syncShadow(schedule: PlanSchedule = DEFAULT_SCHEDULE): Pro
                 if (r.settledAt || !r.predictedLimit || !r.predictedLadder) continue;
                 open.set(r.weekStart, { buyDate: r.buyDate, plan: {
                     referenceSplit: r.referenceSplit, predictedLimit: r.predictedLimit, predictedLadder: r.predictedLadder as LadderLeg[],
+                    referenceCents: r.referenceCents ?? undefined, markup: r.markup ?? undefined,
                 } });
             }
             for (const buyDate of dates) {
                 const weekStart = weekStartOf(buyDate);
                 if (have.has(weekStart)) continue;
+                if (!shouldRecordPrediction(buyDate, nowInNewYork().date)) continue; // preview only, never persisted (C-10)
                 const historical = bars.find(b => b.date === buyDate);
                 const adjustment = historical ? { day: buyDate, split: historical.splitFactor ?? 1, dividend: historical.divCash ?? 0 }
                     : buyDate === nowInNewYork().date ? await orderAdjustment(symbol, bars.at(-1)?.date) : undefined;
@@ -59,7 +63,7 @@ export async function syncShadow(schedule: PlanSchedule = DEFAULT_SCHEDULE): Pro
                 if (!p) continue;
                 const res = await Shadow.updateOne(
                     { signal, symbol, weekStart },
-                    { $setOnInsert: { buyDate, referenceSplit: p.referenceSplit, predictedLimit: p.predictedLimit, predictedLadder: p.predictedLadder, ruleFillPrice: null, shadowFillPrice: null, createdAt: new Date(), settledAt: null } },
+                    { $setOnInsert: { buyDate, referenceSplit: p.referenceSplit, referenceCents: p.referenceCents, markup: p.markup, predictedLimit: p.predictedLimit, predictedLadder: p.predictedLadder, ruleFillPrice: null, shadowFillPrice: null, createdAt: new Date(), settledAt: null } },
                     { upsert: true },
                 );
                 if (res.upsertedCount) open.set(weekStart, { buyDate, plan: p }); // else another request recorded it first: settle it next read

@@ -2,13 +2,15 @@ import { getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import type { AnnualReview, Scope } from '@/lib/review/annual';
+import { ValuationNote } from '@/components/review/ReviewOverview';
+import type { ValuationNotes } from '@/lib/valuation-check';
 
 const pct = (x: number | null | undefined) => (x == null ? '—' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(2)}%`);
 const money = (c: number | null) => (c === null ? '—' : `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
 // /performance → "Each year" (R37): XIRR per account and together, money in, year-end value, distributions after
 // withholding, sells with their reasons. Formulas: lib/review/annual.ts, lib/review/xirr.ts.
-export default async function AnnualReviewPanel({ review }: { review: AnnualReview | null }) {
+export default async function AnnualReviewPanel({ review, valuation }: { review: AnnualReview | null; valuation?: ValuationNotes | null }) {
     const t = await getTranslations('Performance');
     // R60: a column per Portfolio, by its name, and all together
     const scopes: Scope[] = review?.scopes ?? ['all'];
@@ -16,6 +18,7 @@ export default async function AnnualReviewPanel({ review }: { review: AnnualRevi
     const years = review?.years ?? [];
     return (
         <Panel id="annual-review-panel" title={t('yearTitle')} sub={t('yearSub', { date: review?.valuationDate ?? '—' })} info={<><TipText>{t('yearInfo')}</TipText><TipText>{t('yearHow')}</TipText><TipText>{t('year1042')}</TipText><TipText>{t('yearReinvestedHelp')}</TipText></>} guide="xirr">
+            <ValuationNote valuation={valuation} />
             {years.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('yearNone')}</p> : (
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[960px] text-[13px] tabular-nums" data-annual-review>

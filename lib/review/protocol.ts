@@ -25,10 +25,22 @@
 // after the backtest in scripts/markup-window-check.mjs. It is a change of the order rule, so it is part of the
 // protocol: the cycle review (lib/review/cycle.ts) tags each cycle with the window in force and keeps the cycles
 // before and after the change apart.
+//
+// Version 3 (2027-01-02, measurement fixes C-06/C-08/C-13): the questions, thresholds and review date are unchanged;
+// what changed is how the samples are measured, effective for readings from 2027-01-02 on. (a) Questions 1-2 take
+// one sample per funding cycle, not per symbol, exclude cycles before the plan's first cycle, and keep a zero-buy
+// cycle in the denominator (lib/review/cycle.ts protocolCycleSamples). (b) Aggregation noise is removed before any
+// boundary comparison and comparisons use NOISE_PCT tolerance, so float tail residue cannot flip a verdict.
+// (c) Question 6 is the cumulative net since the start below 0 over at least MIN_N counted cycles — the caliber
+// the code and page always used; the guide's "at least three cycles each negative" wording was wrong and is fixed.
+// Readings taken under v2 keep their v2 snapshot in the version list; v3 does not silently rewrite them.
 
 import { MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE } from '@/lib/order-calc';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+/** C-08: percent values within this of zero are float/aggregation noise, never evidence. 1e-6 of a percent
+ *  is 0.0001 bp — far below any economic difference, far above double-precision residue at these magnitudes. */
+export const NOISE_PCT = 1e-6;
 export const REVIEW_DATE = '2027-06-07';
 export const MDE_FACTOR = 2.8;
 export const MIN_N = 3;
@@ -54,6 +66,12 @@ export const PROTOCOL = {
     idleDaysLimit: IDLE_DAYS_LIMIT,
     regretMax: REGRET_MAX,
     focusMinBlocks: FOCUS_MIN_BLOCKS,
+    measurement: {
+        since: '2027-01-02',
+        cycleSampleUnit: 'one sample per funding cycle (symbols combined by dollars); pre-plan cycles excluded; zero-buy cycles stay in the denominator at zero',
+        noisePct: NOISE_PCT,
+        limitNetCaliber: 'cumulative net since the start < 0 over >= 3 counted cycles (not three individually negative cycles)',
+    },
     questions: [
         { id: 'timing', metric: '(A-B)/B per cycle, %', criterion: '95% interval contains 0', then: 'keep buying weekly' },
         { id: 'splitVsLump', metric: '(p1-A)/A per cycle, %', criterion: 'interval entirely below 0 and off-plan fills = 0 and mean regret <= 2', then: 'monthly lump buy becomes an option to discuss (cooling-off applies)' },
@@ -85,8 +103,11 @@ export const mde = (sd: number, n: number): number => (n > 0 ? (MDE_FACTOR * sd)
 
 export type Sample = { n: number; mean: number | null; sd: number | null; lo: number | null; hi: number | null; mde: number | null; enough: boolean };
 
-/** Mean, sample sd, 95% t interval and MDE of a sample (percent in, percent out). Under MIN_N: counts only. */
-export function summarizeSample(xs: readonly number[]): Sample {
+/** Mean, sample sd, 95% t interval and MDE of a sample (percent in, percent out). Under MIN_N: counts only.
+ *  C-08: values within NOISE_PCT of zero are snapped to exactly zero first, so splitting one economic trade
+ *  into several fills (or reordering them) cannot manufacture a nonzero mean or interval bound. */
+export function summarizeSample(raw: readonly number[]): Sample {
+    const xs = raw.map((x) => (Math.abs(x) <= NOISE_PCT ? 0 : x));
     const n = xs.length;
     if (n < MIN_N) return { n, mean: n ? xs.reduce((s, x) => s + x, 0) / n : null, sd: null, lo: null, hi: null, mde: null, enough: false };
     const mean = xs.reduce((s, x) => s + x, 0) / n;
@@ -143,8 +164,9 @@ function cycleQuestion(id: CycleQuestion['id'], xs: number[], input: ProtocolInp
     const precise = sample.enough && sample.lo !== null && sample.hi !== null && (sample.hi - sample.lo) / 2 <= PRECISION_PCT;
     let status: QuestionStatus = !precise ? 'insufficient' : 'running';
     let option = false;
-    if (precise && id === 'timing' && sample.lo! <= 0 && sample.hi! >= 0) status = 'met';
-    if (precise && id === 'splitVsLump' && sample.hi! < 0 && input.offPlanFills === 0 && input.regretMean !== null && input.regretMean <= REGRET_MAX) {
+    if (precise && id === 'timing' && sample.lo! <= NOISE_PCT && sample.hi! >= -NOISE_PCT) status = 'met';
+    // The whole interval must clear zero by more than the noise tolerance, not merely sit below it (C-08).
+    if (precise && id === 'splitVsLump' && sample.hi! < -NOISE_PCT && input.offPlanFills === 0 && input.regretMean !== null && input.regretMean <= REGRET_MAX) {
         status = 'met';
         option = true;
     }

@@ -67,7 +67,7 @@ describe('IBKR booking status', () => {
     it('shows the full warning count and routes only incomplete transactions to manual entry', async () => {
         const notes = ['Transfer · not booked: no amount', 'Flex Query sections Transfers · not booked: not in the query, add it', 'FX · not booked: only USD is booked'];
         await render(<IbkrSyncControls account="flex2" status={{ ...status, lastWarningCount: 25, lastWarnings: notes }} />);
-        expect(host.querySelector('summary')?.textContent).toBe('拉取成功 · 25 条未入账');
+        expect(host.querySelector('summary')?.textContent).toBe('上次导入 · 25 条未入账（原因如下）');
         expect(host.querySelectorAll('a[href="/profile?tab=entry&portfolio=flex2#manual-entry"]')).toHaveLength(1);
         expect(host.querySelector('a[href="#ibkr-setup"]')).toBeTruthy();
         expect(host.querySelectorAll('li')).toHaveLength(3);

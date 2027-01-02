@@ -51,9 +51,17 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                             ].sort((a, b) => b.date.localeCompare(a.date));
                             return [
                                 <tr key={`h-${c.key}`} className="border-t border-line bg-hover/40 text-[12px]" data-quality-cycle={c.key}>
-                                    <td className="px-3.5 py-1.5 font-semibold" colSpan={4}>{c.key}</td>
+                                    <td className="px-3.5 py-1.5 font-semibold" colSpan={4}>{c.key}
+                                        {(() => { const ws = (view.windows ?? []).filter(w => cycleOfRow(view, w.date) === c.key);
+                                            return ws.length ? <span className="ms-1.5 font-normal text-faint">{ws[0].date} – {ws[ws.length - 1].end}</span> : null; })()}
+                                    </td>
                                     <td className="px-3.5 py-1.5 text-end text-faint" colSpan={4}>
-                                        {t('qualityCycleLine', { filled: c.planned - c.missed, planned: c.planned, savings: money(c.savingsCents), missed: money(pending.has(c.key) ? null : c.missedCents), net: money(pending.has(c.key) || !c.counted ? null : c.netCents) })}
+                                        {/* Three scopes, never mixed (D2/B-13): ended windows with their own money,
+                                            every counted fill in the cycle, and the still-open week apart. */}
+                                        <div data-quality-ended>{t('qualityCycleLine', { filled: c.filledWindows, planned: c.planned, savings: money(c.endedSavingsCents), savingsFills: c.endedSavingsFills, missed: money(pending.has(c.key) ? null : c.missedCents), net: money(pending.has(c.key) || !c.counted ? null : c.endedNetCents) })}</div>
+                                        <div data-quality-all>{t('qualityCycleAllLine', { fills: c.savingsFills, savings: money(c.savingsCents) })}</div>
+                                        {c.openFills > 0 && <div data-quality-open>{t('qualityCycleOpenLine', { fills: c.openFills, savings: money(c.openSavingsCents) })}</div>}
+                                        {c.otherSavingsCents !== 0 && <div data-quality-other>{t('qualityCycleOtherLine', { savings: money(c.otherSavingsCents) })}</div>}
                                     </td>
                                 </tr>,
                                 ...lines.map((l) => l.fill ? (
@@ -78,8 +86,11 @@ export default async function FillQualityTable({ view }: { view: FillQualityView
                                         <td className="px-3.5 py-2 text-end text-faint" colSpan={4}>
                                             {l.missed!.next ? t('qualityMissedNext', { date: l.missed!.next.date, price: l.missed!.next.price.toFixed(2), shares: l.missed!.plannedShares ?? '—' }) : t('qualityMissed')}
                                         </td>
-                                        <td className="px-3.5 py-2 text-end">{dollars(l.missed!.limit)}</td>
-                                        <td className="px-3.5 py-2 text-end">{!view.checked?.includes(l.missed!.date) || l.missed!.status === 'pending' ? t('qualityPending') : money(l.missed!.costCents === null ? null : -l.missed!.costCents)}</td>
+                                        <td className="px-3.5 py-2 text-end">{dollars(l.missed!.limit)}
+                                            {l.missed!.basis !== 'unknown' && <span className="ms-1 text-[11px] text-faint">{t(l.missed!.basis === 'saved' ? 'qualitySavedBasis' : 'qualityRecomputedBasis')}</span>}</td>
+                                        <td className="px-3.5 py-2 text-end">{l.missed!.costCents === null
+                                            ? t(l.missed!.reason === 'unknown-amount' ? 'qualityUnknownAmount' : l.missed!.reason === 'unknown-limit' ? 'qualityUnknownLimit' : 'qualityPending')
+                                            : !view.checked?.includes(l.missed!.date) ? t('qualityPending') : money(-l.missed!.costCents)}</td>
                                     </tr>
                                 )),
                             ];

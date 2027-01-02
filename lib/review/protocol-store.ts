@@ -8,6 +8,7 @@ import { readWithholding } from '@/lib/chart/store';
 import { nowInNewYork } from '@/lib/nyse-calendar';
 import type { AnnualReview } from '@/lib/review/annual';
 import { evaluateProtocol, PROTOCOL, PROTOCOL_VERSION, protocolKey, REVIEW_DATE, type ProtocolConstants, type ProtocolQuestion } from '@/lib/review/protocol';
+import { protocolCycleSamples } from '@/lib/review/cycle';
 import type { CycleReview, FillQualityView } from '@/lib/review/store';
 
 export type ProtocolVersion = { version: number; at: string; constants: ProtocolConstants; changed: string[] };
@@ -59,9 +60,11 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
     const userId = await requireUserIdForRead();
     const [versions, setting] = await Promise.all([syncProtocolSnapshot(userId), readWithholding(userId)]);
 
-    // Questions 1 and 2 are about the plan's weekly buys, in the ETF Portfolio; other accounts' series are not the plan's cycles
-    const unverified = new Set(pendingWeeks(input.quality ?? null).map(m => input.quality?.cycleOf[m.date]));
-    const done = (input.cycles?.rows ?? []).filter((r) => !unverified.has(r.key) && r.onPlan && r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0);
+    // Questions 1 and 2 are about the plan's weekly buys, in the ETF Portfolio; other accounts' series are not the plan's cycles.
+    // C-06 (measurement v3): one sample per funding cycle with symbols combined by dollars, pre-plan cycles
+    // excluded, zero-buy cycles kept in the denominator; unverified cycles are excluded, never zero-filled.
+    const unverified = new Set(pendingWeeks(input.quality ?? null).map(m => input.quality?.cycleOf[m.date]).filter((k): k is string => !!k));
+    const samples = protocolCycleSamples(input.cycles?.rows ?? [], unverified);
     const years = input.annual?.years ?? [];
     const gross = years.reduce((s, y) => s + y.distributionsGrossCents, 0);
     const withheld = years.reduce((s, y) => s + y.withheldCents, 0);
@@ -73,10 +76,10 @@ export async function getReviewProtocol(input: { cycles: CycleReview | null; ann
 
     const questions = evaluateProtocol({
         today: nowInNewYork().date,
-        timingPct: done.map((r) => ((r.avgA! - r.avgB!) / r.avgB!) * 100),
-        splitVsLumpPct: done.map((r) => ((r.p1! - r.avgA!) / r.avgA!) * 100),
-        series: new Set(done.map((r) => `${r.account}:${r.symbol}`)).size,
-        offPlanFills: done.reduce((s, r) => s + r.offPlan, 0),
+        timingPct: samples.timingPct,
+        splitVsLumpPct: samples.splitVsLumpPct,
+        series: 1, // one plan, one new cycle a month, however many symbols it buys (C-06)
+        offPlanFills: samples.offPlanFills,
         regretMean: scores ? scored.reduce((s, b) => s + (b.regretMean ?? 0) * b.regretCount, 0) / scores : null,
         focus: { on: side(summary?.on), off: side(summary?.off) },
         withholding: { actual: gross > 0 ? withheld / gross : null, setting },

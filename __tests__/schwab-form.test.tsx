@@ -9,7 +9,7 @@ import SchwabCredentials from '@/components/profile/SchwabCredentials';
 
 const actions = vi.hoisted(() => ({ saveSchwabCredentials: vi.fn(), deleteSchwabCredentials: vi.fn() }));
 vi.mock('@/lib/actions/schwab.actions', () => actions);
-vi.mock('sonner', () => ({ toast: { success: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), dismiss: vi.fn() } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;

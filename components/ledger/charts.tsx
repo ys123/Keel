@@ -62,7 +62,14 @@ export function Ring({ part, whole, color, size = 78, label }: { part: number; w
  *  red, and a tick at cost. */
 export function CostValueBar({ costCents, valueCents, max, color }: { costCents: number; valueCents: number | null; max: number; color: string }) {
     const w = (x: number) => `${Math.max(0, Math.min(100, (x / (max || 1)) * 100))}%`;
-    const v = valueCents ?? 0;
+    // G6 D1: no price is unknown, not zero — no value bar and no full-width "below cost" segment
+    if (valueCents === null) return (
+        <div className="relative h-3.5 w-full" data-cost-bar>
+            <div className="absolute inset-y-0 start-0 w-full rounded-sm border border-dashed border-line-strong" />
+            <div className="absolute -inset-y-0.5 w-0.5 bg-foreground" style={{ insetInlineStart: `calc(${w(costCents)} - 1px)` }} />
+        </div>
+    );
+    const v = valueCents;
     return (
         <div className="relative h-3.5 w-full" data-cost-bar>
             <div className="absolute inset-y-0 start-0 rounded-sm" style={{ width: w(v), background: color }} />

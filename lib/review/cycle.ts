@@ -105,11 +105,15 @@ export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: s
     let qty = 0;
     let gross = 0;
     let fees = 0;
-    for (const f of buys) {
+    // C-08: aggregate in a fixed order and round the share total to 6 decimals (the ledger's aggregation
+    // precision, lib/ledger/money.ts), so splitting or reordering same-price fills cannot move the average
+    // by float tail noise and flip a protocol boundary.
+    for (const f of [...buys].sort((a, b) => a.date.localeCompare(b.date) || a.qty - b.qty || a.amountCents - b.amountCents)) {
         qty += f.qty * splitFactorAfter(f.date, inCycle);
         gross += grossCents(f);
         fees += Math.abs(f.feesCents);
     }
+    qty = Math.round(qty * 1e6) / 1e6;
     const base: CycleRow = {
         key: c.key, d1: c.d1, next: c.next, account, symbol, status: 'done', buys: buys.length,
         offPlan: planned ? buys.filter((f) => !planned.has(f.date)).length : 0,
@@ -126,8 +130,9 @@ export function reviewOneCycle(c: CycleBounds, account: LedgerAccount, symbol: s
     const A = base.avgA;
     return {
         ...base, avgB: B, p1,
-        timingUsd: A !== null && B !== null ? (A - B) * qty : null,
-        splitVsLumpUsd: A !== null && p1 !== null ? (p1 - A) * qty : null,
+        // Money differences are reported to the cent; sub-cent float residue is noise, not a gap (C-08).
+        timingUsd: A !== null && B !== null ? Math.round((A - B) * qty * 100) / 100 : null,
+        splitVsLumpUsd: A !== null && p1 !== null ? Math.round((p1 - A) * qty * 100) / 100 : null,
     };
 }
 
@@ -163,16 +168,68 @@ export function reviewCycles(fills: readonly CycleFill[], barsBySymbol: Readonly
 
 export type CycleTotals = { cycles: number; timingUsd: number; splitVsLumpUsd: number; feesCents: number; meanTimingUsd: number | null; meanSplitVsLumpUsd: number | null };
 
-/** Sum and mean over the finished cycles (running and incomplete ones are left out). */
+/** Sum and mean over the finished cycles (running and incomplete ones are left out). C-06: the sample unit is
+ *  the funding cycle, so three symbols bought in one cycle are one cycle, not three; the means divide by the
+ *  number of distinct (account, cycle) pairs while the dollar sums still add every symbol row. */
 export function cycleTotals(rows: readonly CycleRow[]): CycleTotals {
     const done = rows.filter((r) => r.status === 'done' && r.timingUsd !== null && r.splitVsLumpUsd !== null);
+    const cycles = new Set(done.map((r) => `${r.account}:${r.key}`)).size;
     const timingUsd = done.reduce((s, r) => s + r.timingUsd!, 0);
     const splitVsLumpUsd = done.reduce((s, r) => s + r.splitVsLumpUsd!, 0);
     return {
-        cycles: done.length, timingUsd, splitVsLumpUsd,
+        cycles, timingUsd, splitVsLumpUsd,
         feesCents: rows.reduce((s, r) => s + r.feesCents, 0),
-        meanTimingUsd: done.length ? timingUsd / done.length : null,
-        meanSplitVsLumpUsd: done.length ? splitVsLumpUsd / done.length : null,
+        meanTimingUsd: cycles ? timingUsd / cycles : null,
+        meanSplitVsLumpUsd: cycles ? splitVsLumpUsd / cycles : null,
+    };
+}
+
+export type ProtocolCycleSamples = {
+    timingPct: number[]; splitVsLumpPct: number[]; cycles: number; zeroBuyCycles: number; offPlanFills: number;
+};
+
+/**
+ * C-06 (protocol measurement v3): questions 1-2 take one sample per funding cycle of the plan, however many
+ * symbols it bought. Each cycle's percent is recomputed from the combined dollars (Σ timing ÷ Σ B·Q,
+ * Σ split-vs-lump ÷ Σ A·Q), never an average of per-symbol percents. Cycles before the plan's first cycle
+ * (FIRST_CYCLE) are history, not samples. A finished cycle between the first and last bought cycle in which
+ * nothing was bought still occupies the denominator with a zero difference: no money moved, so no measured
+ * gap, but the cycle does not vanish. Cycles in `excludedKeys` (e.g. unverified weeks) are left out entirely
+ * and never counted as zero-buy. Only the plan account's rows count.
+ */
+export function protocolCycleSamples(rows: readonly CycleRow[], excludedKeys: ReadonlySet<string> = new Set()): ProtocolCycleSamples {
+    const plan = rows.filter((r) => r.onPlan && r.key >= FIRST_CYCLE && !excludedKeys.has(r.key));
+    const done = plan.filter((r) => r.status === 'done' && r.avgA !== null && r.avgB !== null && r.p1 !== null && r.avgA > 0 && r.avgB > 0
+        && r.timingUsd !== null && r.splitVsLumpUsd !== null);
+    const byKey = new Map<string, CycleRow[]>();
+    for (const r of done) byKey.set(r.key, [...(byKey.get(r.key) ?? []), r]);
+    const timingPct: number[] = [];
+    const splitVsLumpPct: number[] = [];
+    let zeroBuyCycles = 0;
+    if (byKey.size) {
+        const keys = [...byKey.keys()].sort();
+        const seen = new Set(plan.map((r) => r.key));
+        let [y, m] = keys[0].split('-').map(Number);
+        for (;;) {
+            const key = `${y}-${pad(m)}`;
+            const group = byKey.get(key);
+            if (group) {
+                const baseB = group.reduce((s, r) => s + r.avgB! * r.qty, 0);
+                const baseA = group.reduce((s, r) => s + r.avgA! * r.qty, 0);
+                timingPct.push(baseB > 0 ? (group.reduce((s, r) => s + r.timingUsd!, 0) / baseB) * 100 : 0);
+                splitVsLumpPct.push(baseA > 0 ? (group.reduce((s, r) => s + r.splitVsLumpUsd!, 0) / baseA) * 100 : 0);
+            } else if (!seen.has(key) && !excludedKeys.has(key)) {
+                zeroBuyCycles++;
+                timingPct.push(0);
+                splitVsLumpPct.push(0);
+            }
+            if (key >= keys.at(-1)!) break;
+            [y, m] = shiftMonth(y, m, 1);
+        }
+    }
+    return {
+        timingPct, splitVsLumpPct, cycles: timingPct.length, zeroBuyCycles,
+        offPlanFills: done.reduce((s, r) => s + r.offPlan, 0),
     };
 }
 

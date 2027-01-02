@@ -9,6 +9,7 @@ import { after } from "next/server";
 import { cache } from "react";
 import { sendPasswordResetEmail } from "@/lib/nodemailer/reset-password";
 import { resolveLocale } from "@/i18n/locale";
+import { signUpDisabled } from "@/lib/auth/signup";
 
 
 type MongoDb = Parameters<typeof mongodbAdapter>[0];
@@ -26,7 +27,6 @@ const keepAfterResponse =(task: Promise<unknown>) => {
 };
 
 // Typed from the real config, so the session types match it
-const signUpDisabled = () => process.env.DISABLE_SIGNUP === "true";
 
 const createAuth = (database: MongoDb, secret: string | undefined = resolveAuthSecret()) => betterAuth({
         database: mongodbAdapter(database),

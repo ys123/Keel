@@ -46,9 +46,9 @@ describe('order screen (R22)', () => {
         expect(render(<OrderNotes label="说明" lines={[]} />)).toBe('');
     });
 
-    it('the regret question shows only after step 3, inside the steps card (B61)', () => {
+    it('the regret question shows only after step 3, inside the steps card (B61; G6 C-19: after linking)', () => {
         expect(src.match(/regretAsk/g)).toHaveLength(1);
-        expect(src).toMatch(/\{guide\?\.filled && regret && \(/);
+        expect(src).toMatch(/\{guide\?\.filled && regret && !ticketPending && \(/);
         const steps = src.indexOf("aria-label={t('stepsLabel')}");
         expect(src.indexOf('regretAsk')).toBeGreaterThan(steps);
         expect(src.indexOf('regretAsk')).toBeLessThan(src.indexOf('<section className="hatch">'));

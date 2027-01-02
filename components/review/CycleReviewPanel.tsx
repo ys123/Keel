@@ -2,6 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import Panel from '@/components/Panel';
 import { TipText } from '@/components/ui/info-tip';
 import type { CycleReview, FillQualityView } from '@/lib/review/store';
+import { cycleTableTotals } from '@/lib/review/overview';
 import FillQualityTable from '@/components/review/FillQualityTable';
 import type { CycleRow, IdleRow } from '@/lib/review/cycle';
 import { MARKUP_WINDOW, MARKUP_WINDOW_BEFORE, MARKUP_WINDOW_SINCE } from '@/lib/order-calc';
@@ -35,7 +36,9 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
     const rows = review?.rows ?? [];
     const totals = review?.totals;
     const groups = groupsOf(rows, review?.idle ?? []);
-    const idleTotals = review?.idleTotals ?? { cycles: 0, avgIdleCents: null, waitDays: null, opportunityUsd: 0 };
+    // One scope for the totals row (B-15): fees/idle cover the finished cycle rows in the table only.
+    const table = cycleTableTotals(rows, review?.idle ?? []);
+    const idleTotals = table.idle;
     return (
         <Panel id="cycle-review-panel" title={t('cycleTitle')} info={<><TipText>{t('cycleSub')}</TipText><TipText>{t('cycleInfo')}</TipText><TipText>{t('cycleHow')}</TipText><TipText>{t('cycleIdleHow', { basket: review?.basket.length ? review.basket.join(' / ') : '—' })}</TipText></>} guide="cycle-review">
             {groups.length === 0 ? <p className="p-4 text-[13px] text-faint">{t('cycleNone')}</p> : (
@@ -60,7 +63,7 @@ export default async function CycleReviewPanel({ review, quality = null }: { rev
                                     <td className="px-3.5 py-2" colSpan={5}>{t('cycleTotals', { count: totals?.cycles ?? 0 })}</td>
                                     <td className="px-3.5 py-2 text-end">{usd(totals?.timingUsd ?? null)}<div className="text-[11.5px] font-normal text-faint">{t('cycleMean', { value: usd(totals?.meanTimingUsd ?? null) })}</div></td>
                                     <td className="px-3.5 py-2 text-end">{usd(totals?.splitVsLumpUsd ?? null)}<div className="text-[11.5px] font-normal text-faint">{t('cycleMean', { value: usd(totals?.meanSplitVsLumpUsd ?? null) })}</div></td>
-                                    <td className="px-3.5 py-2 text-end">{cash(totals?.feesCents ?? 0)}</td>
+                                    <td className="px-3.5 py-2 text-end">{cash(table.feesCents)}</td>
                                     <td className="px-3.5 py-2 text-end" data-idle-total>{cash(idleTotals.avgIdleCents)}</td>
                                     <td className="px-3.5 py-2 text-end">{days(idleTotals.waitDays)}</td>
                                     <td className="px-3.5 py-2 text-end">{idleTotals.cycles ? usd(idleTotals.opportunityUsd) : '—'}</td>

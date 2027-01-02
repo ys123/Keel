@@ -195,6 +195,19 @@ describe('order terms remain pinned through reconciliation', () => {
         { duration: 'Day' as const, hundredths: 200, limit: 5100, reserved: 10200 },
         { duration: 'GTC' as const, hundredths: 100, limit: 5000, reserved: 5000 },
     ];
+    it('G6 B4: refuses to mark a ticket while cash is unknown, then stores the frozen budget and attestation', async () => {
+        vi.setSystemTime(new Date('2026-12-14T12:30:00Z'));
+        const unknown = await getOrderGuide('QQQI');
+        expect(unknown.cashCents).toBeNull();
+        expect(await markOrderPlaced(date, 'QQQI', { account, ticket, version: unknown.version!, carry: 0, ladder: true })).toEqual({ ok: false });
+        await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,
+            postedDate: '2026-12-08', effectiveDate: '2026-12-08', action: 'Deposit', sourceRef: 'd1', source: 'schwab_csv' });
+        const known = await getOrderGuide('QQQI');
+        expect(await markOrderPlaced(date, 'QQQI', { account, ticket, version: known.version!, carry: 0, ladder: true,
+            budgetCents: 26500, actionAttested: { source: 'Schwab quote page' } })).toEqual({ ok: true });
+        const stored = (await getOrderGuide('QQQI')).tickets?.find(t => t.date === date);
+        expect(stored).toMatchObject({ budgetCents: 26500, actionAttested: { source: 'Schwab quote page' } });
+    });
     it('rejects overfilled dollar orders on the server without releasing funds or rewriting debits', async () => {
         vi.setSystemTime(new Date('2026-12-14T12:30:00Z'));
         await col('ledger_cash_flows').insertOne({ userId: 'user-a', account, type: 'deposit', amountCents: 40000,

@@ -22,8 +22,9 @@ import { getTiingoCredentials } from '@/lib/secrets/api-keys';
 import { lastTradingDayOfWeek } from '@/lib/shadow/simulate';
 import { MARKUP_HISTORY_DAYS, monthlyPlan } from '@/lib/order-calc';
 import { buyDates } from '@/lib/nyse-calendar';
-import { inPlanBasket, missedBuys, qualityByCycle, qualityRows, vwapFromIntraday, type CycleQuality, type MissedBuy, type QualityBar, type QualityFill, type QualityRow, type QualitySummary } from '@/lib/review/fill-quality';
-import { cashEntries, cycleOf, cycleTotals, cycleTotalsByWindow, idleCash, idleTotals, reviewCycles, type CycleBar, type CycleFill, type CycleRow, type CycleTotals, type IdleRow, type WindowTotals, type IdleTotals } from '@/lib/review/cycle';
+import { inPlanBasket, missedBuys, plannedLegs, qualityByCycle, qualityRows, recomputedLimit, vwapFromIntraday, type CycleQuality, type MissedBuy, type PlanEvidence, type QualityBar, type QualityFill, type QualityRow, type QualitySummary, type QualityWindow } from '@/lib/review/fill-quality';
+import { cashEntries, cycleBounds, cycleOf, cycleTotals, cycleTotalsByWindow, idleCash, idleTotals, reviewCycles, type CycleBar, type CycleFill, type CycleRow, type CycleTotals, type IdleRow, type WindowTotals, type IdleTotals } from '@/lib/review/cycle';
+import { MIGRATED_ETF_ID } from '@/lib/portfolio-rules';
 import { buildSeries, type SeriesBar } from '@/lib/chart/series';
 import { readWithholding } from '@/lib/chart/store';
 import { distributionDay, ledgerDay, isWithholding } from '@/lib/ledger/value';
@@ -204,6 +205,8 @@ export async function getAnnualReview(): Promise<AnnualReview> {
 export type FillQualityView = {
     planAccount?: string | null;
     plannedDates?: string[];
+    /** planned windows with plan evidence (ended and still-open), for the three-scope caliber */
+    windows?: QualityWindow[];
     /** A manual no-fill statement. Never creates, edits, or suppresses a ledger fill. */
     checked?: string[];
     rows: QualityRow[];
@@ -288,18 +291,52 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         const s = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings;
         return (s?.etfTargets[0]?.symbol ?? settings.sym ?? 'QQQI').toUpperCase();
     };
+    const basketSymbols = (date: string) => {
+        const targets = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings.etfTargets
+            .filter(x => x.weight > 0).map(x => x.symbol.toUpperCase());
+        return targets?.length ? targets : [plannedSymbol(date)];
+    };
 
-    // Planned buy dates from the first Schwab buy's cycle, whose week has ended
+    // Saved/marked orders for the ETF Portfolio: the original ticket is evidence a plan existed that day, and its
+    // terms win over recomputation and over a month amount cleared later (C-11, D3). Legacy marks have no account.
+    const marks = etfId ? await behaviorEventModel(db)
+        .find({ userId, type: 'order_placed' }, { _id: 0, ref: 1, date: 1, data: 1 }).lean() : [];
+    type Mark = { symbol: string; legs?: { limit: number; shares: number }[] };
+    const markByDate = new Map<string, Mark>();
+    for (const m of marks) {
+        const account = (m.data as { account?: string } | undefined)?.account ?? MIGRATED_ETF_ID;
+        const date = m.date ?? m.ref?.slice(0, 10);
+        if (account !== etfId || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+        const data = m.data as { symbol?: string; ticket?: { limit: number; hundredths: number | null; reserved: number }[] };
+        const legs = Array.isArray(data.ticket) && data.ticket.length
+            ? data.ticket.map(l => ({ limit: l.limit, shares: l.hundredths !== null && l.hundredths !== undefined ? l.hundredths / 100 : l.reserved / l.limit }))
+            : undefined;
+        markByDate.set(date, { symbol: String(data.symbol ?? plannedSymbol(date)).toUpperCase(), legs });
+    }
+
+    // The denominator starts at the earliest evidence of a plan — first plan fill, earliest confirmed month
+    // amount, or earliest marked order — so a first order with no fill yet does not vanish (D3), and a cycle
+    // with none of these never enters it (B-14).
     const firstBuy = schwab.reduce((m, f) => (f.date < m ? f.date : m), '9999-12-31');
+    const confirmedCycles = Object.entries(settings.month)
+        .filter(([, v]) => Math.round(Number(v) * 100) > 0)
+        .map(([key]) => { const [y, m] = key.split('-').map(Number); return cycleBounds(y, m, schedule).d1; });
+    const evidenceStarts = [
+        ...(firstBuy < '9999' ? [cycleOf(firstBuy, schedule).d1] : []),
+        ...confirmedCycles,
+        ...[...markByDate.keys()].map(d => cycleOf(d, schedule).d1),
+    ];
+    const fromCycle = evidenceStarts.length ? evidenceStarts.reduce((a, b) => (b < a ? b : a)) : '9999-12-31';
     const done = lastCompleteSession();
-    const fromCycle = firstBuy < '9999' ? cycleOf(firstBuy, schedule).d1 : '9999-12-31';
     const choices = await readBoundaryChoices(userId);
     const weekEnd = (d: string) => lastTradingDayOfWeek(d, schedule.closed);
-    const scheduled = planBuyDates(today, schedule).filter(d => d >= fromCycle && weekEnd(d) <= done &&
+    const candidates = planBuyDates(today, schedule).filter(d => d >= fromCycle && d <= today &&
         !(choices[d] === 'merge' && boundaryOf(d, schedule.closed, schedule.funding)?.last === d));
+    const scheduled = candidates.filter(d => weekEnd(d) <= done);
 
-    const symbols = [...new Set([...fills.map((f) => f.symbol), ...scheduled.map(plannedSymbol)])];
-    const earliest = [firstBuy, ...fills.map((f) => f.date)].reduce((m, d) => (d < m ? d : m), today);
+    const symbols = [...new Set([...fills.map((f) => f.symbol), ...candidates.map(plannedSymbol),
+        ...[...markByDate.values()].map(m => m.symbol)])];
+    const earliest = [firstBuy, ...fills.map((f) => f.date), ...candidates].reduce((m, d) => (d < m ? d : m), today);
     const bars = await readQualityBars(symbols, addDays(earliest, -MARKUP_HISTORY_DAYS));
     const iex = await iexAverages(userId, fills, fetchIex && creds.plan === 'power' && !!creds.key, today);
 
@@ -307,31 +344,62 @@ export const getFillQuality = cache(async (fetchIex: boolean = true): Promise<Fi
         const targets = policyAt(versions, new Date(f.date + 'T12:00:00Z')).current?.settings.etfTargets;
         return inPlanBasket(f, etfId, targets, plannedSymbol(f.date));
     };
-    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), plannedFill);
-    const unallocated = new Set<string>();
-    const plannedAmount = (date: string, limitCents: number) => {
+    const savedLimits = new Map<string, number>();
+    for (const [date, mark] of markByDate) if (mark.legs?.length)
+        savedLimits.set(`${date}:${mark.symbol}`, Math.max(...mark.legs.map(l => l.limit)));
+    const rows = qualityRows(fills, bars, iex, (s) => (baskets.has(s) || schwab.some((f) => f.symbol === s) ? 'etf' : 'stock'), plannedFill, savedLimits);
+
+    // A cycle with a plan fill had a plan, even if its month amount was never typed or was cleared later;
+    // its missed weeks stay in the denominator with the amount unknown, not as zero.
+    const cyclesWithFill = new Set(schwab.filter(plannedFill).map(f => cycleOf(f.date, schedule).key));
+    const planFor = (date: string): PlanEvidence | null => {
+        const mark = markByDate.get(date);
+        if (mark?.legs?.length) return { symbol: mark.symbol, amountCents: null, legs: mark.legs, basis: 'saved' };
         const c = cycleOf(date, schedule);
         const M = Math.round(Number(settings.month[c.key] ?? '') * 100);
-        if (!(M > 0)) return null;
-        const projected = withMerges((key, dates) => monthlyPlan(Math.round(Number(settings.month[key] || 0) * 100), dates, limitCents),
-            schedule.closed, schedule.funding, choices);
-        const amount = projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
-        if (!amount) unallocated.add(date);
-        return amount;
+        const symbol = mark?.symbol ?? plannedSymbol(date);
+        const policy = policyAt(versions, new Date(`${date}T12:00:00Z`)).current?.settings;
+        const terms = { shareMode: policy?.shares ?? settings.mode, orderType: policy?.orderType ?? settings.plan };
+        if (M > 0) {
+            // Allocation over the cycle's candidate dates at that day's cap: a candidate the whole-share
+            // allocation gives nothing is not a planned buy (C-12), unless an order was actually marked.
+            const cap = recomputedLimit(bars[symbol] ?? [], date, 'etf')?.L ?? 0;
+            const projected = withMerges((key, dates) => monthlyPlan(Math.round(Number(settings.month[key] || 0) * 100), dates, cap),
+                schedule.closed, schedule.funding, choices);
+            const amount = projected(c.key, buyDates(c.year, c.month, schedule.closed, schedule.funding))[date]?.amount ?? 0;
+            if (amount > 0) {
+                const lim = recomputedLimit(bars[symbol] ?? [], date, 'etf');
+                // Allocated but no executable order that day (whole shares): not a planned buy either.
+                if (lim && !mark && !plannedLegs(amount, lim.P, lim.markup, terms.shareMode, terms.orderType).length) return null;
+                return { symbol, amountCents: amount, ...terms };
+            }
+            if (!mark) return null;
+        }
+        if (mark || cyclesWithFill.has(c.key)) return { symbol, amountCents: null, ...terms };
+        return null; // month amount never confirmed and no other evidence: not in the denominator (B-14)
     };
-    const missed = missedBuys({ dates: scheduled, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol, plannedAmount });
-    // A whole-share week deliberately allocated zero is neither a fill nor a missed order.
-    const plannedDates = scheduled.filter(d => !unallocated.has(d));
+    const missed = missedBuys({ dates: scheduled, weekEnd, fills: schwab, barsBySymbol: bars, plannedSymbol,
+        plannedAmount: () => null, planFor, windowSymbols: basketSymbols });
+    // Planned windows = candidate dates with plan evidence; ended ones form the denominator, a still-open
+    // week's fill is reported in its own scope and never inflates the ended count (D2/B-13).
+    const windows: QualityWindow[] = candidates.flatMap((date, i) => {
+        if (!planFor(date)) return [];
+        const friday = weekEnd(date);
+        const following = candidates[i + 1];
+        return [{ date, end: following && following <= friday ? addDays(following, -1) : friday, ended: weekEnd(date) <= done }];
+    });
+    const plannedDates = windows.filter(w => w.ended).map(w => w.date);
     const keyOf = new Map<string, string>();
     const cycleKey = (d: string) => {
         let k = keyOf.get(d);
         if (k === undefined) keyOf.set(d, (k = cycleOf(d, schedule).key));
         return k;
     };
-    const { cycles, total } = qualityByCycle(rows, missed, plannedDates, cycleKey);
+    for (const w of windows) cycleKey(w.date);
+    const { cycles, total } = qualityByCycle(rows, missed, plannedDates, cycleKey, windows);
     const refs = etfId ? missed.map(m => receiptKey(etfId, m.date, m.symbol)) : [];
     const checked = refs.length ? await behaviorEventModel(db)
         .find({ userId, type: 'receipt_check', ref: { $in: refs } }, { _id: 0, date: 1 }).lean() : [];
-    return { planAccount: etfId, plannedDates, checked: checked.flatMap(r => r.date ? [r.date] : []),
+    return { planAccount: etfId, plannedDates, windows, checked: checked.flatMap(r => r.date ? [r.date] : []),
         rows, missed, cycles, total, iex: creds.plan === 'power', cycleOf: Object.fromEntries(keyOf), names: await portfolioNames(userId) };
 });

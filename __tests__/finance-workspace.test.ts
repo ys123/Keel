@@ -34,7 +34,7 @@ describe('returns use the ledger and annual valuation boundaries', () => {
         expect(calculate(rows.map(e => ({ ...e, price: undefined })), () => 50)[0]).toMatchObject({ profit: null, funding: null, xirr: null });
     });
     it('treats an unverified missing week independently of a known estimated cost', () => {
-        const missing = { symbol: 'ABC', date: '2026-01-05', status: 'done' as const, limit: 600, plannedShares: 2, next: { date: '2026-01-12', price: 7 }, costCents: 200 };
+        const missing = { symbol: 'ABC', date: '2026-01-05', status: 'done' as const, limit: 600, plannedShares: 2, next: { date: '2026-01-12', price: 7 }, costCents: 200, basis: 'recomputed' as const, reason: null };
         const view = { rows: [], missed: [missing], checked: [], planAccount: 'a', plannedDates: [missing.date], cycleOf: { [missing.date]: '2026-01' } } as unknown as FillQualityView;
         const scoped = scopeQuality(view, 'a')!;
         expect(pendingWeeks(scoped)).toHaveLength(1);
